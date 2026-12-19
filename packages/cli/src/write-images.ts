@@ -24,10 +24,18 @@ export function sanitizeRouteSlug(route: string): string {
   return normalized.length > 0 ? normalized : 'route';
 }
 
+// Reserve space for a hash, duplicate counters and the longest PNG suffix.
+const MAX_SLUG_PREFIX = 220;
+
+export function buildPrimaryCheckImageSlug(route: string, viewport: string): string {
+  const slug = `${sanitizeRouteSlug(route)}-${viewport}`;
+  return slug.length > MAX_SLUG_PREFIX ? buildHashedCheckImageSlug(route, viewport) : slug;
+}
+
 export function buildHashedCheckImageSlug(route: string, viewport: string): string {
   const baseSlug = `${sanitizeRouteSlug(route)}-${viewport}`;
   const hash = createHash('sha256').update(`${route}::${viewport}`).digest('hex').slice(0, 8);
-  return `${baseSlug}-${hash}`;
+  return `${baseSlug.slice(0, MAX_SLUG_PREFIX)}-${hash}`;
 }
 
 export function buildCheckImageSlug(
@@ -35,20 +43,20 @@ export function buildCheckImageSlug(
   viewport: string,
   usedSlugs: Set<string>,
 ): string {
-  const baseSlug = `${sanitizeRouteSlug(route)}-${viewport}`;
-  if (!usedSlugs.has(baseSlug)) {
-    usedSlugs.add(baseSlug);
+  const baseSlug = buildPrimaryCheckImageSlug(route, viewport);
+  if (!usedSlugs.has(baseSlug.toLowerCase())) {
+    usedSlugs.add(baseSlug.toLowerCase());
     return baseSlug;
   }
 
   const hashedBase = buildHashedCheckImageSlug(route, viewport);
   let candidate = hashedBase;
   let suffix = 2;
-  while (usedSlugs.has(candidate)) {
+  while (usedSlugs.has(candidate.toLowerCase())) {
     candidate = `${hashedBase}-${suffix}`;
     suffix += 1;
   }
-  usedSlugs.add(candidate);
+  usedSlugs.add(candidate.toLowerCase());
   return candidate;
 }
 

@@ -31,7 +31,7 @@ import { CliUsageError } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 import {
   buildHashedCheckImageSlug,
-  sanitizeRouteSlug,
+  buildPrimaryCheckImageSlug,
   writeInspectImages,
   writeReportImages,
 } from './write-images.js';
@@ -249,7 +249,7 @@ export function resolveVisualDiffImagePath(options: {
   }
 
   const realImagesDir = realpathSync(imagesDir);
-  const primarySlug = `${sanitizeRouteSlug(normalizedRoute)}-${trimmedViewport}`;
+  const primarySlug = buildPrimaryCheckImageSlug(normalizedRoute, trimmedViewport);
   const hashedSlug = buildHashedCheckImageSlug(normalizedRoute, trimmedViewport);
   const candidateNames = [`${hashedSlug}-${kind}.png`, `${primarySlug}-${kind}.png`];
 

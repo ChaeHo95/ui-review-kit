@@ -9,7 +9,7 @@ import {
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
-import { resolveConfig, type FailOnMode, type InspectFailOnMode } from './config.js';
+import { addViewport, resolveConfig, type FailOnMode, type InspectFailOnMode } from './config.js';
 import { DEFAULT_READY_PATH, DEFAULT_READY_TIMEOUT_MS } from './git-worktree.js';
 
 export type { FailOnMode, InspectFailOnMode } from './config.js';
@@ -134,7 +134,6 @@ function parseViewports(raw: string): ViewportPreset[] {
   }
 
   const presets: ViewportPreset[] = [];
-  const seen = new Set<string>();
 
   for (const part of parts) {
     let preset: ViewportPreset;
@@ -146,10 +145,7 @@ function parseViewports(raw: string): ViewportPreset[] {
       });
     }
 
-    if (!seen.has(preset.name)) {
-      seen.add(preset.name);
-      presets.push(preset);
-    }
+    addViewport(presets, preset);
   }
 
   return presets;

@@ -135,7 +135,6 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
   }
 
   const presets: ViewportPreset[] = [];
-  const seen = new Set<string>();
 
   for (let i = 0; i < value.length; i += 1) {
     const item: unknown = value[i];
@@ -155,10 +154,7 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
       });
     }
 
-    if (!seen.has(preset.name)) {
-      seen.add(preset.name);
-      presets.push(preset);
-    }
+    addViewport(presets, preset);
   }
 
   return presets;
@@ -428,4 +424,14 @@ export function resolveConfig(options: {
   }
 
   return loadConfigFile(defaultPath);
+}
+
+export function addViewport(presets: ViewportPreset[], preset: ViewportPreset) {
+  const first = presets.find((item) => item.name === preset.name);
+  if (!first) presets.push(preset);
+  else if (first.width !== preset.width || first.height !== preset.height) {
+    console.error(
+      `Viewport "${preset.name}" already uses ${first.width}x${first.height}. Use a distinct name for ${preset.width}x${preset.height}.`,
+    );
+  }
 }

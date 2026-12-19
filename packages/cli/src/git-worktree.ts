@@ -228,6 +228,19 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
     child.once('close', () => resolve());
   });
 
+  async function waitForStop(ms: number) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        waitForExit.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   if (process.platform === 'win32') {
     try {
       spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
@@ -239,7 +252,7 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
     } catch {
       // Process already exited.
     }
-    await Promise.race([waitForExit, new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
+    await waitForStop(1500);
     return;
   }
 
@@ -253,10 +266,7 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
     }
   }
 
-  const exitedGracefully = await Promise.race([
-    waitForExit.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
-  ]);
+  const exitedGracefully = await waitForStop(1500);
 
   if (!exitedGracefully) {
     try {
@@ -268,7 +278,7 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
         // Process already exited.
       }
     }
-    await Promise.race([waitForExit, new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
+    await waitForStop(1000);
   }
 }
 

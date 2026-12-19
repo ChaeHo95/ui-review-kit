@@ -20,7 +20,7 @@ import {
   type ViewportPreset,
 } from '@ui-review-kit/core';
 import { z } from 'zod';
-import type { FailOnMode } from './config.js';
+import { addViewport, type FailOnMode } from './config.js';
 import {
   DEFAULT_READY_PATH,
   DEFAULT_READY_TIMEOUT_MS,
@@ -30,6 +30,7 @@ import { buildAgentJsonSummary, buildInspectJsonSummary, classifyCliError } from
 import { CliUsageError } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 import {
+  imageKey,
   buildHashedCheckImageSlug,
   buildPrimaryCheckImageSlug,
   writeInspectImages,
@@ -94,7 +95,6 @@ function parseMcpViewports(viewports?: string[]): ViewportPreset[] | undefined {
     throw new CliUsageError('"viewports" must include at least one viewport.');
   }
   const presets: ViewportPreset[] = [];
-  const seen = new Set<string>();
   for (const raw of viewports) {
     let preset: ViewportPreset;
     try {
@@ -104,10 +104,7 @@ function parseMcpViewports(viewports?: string[]): ViewportPreset[] | undefined {
         cause: error,
       });
     }
-    if (!seen.has(preset.name)) {
-      seen.add(preset.name);
-      presets.push(preset);
-    }
+    addViewport(presets, preset);
   }
   return presets;
 }
@@ -251,7 +248,16 @@ export function resolveVisualDiffImagePath(options: {
   const realImagesDir = realpathSync(imagesDir);
   const primarySlug = buildPrimaryCheckImageSlug(normalizedRoute, trimmedViewport);
   const hashedSlug = buildHashedCheckImageSlug(normalizedRoute, trimmedViewport);
-  const candidateNames = [`${hashedSlug}-${kind}.png`, `${primarySlug}-${kind}.png`];
+  const indexPath = path.join(realImagesDir, kind === 'inspect' ? 'inspect.json' : 'compare.json');
+  const indexed = existsSync(indexPath);
+  const slug = indexed
+    ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(indexPath, 'utf8')))[
+        imageKey(normalizedRoute, trimmedViewport)
+      ]
+    : undefined;
+  const candidateNames = slug
+    ? [slug + '-' + kind + '.png']
+    : [`${hashedSlug}-${kind}.png`, `${primarySlug}-${kind}.png`];
 
   for (const fileName of candidateNames) {
     const candidatePath = path.resolve(imagesDir, fileName);
@@ -268,13 +274,13 @@ export function resolveVisualDiffImagePath(options: {
     }
 
     const stats = statSync(realCandidate);
-    if (stats.isFile()) {
+    if ((!indexed || slug) && stats.isFile()) {
       return { filePath: realCandidate, normalizedRoute, viewport: trimmedViewport };
     }
   }
 
   throw new CliUsageError(
-    `Visual diff image not found for route "${normalizedRoute}" (${trimmedViewport}, ${kind}) in "${imagesDir}". Run inspect_url or compare_urls first.`,
+    `Visual diff image not found for route "${normalizedRoute}" (${trimmedViewport}, ${kind}) in "${imagesDir}". Use a route and viewport name from the latest check in this directory.`,
   );
 }
 

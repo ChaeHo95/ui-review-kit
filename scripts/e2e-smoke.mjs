@@ -1,7 +1,14 @@
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -452,6 +459,17 @@ try {
     assert.ok(existsSync(mcpInspectJson.checks[0].screenshotPath));
 
     const mcpCompareOut = path.join(tempDir, 'mcp-compare');
+    const prior = await mcpClient.callTool({
+      name: 'compare_urls',
+      arguments: {
+        baseUrl,
+        headUrl,
+        routes: ['/pricing!', '/pricing'],
+        viewports: ['mobile'],
+        out: mcpCompareOut,
+      },
+    });
+    assert.ok(!prior.isError);
     const mcpCompareRes = await mcpClient.callTool({
       name: 'compare_urls',
       arguments: {
@@ -489,6 +507,8 @@ try {
     const decodedPng = Buffer.from(mcpDiffImgRes.content[0].data, 'base64');
     assert.deepEqual(decodedPng.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const imgMeta = JSON.parse(mcpDiffImgRes.content[1].text);
+    assert.equal(imgMeta.path, realpathSync(mcpCompareJson.checks[0].visual.images.diff));
+    assert.deepEqual(decodedPng, readFileSync(imgMeta.path));
     assert.equal(imgMeta.route, '/pricing');
     assert.equal(imgMeta.viewport, 'mobile');
     assert.equal(imgMeta.kind, 'diff');

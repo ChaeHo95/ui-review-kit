@@ -229,6 +229,24 @@ runs:
             echo "summary-markdown="
           fi
           echo "has-artifacts=${HAS_ARTIFACTS}"
+          if [ "$HAS_ARTIFACTS" = true ]; then
+            echo "image-paths<<END_IMAGES"
+            node -e '
+              const fs = require("node:fs");
+              const path = require("node:path");
+              const dir = path.join(process.env.OUT_DIR, "images");
+              const index = path.join(dir, "compare.json");
+              if (fs.existsSync(index)) {
+                for (const slug of Object.values(JSON.parse(fs.readFileSync(index, "utf8")))) {
+                  if (typeof slug !== "string" || !/^[a-zA-Z0-9_-]+$/.test(slug)) throw Error("Invalid image name");
+                  for (const kind of ["base", "head", "diff"]) console.log(path.join(dir, slug + "-" + kind + ".png"));
+                }
+              } else {
+                console.log(dir + "/");
+              }
+            '
+            echo "END_IMAGES"
+          fi
         } >> "$GITHUB_OUTPUT"
 
     - name: Append Markdown summary to job summary
@@ -252,7 +270,7 @@ runs:
           ${{ inputs.out }}/report.html
           ${{ inputs.out }}/report.json
           ${{ inputs.out }}/summary.md
-          ${{ inputs.out }}/images/
+          ${{ steps.run-review.outputs.image-paths }}
         if-no-files-found: ignore
 
     - name: Post or update pull request comment

@@ -275,6 +275,23 @@ describe('MCP server tools', () => {
     });
   });
 
+  it('reads only current inspect images after a slug collision', () => {
+    const cwd = createTempDir();
+    const report = makeInspectReport();
+    const sample = report.results[0];
+    report.results = ['/a-b', '/a/b'].map((route) => ({
+      ...sample,
+      route,
+      screenshot: makePngBuffer(1),
+    }));
+    writeInspectImages(report, cwd);
+    report.results = [{ ...sample, route: '/a/b', screenshot: makePngBuffer(3) }];
+    writeInspectImages(report, cwd);
+    const resolve = (route: string) =>
+      resolveVisualDiffImagePath({ cwd, outDir: '.', route, viewport: 'desktop', kind: 'inspect' });
+    expect(readFileSync(resolve('/a/b').filePath)).toEqual(makePngBuffer(3));
+    expect(() => resolve('/a-b')).toThrow(/not found/);
+  });
   it('runs inspect_url, writes PNG screenshots, returns base64-free evidence, and hides secret headers', async () => {
     const dir = createTempDir();
     const storagePath = path.join(dir, 'auth.json');

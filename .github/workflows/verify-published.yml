@@ -1,0 +1,44 @@
+name: Verify published CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version without the v prefix
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install and check the exact published version
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            echo "Registry check ${attempt}/12 for ui-review-kit@${VERSION}"
+            if node scripts/verify-published.mjs "$VERSION"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 12 ]; then sleep 15; fi
+          done
+          exit 1

@@ -1,4 +1,4 @@
-import type { ReviewReport } from '@ui-review-kit/core';
+import type { ReviewReport } from '@ui-review-kit/core/types';
 
 declare global {
   interface Window {

@@ -108,10 +108,12 @@ export function formatTerminalSummary(
   reportJsonPath: string,
   reportHtmlPath: string,
   markdownSummaryPath?: string,
+  failOn: FailOnMode = 'regressions',
 ): string {
   const { summary } = report;
   const lines = [
     `ui-review-kit summary: ${summary.status.toUpperCase()}`,
+    `Policy: ${failOn} | Exit code: ${determineExitCode(summary, failOn)}`,
     `Base: ${report.baseUrl}`,
     `Head: ${report.headUrl}`,
     `Checks: ${summary.totalChecks} | Visual changes: ${summary.visualChanges} | Console errors: ${summary.newConsoleErrors} | Layout issues: ${summary.newLayoutIssues} | Network regressions: ${summary.networkRegressions}`,
@@ -351,14 +353,22 @@ export async function runCli(
     const reportHtmlPath = path.join(outDir, 'report.html');
 
     writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-    const renderedHtml = renderReportHtml(templateHtml, report);
+    const renderedHtml = renderReportHtml(templateHtml, report, compareArgs.failOn);
     writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
 
     let markdownSummaryPath: string | undefined;
     if (compareArgs.markdownOut !== undefined) {
       markdownSummaryPath = path.resolve(cwd, compareArgs.markdownOut);
       mkdirSync(path.dirname(markdownSummaryPath), { recursive: true });
-      writeFileSync(markdownSummaryPath, renderMarkdownSummary(report), 'utf8');
+      writeFileSync(
+        markdownSummaryPath,
+        renderMarkdownSummary(
+          report,
+          compareArgs.failOn,
+          determineExitCode(report.summary, compareArgs.failOn),
+        ),
+        'utf8',
+      );
     }
 
     const exitCode = determineExitCode(report.summary, compareArgs.failOn);
@@ -375,7 +385,15 @@ export async function runCli(
         ),
       );
     } else {
-      io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath, markdownSummaryPath));
+      io.stdout(
+        formatTerminalSummary(
+          report,
+          reportJsonPath,
+          reportHtmlPath,
+          markdownSummaryPath,
+          compareArgs.failOn,
+        ),
+      );
     }
 
     if (compareArgs.open) {

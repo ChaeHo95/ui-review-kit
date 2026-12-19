@@ -33,7 +33,11 @@ function getRouteCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' 
   return 'pass';
 }
 
-export function renderMarkdownSummary(report: ReviewReport): string {
+export function renderMarkdownSummary(
+  report: ReviewReport,
+  policy?: string,
+  exitCode?: 0 | 1,
+): string {
   const { summary } = report;
   const statusLabel = summary.status.toUpperCase();
   const checkWord = summary.totalChecks === 1 ? 'check' : 'checks';
@@ -43,6 +47,7 @@ export function renderMarkdownSummary(report: ReviewReport): string {
     '## ui-review-kit summary',
     '',
     `Status: ${statusLabel} (${summary.totalChecks} ${checkWord})`,
+    ...(policy ? [`Policy: ${policy} | Exit code: ${exitCode}`] : []),
     `Base: ${report.baseUrl}`,
     `Head: ${report.headUrl}`,
     '',

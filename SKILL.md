@@ -88,7 +88,7 @@ To see a screenshot from the inspection above, call `get_visual_diff` with the s
 }
 ```
 
-For a comparison, use `kind` values `base`, `head` or `diff`. Request one image at a time. Use the viewport name from the check, such as `tablet` for `tablet:768x1024`. The CLI exposes `screenshotPath` for inspect and `visual.images` for comparisons.
+For a comparison, use `kind` values `base`, `head` or `diff`. Request one image at a time. Use the latest check for that output directory and mode. Keep the image index with the PNGs. Give different viewport sizes distinct names. Use the viewport name from the check, such as `tablet` for `tablet:768x1024`. The CLI exposes `screenshotPath` for inspect and `visual.images` for comparisons.
 
 ## Recover from an execution error
 

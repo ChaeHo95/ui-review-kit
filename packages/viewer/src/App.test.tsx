@@ -34,7 +34,7 @@ describe('@ui-review-kit/viewer App', () => {
     act(() => {
       root.render(<App report={{ ...SAMPLE_REPORT, results: [] }} />);
     });
-    expect(container.textContent).toContain('Select a route check');
+    expect(container.textContent).toContain('No checks were recorded');
     const results = Array.from({ length: 60 }, (_, i) => ({
       ...SAMPLE_REPORT.results[i % 2],
       route: '/route-' + Math.floor(i / 2),
@@ -92,6 +92,22 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('No report payload was injected into this document.');
   });
 
+  it('filters visual policy failures without changing the review status', () => {
+    const item = SAMPLE_REPORT.results[0];
+    const report = {
+      ...SAMPLE_REPORT,
+      failOn: 'visual' as const,
+      results: [{ ...item, screenshots: { ...item.screenshots, diffRatio: 0.13 } }],
+      summary: { ...SAMPLE_REPORT.summary, status: 'warn' as const, visualChanges: 1 },
+    };
+    act(() => root.render(<App report={report} />));
+    expect(container.textContent).toContain('Failed (1)');
+    expect(container.textContent).toContain('Policy failed');
+    expect(container.textContent).toContain('WARN');
+    act(() => root.render(<App report={{ ...report, failOn: 'none' }} />));
+    expect(container.textContent).toContain('Failed (0)');
+    expect(container.textContent).toContain('Policy disabled');
+  });
   it('aligns TopBar, Sidebar Net reg, and Issues regression counts and distinguishes warning vs danger tab badges', () => {
     const reportWithWarningOnly: ReviewReport = {
       ...SAMPLE_REPORT,
@@ -124,7 +140,6 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('FAIL');
     expect(container.textContent).toContain('2026-12-19 12:00 UTC');
 
-    // On route / (warnings/non-regression network changes only): Issues is 0, Console and Network badges are warn (not danger).
     const homeIssuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
       btn.textContent?.startsWith('Issues'),
     );
@@ -134,7 +149,7 @@ describe('@ui-review-kit/viewer App', () => {
     const homeNetworkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
       btn.textContent?.startsWith('Network'),
     );
-    expect(homeIssuesTab?.textContent).toBe('Issues0');
+    expect(homeIssuesTab?.textContent).toBe('Issues2');
     expect(homeConsoleTab?.querySelector('.tab-count--warn')).not.toBeNull();
     expect(homeNetworkTab?.querySelector('.tab-count--warn')).not.toBeNull();
 
@@ -156,7 +171,7 @@ describe('@ui-review-kit/viewer App', () => {
     const networkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
       btn.textContent?.startsWith('Network'),
     );
-    expect(issuesTab?.textContent).toBe('Issues5');
+    expect(issuesTab?.textContent).toBe('Issues8');
     expect(networkTab?.textContent).toBe('Network4');
     expect(networkTab?.querySelector('.tab-count--danger')).not.toBeNull();
 

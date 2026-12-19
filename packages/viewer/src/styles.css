@@ -603,7 +603,7 @@ body {
   border: 1px solid #334155;
   background: #020617;
   user-select: none;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: ew-resize;
 }
 
@@ -1238,5 +1238,40 @@ body {
   }
   .detail-urls {
     gap: 2px;
+  }
+}
+
+.policy-result {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+.route-item:focus-visible,
+.slider-divider:focus-visible,
+.segment-button:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: -2px;
+}
+@media (max-width: 600px) {
+  .topbar,
+  .sidebar,
+  .detail-pane {
+    padding-block: 8px;
+    gap: 8px;
+  }
+  .topbar-heading-block {
+    gap: 4px;
+  }
+  .topbar-meta {
+    overflow-wrap: anywhere;
+  }
+  .metrics-grid {
+    gap: 6px 0;
+  }
+  .detail-header p {
+    margin-block: 2px;
+  }
+  .route-item {
+    padding: 8px;
   }
 }

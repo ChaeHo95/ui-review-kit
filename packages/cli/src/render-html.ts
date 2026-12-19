@@ -14,14 +14,19 @@ export function serializeReportForInlineScript(report: ReviewReport): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-export function renderReportHtml(templateHtml: string, report: ReviewReport): string {
+export function renderReportHtml(
+  templateHtml: string,
+  report: ReviewReport,
+  failOn?: string,
+): string {
   if (!templateHtml.includes(VIEWER_PLACEHOLDER)) {
     throw new Error(
       `Viewer HTML template is missing required injection placeholder "${VIEWER_PLACEHOLDER}".`,
     );
   }
 
-  const serialized = serializeReportForInlineScript(report);
+  const payload = failOn ? { ...report, failOn } : report;
+  const serialized = serializeReportForInlineScript(payload);
   const inlineScript = `<script>window.__UI_REVIEW_KIT_REPORT__=${serialized};</script>`;
 
   return templateHtml.replace(VIEWER_PLACEHOLDER, () => inlineScript);

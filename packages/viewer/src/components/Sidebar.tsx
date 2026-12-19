@@ -49,7 +49,9 @@ export function Sidebar({
       </div>
 
       {items.length === 0 ? (
-        <p className="sidebar-empty">No checks match the current filter.</p>
+        <p className="sidebar-empty">
+          {totalCount ? 'No checks failed the selected policy.' : 'No routes to display.'}
+        </p>
       ) : (
         <ul className="route-list">
           {items.map(({ result, originalIndex }) => {
@@ -63,6 +65,7 @@ export function Sidebar({
                 <button
                   type="button"
                   className={`route-item ${isSelected ? 'route-item--active' : ''}`}
+                  title={result.route}
                   aria-current={isSelected ? 'true' : undefined}
                   onClick={() => onSelect(originalIndex)}
                 >

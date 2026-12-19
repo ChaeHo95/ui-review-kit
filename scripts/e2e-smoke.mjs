@@ -210,6 +210,13 @@ try {
       `Unexpected page errors in report.html: ${pageErrors.join('; ')}`,
     );
     assert.ok(bodyText.includes('ui-review-kit report'), 'Missing report title in rendered HTML');
+    assert.equal(
+      await page
+        .locator('.slider-stage')
+        .evaluate((el) => el.ownerDocument.defaultView.getComputedStyle(el).touchAction),
+      'pan-y',
+    );
+    assert.ok(bodyText.includes('Policy failed'));
     await page.getByRole('button', { name: 'Side by side', exact: true }).click({ timeout: 3000 });
     const zoom = page.locator('.overlay-stage--zoomable').first();
     await zoom.focus();

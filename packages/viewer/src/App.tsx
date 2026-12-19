@@ -13,21 +13,23 @@ import {
   countNetworkRegressions,
   countRouteRegressions,
   hasRouteRegression,
+  VISUAL_DIFF_THRESHOLD,
 } from './report-status';
 
+type ViewerReport = ReviewReport & { failOn?: 'visual' | 'none' | 'regressions' };
 declare global {
   interface Window {
-    __UI_REVIEW_KIT_REPORT__?: ReviewReport;
+    __UI_REVIEW_KIT_REPORT__?: ViewerReport;
   }
 }
 
 type DetailTab = 'visual' | 'issues' | 'layout' | 'console' | 'network';
 
-export function getInjectedReport(): ReviewReport | undefined {
+export function getInjectedReport(): ViewerReport | undefined {
   return typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
 }
 
-export function App({ report }: { report?: ReviewReport }) {
+export function App({ report }: { report?: ViewerReport }) {
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<DetailTab>('visual');
@@ -46,7 +48,15 @@ export function App({ report }: { report?: ReviewReport }) {
     originalIndex,
   }));
 
-  const failedItems = indexedResults.filter(({ result }) => hasRouteRegression(result));
+  const policy = report.failOn ?? 'regressions';
+  const failedItems = indexedResults.filter(
+    ({ result }) =>
+      policy !== 'none' &&
+      (hasRouteRegression(result) ||
+        (policy === 'visual' && result.screenshots.diffRatio > VISUAL_DIFF_THRESHOLD)),
+  );
+  const policyLabel =
+    policy === 'none' ? 'Policy disabled' : failedItems.length ? 'Policy failed' : 'Policy passed';
   const visibleItems = filter === 'regressions' ? failedItems : indexedResults;
 
   const activeEntry =
@@ -71,7 +81,16 @@ export function App({ report }: { report?: ReviewReport }) {
 
   const tabs: Array<{ id: DetailTab; label: string; count?: number; danger?: boolean }> = [
     { id: 'visual', label: 'Visual' },
-    { id: 'issues', label: 'Issues', count: regressionsCount, danger: regressionsCount > 0 },
+    {
+      id: 'issues',
+      label: 'Issues',
+      count: activeResult
+        ? activeResult.newLayoutIssues.length +
+          activeResult.newConsoleIssues.length +
+          networkTotalCount
+        : 0,
+      danger: regressionsCount > 0,
+    },
     { id: 'layout', label: 'Layout', count: activeResult?.newLayoutIssues.length, danger: true },
     {
       id: 'console',
@@ -113,7 +132,7 @@ export function App({ report }: { report?: ReviewReport }) {
 
   return (
     <div className="viewer-shell">
-      <TopBar report={report} />
+      <TopBar report={report} policyLabel={policyLabel} policy={policy} />
 
       <div className="workspace-layout">
         <Sidebar
@@ -129,7 +148,11 @@ export function App({ report }: { report?: ReviewReport }) {
         <main className="detail-pane">
           {!activeResult ? (
             <section className="panel">
-              <p className="empty-state">Select a route check to inspect its diff details.</p>
+              <p className="empty-state">
+                {indexedResults.length
+                  ? 'Choose All to see every check.'
+                  : 'No checks were recorded. Run a comparison with at least one route.'}
+              </p>
             </section>
           ) : (
             <>

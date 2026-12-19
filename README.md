@@ -62,6 +62,10 @@ Inspect writes PNGs only. Use `--out` to keep separate runs in different directo
 
 The default policy, `--fail-on regressions`, fails on new layout issues, counted console errors or network regressions. Inspect evaluates the current page on its own. Compare also accepts `--fail-on visual`, which adds pixel changes to those failure conditions. With `--fail-on none`, a completed run exits 0 even when the report shows failures. Execution errors still exit 2.
 
+The report badge describes the checks. The Failed filter follows the policy for that run. For example, a visual change alone produces WARN. With `--fail-on visual`, that check appears under Failed and the CLI exits 1. The Issues tab counts all listed changes, even warnings that pass the policy.
+
+Give each viewport size a unique name. If two sizes share a name, the first size wins and the CLI writes a warning to stderr.
+
 ## Compare your working tree with Git
 
 Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.
@@ -81,7 +85,7 @@ The readiness check accepts HTTP 200 through 499. A 404 can therefore count as r
 
 ## Configure repeat runs
 
-Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit` to use it, or add `--routes /pricing --no-crawl` to check just one route.
+Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit` to use it, or add `--routes /pricing --no-crawl` to check one route.
 
 ```json
 {
@@ -140,11 +144,11 @@ The comparison pads different image sizes to a shared canvas. Pixelmatch uses a 
 
 A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken.
 
-Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. Ordinary warnings remain available in the report.
+Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. A warning that becomes an error counts as a new error. Ordinary warnings remain available in the report.
 
 ### Requests and routes
 
-The collector groups fetch and XHR responses by method and pathname. A status change from below 400 to 400 or above counts as a regression. JSON comparisons cover top-level object keys. They skip nested fields and top-level arrays.
+The collector groups fetch and XHR responses by method and pathname. A status change from below 400 to 400 or above counts as a regression. JSON comparisons cover top-level object keys. They skip nested fields and top-level arrays. The collector waits up to three seconds per JSON body for those keys. It keeps the HTTP status if the body takes longer.
 
 The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. List routes explicitly when a page requires a button click or form submission to reach it.
 
@@ -170,7 +174,7 @@ Use this configuration in a client that supports `mcpServers` and stdio. The ser
 | `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
 | `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
 
-For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head` and `inspect`. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots.
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head` and `inspect`. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 Read the [agent guide](https://github.com/ChaeHo95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
 

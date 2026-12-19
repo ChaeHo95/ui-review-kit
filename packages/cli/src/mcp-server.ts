@@ -620,7 +620,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const reportHtmlPath = path.join(outDir, 'report.html');
 
         writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report), 'utf8');
+        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report, failOn), 'utf8');
 
         const exitCode = determineReviewExitCode(
           report.summary.status,
@@ -720,7 +720,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const reportHtmlPath = path.join(outDir, 'report.html');
 
         writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report), 'utf8');
+        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report, failOn), 'utf8');
 
         const exitCode = determineReviewExitCode(
           report.summary.status,

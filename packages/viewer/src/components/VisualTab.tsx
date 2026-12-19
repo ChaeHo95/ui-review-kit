@@ -127,7 +127,9 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     setPosition(clampPosition(ratio));
   };
 
+  const touchStart = useRef<number | null>(null);
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    touchStart.current = event.pointerType === 'touch' ? event.clientX : null;
     draggingRef.current = true;
     if (typeof event.currentTarget.setPointerCapture === 'function') {
       try {
@@ -136,13 +138,15 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
         // Ignore pointer capture errors for synthetic test events.
       }
     }
-    updatePositionFromClientX(event.clientX);
+    if (touchStart.current === null) updatePositionFromClientX(event.clientX);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) {
       return;
     }
+    if (touchStart.current !== null && Math.abs(event.clientX - touchStart.current) < 6) return;
+    touchStart.current = null;
     updatePositionFromClientX(event.clientX);
   };
 
@@ -150,6 +154,9 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     if (!draggingRef.current) {
       return;
     }
+    if (touchStart.current !== null && event.type === 'pointerup')
+      updatePositionFromClientX(event.clientX);
+    touchStart.current = null;
     draggingRef.current = false;
     if (
       typeof event.currentTarget.hasPointerCapture === 'function' &&

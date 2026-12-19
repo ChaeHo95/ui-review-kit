@@ -3,9 +3,11 @@ import { formatUtcTimestamp } from '../report-status';
 
 type TopBarProps = {
   report: ReviewReport;
+  policy: string;
+  policyLabel: string;
 };
 
-export function TopBar({ report }: TopBarProps) {
+export function TopBar({ report, policy, policyLabel }: TopBarProps) {
   const { summary } = report;
 
   return (
@@ -23,6 +25,9 @@ export function TopBar({ report }: TopBarProps) {
               </svg>
               ui-review-kit report
             </h1>
+            <span className="policy-result">
+              {policyLabel} ({policy})
+            </span>
             <p className="topbar-meta">
               <span>Base: {report.baseUrl}</span>
               <span>Head: {report.headUrl}</span>

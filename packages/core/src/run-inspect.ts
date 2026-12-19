@@ -8,14 +8,12 @@ import {
 } from './collect.js';
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
 import { discoverRoutes } from './crawl.js';
-import { isCountedConsoleError } from './diff.js';
+import { diffLayoutIssues, diffConsoleIssues, isCountedConsoleError } from './diff.js';
 import { DEFAULT_TIMEOUT_MS } from './run-review.js';
 import type {
-  ConsoleIssue,
   InspectCheckResult,
   InspectReport,
   InspectSummary,
-  LayoutIssue,
   NetworkRequestSummary,
   ViewportPreset,
 } from './types.js';
@@ -39,31 +37,6 @@ type InspectTask = {
   viewport: ViewportPreset;
   targetUrl: string;
 };
-
-function deduplicateLayoutIssues(issues: LayoutIssue[]): LayoutIssue[] {
-  const seen = new Set<string>();
-  const unique: LayoutIssue[] = [];
-  for (const issue of issues) {
-    const key = `${issue.type}:${issue.selector}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(issue);
-    }
-  }
-  return unique;
-}
-
-function deduplicateConsoleIssues(issues: ConsoleIssue[]): ConsoleIssue[] {
-  const seen = new Set<string>();
-  const unique: ConsoleIssue[] = [];
-  for (const issue of issues) {
-    if (!seen.has(issue.fingerprint)) {
-      seen.add(issue.fingerprint);
-      unique.push(issue);
-    }
-  }
-  return unique;
-}
 
 function collectFailedRequests(requests: NetworkRequestSummary[]): NetworkRequestSummary[] {
   const seen = new Set<string>();
@@ -160,8 +133,8 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
         collectOptions,
       );
 
-      const layoutIssues = deduplicateLayoutIssues(snapshot.layoutIssues);
-      const consoleIssues = deduplicateConsoleIssues(snapshot.consoleIssues);
+      const layoutIssues = diffLayoutIssues([], snapshot.layoutIssues).newLayoutIssues;
+      const consoleIssues = diffConsoleIssues([], snapshot.consoleIssues).newConsoleIssues;
       const failedRequests = collectFailedRequests(snapshot.networkRequests);
       const countedConsoleErrors = consoleIssues.filter(isCountedConsoleError).length;
 

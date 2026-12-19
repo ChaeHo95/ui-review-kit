@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  discoverRoutes,
   DEFAULT_MAX_ROUTES,
   extractSameOriginRoutes,
   normalizeCrawledPathname,
@@ -55,4 +56,13 @@ describe('route discovery helpers', () => {
     expect(() => normalizeMaxRoutes(-2)).toThrow(/positive integer/i);
     expect(() => normalizeMaxRoutes(1.5)).toThrow(/positive integer/i);
   });
+});
+
+it('keeps the original seed and spends the route budget on distinct paths', async () => {
+  expect(
+    await discoverRoutes('http://localhost', {
+      seedRoutes: ['/docs/', '/docs', '/pricing'],
+      maxRoutes: 2,
+    }),
+  ).toEqual(['/docs/', '/pricing']);
 });

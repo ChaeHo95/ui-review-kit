@@ -255,3 +255,32 @@ describe('summary status scoring', () => {
     expect(warningOnly.newConsoleErrors).toBe(0);
   });
 });
+
+it('keeps the strongest message and counts escalation once', () => {
+  const warning = {
+    level: 'warning',
+    source: 'console',
+    message: 'Cart',
+    fingerprint: 'console:Cart',
+  } as const;
+  const error = { ...warning, level: 'error' } as const;
+  for (const messages of [
+    [warning, error],
+    [error, warning],
+  ]) {
+    expect(diffConsoleIssues([], messages).newConsoleIssues).toEqual([error]);
+    expect(diffConsoleIssues([warning], messages).newConsoleIssues).toEqual([error]);
+    expect(diffConsoleIssues(messages, [warning]).newConsoleIssues).toEqual([]);
+  }
+});
+it('separates broken resources with the same selector', () => {
+  const a = { type: 'broken-image', selector: 'img.card', detail: 'Broken image: /a.png' } as const;
+  const b = { ...a, detail: 'Broken image: /b.png' };
+  expect(diffLayoutIssues([a], [a, b, b]).newLayoutIssues).toEqual([b]);
+});
+it('requires hydration context for mismatch warnings', () => {
+  expect(classifyConsoleSource('console', 'Search did not match any products')).toBe('console');
+  expect(
+    classifyConsoleSource('console', 'Warning: Text content did not match. Server: A Client: B'),
+  ).toBe('hydration');
+});

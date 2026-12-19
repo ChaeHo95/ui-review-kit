@@ -70,19 +70,22 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
   let overlapDiffPixels = 0;
   let paddingDiffPixels = 0;
 
-  for (let y = 0; y < height; y += 1) {
-    const rowOffset = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const alpha = diffPng.data[((rowOffset + x) << 2) + 3];
-      if (alpha > 0) {
-        if (x < overlapWidth && y < overlapHeight) {
-          overlapDiffPixels += 1;
-        } else {
-          paddingDiffPixels += 1;
+  if (baseWidth === headWidth && baseHeight === headHeight) {
+    overlapDiffPixels = diffPixels;
+  } else
+    for (let y = 0; y < height; y += 1) {
+      const rowOffset = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const alpha = diffPng.data[((rowOffset + x) << 2) + 3];
+        if (alpha > 0) {
+          if (x < overlapWidth && y < overlapHeight) {
+            overlapDiffPixels += 1;
+          } else {
+            paddingDiffPixels += 1;
+          }
         }
       }
     }
-  }
 
   const totalPixels = width * height;
   const diffRatio = totalPixels > 0 ? diffPixels / totalPixels : 0;

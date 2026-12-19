@@ -139,8 +139,9 @@ export async function discoverRoutes(
 
   for (const rawSeed of rawSeeds) {
     const normalized = normalizeRoute(rawSeed);
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
+    const key = normalizeCrawledPathname(normalized);
+    if (!seen.has(key)) {
+      seen.add(key);
       discovered.push(normalized);
       queue.push(normalized);
       if (discovered.length >= maxRoutes) {
@@ -187,12 +188,16 @@ export async function discoverRoutes(
 
         const rawHrefs = await page
           .evaluate(() =>
-            Array.from(document.querySelectorAll('a[href]')).map((anchor) => {
-              const href = anchor.getAttribute('href')?.trim();
-              return href && !href.startsWith('#') && anchor instanceof HTMLAnchorElement
-                ? anchor.href
-                : (href ?? '');
-            }),
+            Array.from(
+              new Set(
+                Array.from(document.querySelectorAll('a[href]')).map((anchor) => {
+                  const href = anchor.getAttribute('href')?.trim();
+                  return href && !href.startsWith('#') && anchor instanceof HTMLAnchorElement
+                    ? anchor.href
+                    : (href ?? '');
+                }),
+              ),
+            ),
           )
           .catch(() => [] as string[]);
 

@@ -82,7 +82,13 @@ async function parseJsonResponseKeys(
   }
 
   try {
-    const bodyText = await response.text();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bodyText = await Promise.race([
+      response.text(),
+      new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve(''), 3000);
+      }),
+    ]).finally(() => clearTimeout(timer));
     if (!bodyText.trim()) {
       return undefined;
     }

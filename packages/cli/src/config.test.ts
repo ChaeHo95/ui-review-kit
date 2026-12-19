@@ -1,0 +1,312 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ConfigError, DEFAULT_CONFIG_FILENAME, loadConfigFile } from './config.js';
+import { CliUsageError, parseCliArgs } from './parse-args.js';
+
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'urk-config-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('config file loading and CLI merging', () => {
+  it('auto-discovers ui-review-kit.config.json in cwd when no CLI flags are provided', () => {
+    const dir = createTempDir();
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        routes: ['/', 'pricing', '/pricing'],
+        viewports: ['mobile'],
+        out: 'reports/local',
+        failOn: 'visual',
+        timeout: 20000,
+        open: false,
+      }),
+      'utf8',
+    );
+
+    const parsed = parseCliArgs([], { cwd: dir, isCI: false, isTTY: true });
+
+    expect(parsed).toEqual({
+      kind: 'run',
+      baseUrl: 'http://127.0.0.1:4173/',
+      headUrl: 'http://127.0.0.1:4174/',
+      routes: ['/', '/pricing'],
+      viewports: [{ name: 'mobile', width: 375, height: 812 }],
+      outDir: path.resolve(dir, 'reports/local'),
+      failOn: 'visual',
+      open: false,
+      timeoutMs: 20000,
+      json: false,
+    });
+  });
+
+  it('loads custom config via --config and -c and resolves relative out from config directory', () => {
+    const dir = createTempDir();
+    const configDir = path.join(dir, 'configs', 'qa');
+    mkdirSync(configDir, { recursive: true });
+    const configPath = path.join(configDir, 'custom.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        base: 'https://base.example.com',
+        head: 'https://head.example.com',
+        routes: ['/dashboard'],
+        out: '../../artifacts/qa-report',
+      }),
+      'utf8',
+    );
+
+    const parsedLong = parseCliArgs(['--config', 'configs/qa/custom.json'], {
+      cwd: dir,
+      isCI: true,
+      isTTY: false,
+    });
+    expect(parsedLong).toEqual({
+      kind: 'run',
+      baseUrl: 'https://base.example.com/',
+      headUrl: 'https://head.example.com/',
+      routes: ['/dashboard'],
+      viewports: [
+        { name: 'desktop', width: 1440, height: 900 },
+        { name: 'mobile', width: 375, height: 812 },
+      ],
+      outDir: path.resolve(dir, 'artifacts/qa-report'),
+      failOn: 'regressions',
+      open: false,
+      timeoutMs: 15000,
+      json: false,
+    });
+
+    const parsedShort = parseCliArgs(['-c', 'configs/qa/custom.json'], {
+      cwd: dir,
+      isCI: false,
+      isTTY: true,
+    });
+    expect(parsedShort.kind).toBe('run');
+    if (parsedShort.kind === 'run') {
+      expect(parsedShort.outDir).toBe(path.resolve(dir, 'artifacts/qa-report'));
+      expect(parsedShort.open).toBe(true);
+    }
+  });
+
+  it('throws ConfigError when explicit --config file does not exist', () => {
+    const dir = createTempDir();
+    expect(() => parseCliArgs(['--config', 'missing.json'], { cwd: dir })).toThrow(ConfigError);
+    expect(() => parseCliArgs(['--config', 'missing.json'], { cwd: dir })).toThrow(
+      /Config file not found/,
+    );
+  });
+
+  it('ignores default config file when --no-config is set and rejects combining with --config', () => {
+    const dir = createTempDir();
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        routes: ['/from-config'],
+        failOn: 'visual',
+      }),
+      'utf8',
+    );
+
+    expect(() => parseCliArgs(['--no-config'], { cwd: dir })).toThrow(CliUsageError);
+
+    const parsed = parseCliArgs(
+      ['--no-config', '--base', 'http://localhost:3000', '--head', 'http://localhost:3001'],
+      { cwd: dir, isCI: false, isTTY: true },
+    );
+    expect(parsed.kind).toBe('run');
+    if (parsed.kind === 'run') {
+      expect(parsed.routes).toEqual(['/']);
+      expect(parsed.failOn).toBe('regressions');
+      expect(parsed.outDir).toBe('.ui-review-kit');
+    }
+
+    expect(() =>
+      parseCliArgs(['--config', DEFAULT_CONFIG_FILENAME, '--no-config'], { cwd: dir }),
+    ).toThrow(/cannot be used together/);
+  });
+
+  it('lets CLI flags override config values including routes, viewports, failOn, open, timeout, and out', () => {
+    const dir = createTempDir();
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        routes: ['/', '/about'],
+        viewports: ['desktop'],
+        out: 'config-out',
+        failOn: 'none',
+        timeout: 12000,
+        open: false,
+      }),
+      'utf8',
+    );
+
+    const partialOverride = parseCliArgs(['--routes', '/pricing'], {
+      cwd: dir,
+      isCI: false,
+      isTTY: true,
+    });
+    expect(partialOverride).toEqual({
+      kind: 'run',
+      baseUrl: 'http://127.0.0.1:4173/',
+      headUrl: 'http://127.0.0.1:4174/',
+      routes: ['/pricing'],
+      viewports: [{ name: 'desktop', width: 1440, height: 900 }],
+      outDir: path.resolve(dir, 'config-out'),
+      failOn: 'none',
+      open: false,
+      timeoutMs: 12000,
+      json: false,
+    });
+
+    const fullOverride = parseCliArgs(
+      [
+        '--routes',
+        '/checkout',
+        '--viewports',
+        'mobile',
+        '--fail-on',
+        'visual',
+        '--open',
+        '--timeout',
+        '30000',
+        '--out',
+        'cli-out',
+      ],
+      { cwd: dir, isCI: true, isTTY: false },
+    );
+    expect(fullOverride).toEqual({
+      kind: 'run',
+      baseUrl: 'http://127.0.0.1:4173/',
+      headUrl: 'http://127.0.0.1:4174/',
+      routes: ['/checkout'],
+      viewports: [{ name: 'mobile', width: 375, height: 812 }],
+      outDir: 'cli-out',
+      failOn: 'visual',
+      open: true,
+      timeoutMs: 30000,
+      json: false,
+    });
+
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        open: true,
+      }),
+      'utf8',
+    );
+    const noOpenOverride = parseCliArgs(['--no-open'], {
+      cwd: dir,
+      isCI: false,
+      isTTY: true,
+    });
+    expect(noOpenOverride.kind).toBe('run');
+    if (noOpenOverride.kind === 'run') {
+      expect(noOpenOverride.open).toBe(false);
+    }
+  });
+
+  it('rejects invalid JSON, non-object root, unknown keys, invalid types, empty arrays, and disallowed protocols', () => {
+    const dir = createTempDir();
+
+    const writeAndLoad = (filename: string, content: string) => {
+      const filePath = path.join(dir, filename);
+      writeFileSync(filePath, content, 'utf8');
+      return () => loadConfigFile(filePath);
+    };
+
+    expect(writeAndLoad('broken.json', '{ invalid json')).toThrow(/Invalid JSON/);
+    expect(writeAndLoad('array.json', '[]')).toThrow(/root value must be a JSON object/);
+    expect(
+      writeAndLoad(
+        'unknown-key.json',
+        JSON.stringify({ base: 'http://localhost:3000', fail_on: 'visual' }),
+      ),
+    ).toThrow(/unknown option\(s\): fail_on/);
+    expect(
+      writeAndLoad('bad-protocol.json', JSON.stringify({ base: 'file:///etc/passwd' })),
+    ).toThrow(/Unsupported protocol/);
+    expect(writeAndLoad('empty-routes.json', JSON.stringify({ routes: [] }))).toThrow(
+      /"routes" must not be empty/,
+    );
+    expect(writeAndLoad('bad-routes-type.json', JSON.stringify({ routes: '/pricing' }))).toThrow(
+      /"routes" must be a non-empty array/,
+    );
+    expect(writeAndLoad('empty-viewports.json', JSON.stringify({ viewports: [] }))).toThrow(
+      /"viewports" must not be empty/,
+    );
+    expect(writeAndLoad('bad-viewport.json', JSON.stringify({ viewports: ['tablet'] }))).toThrow(
+      /"viewports\[0\]" must be "desktop" or "mobile"/,
+    );
+    expect(writeAndLoad('bad-fail-on.json', JSON.stringify({ failOn: 'strict' }))).toThrow(
+      /"failOn" must be/,
+    );
+    expect(writeAndLoad('bad-timeout-str.json', JSON.stringify({ timeout: '15000' }))).toThrow(
+      /"timeout" must be a positive integer/,
+    );
+    expect(writeAndLoad('bad-timeout-float.json', JSON.stringify({ timeout: 1.5 }))).toThrow(
+      /"timeout" must be a positive integer/,
+    );
+    expect(writeAndLoad('bad-open.json', JSON.stringify({ open: 'true' }))).toThrow(
+      /"open" must be a boolean/,
+    );
+    expect(writeAndLoad('bad-out.json', JSON.stringify({ out: '' }))).toThrow(
+      /"out" must be a non-empty string/,
+    );
+    expect(writeAndLoad('bad-schema.json', JSON.stringify({ $schema: 123 }))).toThrow(
+      /"\$schema" must be a string/,
+    );
+  });
+
+  it('allows an optional string $schema key while keeping unknown key rejection intact', () => {
+    const dir = createTempDir();
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        $schema: 'https://example.com/ui-review-kit.schema.json',
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+      }),
+      'utf8',
+    );
+
+    const parsed = parseCliArgs([], { cwd: dir, isCI: true, isTTY: false });
+    expect(parsed).toEqual({
+      kind: 'run',
+      baseUrl: 'http://127.0.0.1:4173/',
+      headUrl: 'http://127.0.0.1:4174/',
+      routes: ['/'],
+      viewports: [
+        { name: 'desktop', width: 1440, height: 900 },
+        { name: 'mobile', width: 375, height: 812 },
+      ],
+      outDir: '.ui-review-kit',
+      failOn: 'regressions',
+      open: false,
+      timeoutMs: 15000,
+      json: false,
+    });
+  });
+});

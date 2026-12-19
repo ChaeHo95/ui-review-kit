@@ -84,7 +84,7 @@ export function Sidebar({
                         <span>Layout: {result.newLayoutIssues.length}</span>
                       )}
                       {consoleErrors > 0 && <span>Console: {consoleErrors}</span>}
-                      {networkRegressions > 0 && <span>Network: {networkRegressions}</span>}
+                      {networkRegressions > 0 && <span>Net reg: {networkRegressions}</span>}
                     </div>
                   )}
                 </button>

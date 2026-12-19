@@ -7,7 +7,13 @@ import { NetworkTab } from './components/NetworkTab';
 import { Sidebar, type SidebarFilter } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { VisualTab } from './components/VisualTab';
-import { countNetworkRegressions, countRouteIssues, hasRouteRegression } from './report-status';
+import {
+  countCountedConsoleErrors,
+  countNetworkDiffTotal,
+  countNetworkRegressions,
+  countRouteRegressions,
+  hasRouteRegression,
+} from './report-status';
 
 declare global {
   interface Window {
@@ -55,13 +61,12 @@ export function App({ report }: { report?: ReviewReport }) {
     }
   };
 
-  const totalIssuesCount = activeResult ? countRouteIssues(activeResult) : 0;
-  const networkTotalCount = activeResult
-    ? activeResult.networkDiff.statusChanged.length +
-      activeResult.networkDiff.responseKeysChanged.length +
-      activeResult.networkDiff.added.length +
-      activeResult.networkDiff.removed.length
-    : 0;
+  const activeViewportPreset = activeResult
+    ? report.viewports.find((preset) => preset.name === activeResult.viewport)
+    : undefined;
+  const regressionsCount = activeResult ? countRouteRegressions(activeResult) : 0;
+  const consoleErrorsCount = activeResult ? countCountedConsoleErrors(activeResult) : 0;
+  const networkTotalCount = activeResult ? countNetworkDiffTotal(activeResult) : 0;
   const networkRegressionsCount = activeResult ? countNetworkRegressions(activeResult) : 0;
 
   return (
@@ -117,12 +122,8 @@ export function App({ report }: { report?: ReviewReport }) {
                   onClick={() => setActiveTab('issues')}
                 >
                   <span>Issues</span>
-                  <span
-                    className={`tab-count ${
-                      hasRouteRegression(activeResult) ? 'tab-count--danger' : ''
-                    }`}
-                  >
-                    {totalIssuesCount}
+                  <span className={`tab-count ${regressionsCount > 0 ? 'tab-count--danger' : ''}`}>
+                    {regressionsCount}
                   </span>
                 </button>
                 <button
@@ -150,9 +151,7 @@ export function App({ report }: { report?: ReviewReport }) {
                 >
                   <span>Console</span>
                   <span
-                    className={`tab-count ${
-                      activeResult.newConsoleIssues.length > 0 ? 'tab-count--danger' : ''
-                    }`}
+                    className={`tab-count ${consoleErrorsCount > 0 ? 'tab-count--danger' : ''}`}
                   >
                     {activeResult.newConsoleIssues.length}
                   </span>
@@ -167,7 +166,11 @@ export function App({ report }: { report?: ReviewReport }) {
                   <span>Network</span>
                   <span
                     className={`tab-count ${
-                      networkRegressionsCount > 0 ? 'tab-count--danger' : ''
+                      networkRegressionsCount > 0
+                        ? 'tab-count--danger'
+                        : networkTotalCount > 0
+                          ? 'tab-count--warn'
+                          : ''
                     }`}
                   >
                     {networkTotalCount}
@@ -180,6 +183,7 @@ export function App({ report }: { report?: ReviewReport }) {
                   screenshots={activeResult.screenshots}
                   route={activeResult.route}
                   viewport={activeResult.viewport}
+                  viewportWidth={activeViewportPreset?.width}
                 />
               )}
               {activeTab === 'issues' && <IssuesTab result={activeResult} />}

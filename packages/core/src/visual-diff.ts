@@ -2,6 +2,8 @@ import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import type { ScreenshotComparison } from './types.js';
 
+export const DIFF_MASK_COLOR: [number, number, number] = [236, 72, 153];
+
 export function padPng(png: PNG, targetWidth: number, targetHeight: number): PNG {
   if (png.width === targetWidth && png.height === targetHeight) {
     return png;
@@ -49,10 +51,14 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
 
   const paddedBase = padPng(basePng, width, height);
   const paddedHead = padPng(headPng, width, height);
-  const diffPng = new PNG({ width, height });
+  const diffPng = new PNG({ width, height, fill: true });
+  diffPng.data.fill(0);
 
   const diffPixels = pixelmatch(paddedBase.data, paddedHead.data, diffPng.data, width, height, {
     threshold: 0.1,
+    includeAA: false,
+    diffMask: true,
+    diffColor: DIFF_MASK_COLOR,
   });
 
   const totalPixels = width * height;

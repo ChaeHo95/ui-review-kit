@@ -15,10 +15,8 @@ export function countNetworkRegressions(result: RouteDiffResult): number {
   return result.networkDiff.statusChanged.filter((change) => change.isRegression).length;
 }
 
-export function countRouteIssues(result: RouteDiffResult): number {
+export function countNetworkDiffTotal(result: RouteDiffResult): number {
   return (
-    result.newLayoutIssues.length +
-    result.newConsoleIssues.length +
     result.networkDiff.statusChanged.length +
     result.networkDiff.responseKeysChanged.length +
     result.networkDiff.added.length +
@@ -26,12 +24,16 @@ export function countRouteIssues(result: RouteDiffResult): number {
   );
 }
 
-export function hasRouteRegression(result: RouteDiffResult): boolean {
+export function countRouteRegressions(result: RouteDiffResult): number {
   return (
-    result.newLayoutIssues.length > 0 ||
-    countCountedConsoleErrors(result) > 0 ||
-    countNetworkRegressions(result) > 0
+    result.newLayoutIssues.length +
+    countCountedConsoleErrors(result) +
+    countNetworkRegressions(result)
   );
+}
+
+export function hasRouteRegression(result: RouteDiffResult): boolean {
+  return countRouteRegressions(result) > 0;
 }
 
 export function getRouteStatus(result: RouteDiffResult): RouteStatus {

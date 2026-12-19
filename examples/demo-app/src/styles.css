@@ -48,7 +48,9 @@ body {
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .brand {
@@ -56,6 +58,7 @@ body {
   font-size: 1rem;
   color: #0f172a;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .release-pill {
@@ -65,6 +68,7 @@ body {
   font-weight: 700;
   background: #dbeafe;
   color: #1d4ed8;
+  white-space: nowrap;
 }
 
 .release-pill--head {
@@ -75,6 +79,7 @@ body {
 .site-nav {
   display: flex;
   gap: 16px;
+  flex-shrink: 0;
 }
 
 .site-nav a {
@@ -82,6 +87,7 @@ body {
   text-decoration: none;
   font-weight: 600;
   font-size: 0.9rem;
+  white-space: nowrap;
 }
 
 .landing-main,
@@ -385,7 +391,33 @@ body {
 
 @media (max-width: 760px) {
   .page-shell {
-    padding: 14px 14px 28px;
+    padding: 14px 12px 28px;
+  }
+
+  .site-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand-group {
+    gap: 6px;
+  }
+
+  .brand {
+    font-size: 0.9rem;
+  }
+
+  .release-pill {
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .site-nav {
+    gap: 10px;
+  }
+
+  .site-nav a {
+    font-size: 0.82rem;
   }
 
   .hero-card {

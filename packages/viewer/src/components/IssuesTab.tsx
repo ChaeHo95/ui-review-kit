@@ -17,14 +17,37 @@ function getSourcePillClass(source: ConsoleIssue['source']): string {
 
 export function IssuesTab({ result }: IssuesTabProps) {
   const { newLayoutIssues, newConsoleIssues, networkDiff } = result;
-  const hasNetwork =
-    networkDiff.statusChanged.length > 0 ||
-    networkDiff.responseKeysChanged.length > 0 ||
-    networkDiff.added.length > 0 ||
-    networkDiff.removed.length > 0;
-  const hasAnyIssues = newLayoutIssues.length > 0 || newConsoleIssues.length > 0 || hasNetwork;
 
-  if (!hasAnyIssues) {
+  const regressionStatusChanges = networkDiff.statusChanged.filter((item) => item.isRegression);
+  const nonRegressionStatusChanges = networkDiff.statusChanged.filter((item) => !item.isRegression);
+
+  const networkRegressionsDiff: RouteDiffResult['networkDiff'] = {
+    statusChanged: regressionStatusChanges,
+    responseKeysChanged: [],
+    added: [],
+    removed: [],
+  };
+
+  const additionalNetworkDiff: RouteDiffResult['networkDiff'] = {
+    statusChanged: nonRegressionStatusChanges,
+    responseKeysChanged: networkDiff.responseKeysChanged,
+    added: networkDiff.added,
+    removed: networkDiff.removed,
+  };
+
+  const additionalNetworkCount =
+    additionalNetworkDiff.statusChanged.length +
+    additionalNetworkDiff.responseKeysChanged.length +
+    additionalNetworkDiff.added.length +
+    additionalNetworkDiff.removed.length;
+
+  const hasAnyContent =
+    newLayoutIssues.length > 0 ||
+    newConsoleIssues.length > 0 ||
+    regressionStatusChanges.length > 0 ||
+    additionalNetworkCount > 0;
+
+  if (!hasAnyContent) {
     return (
       <section className="panel" aria-label="Route regressions overview">
         <p className="empty-state">
@@ -36,76 +59,81 @@ export function IssuesTab({ result }: IssuesTabProps) {
 
   return (
     <section className="panel panel--issues" aria-label="Route regressions overview">
-      <div className="issues-columns">
-        {newLayoutIssues.length > 0 && (
-          <div className="issue-group">
-            <div className="issue-group-header">
-              <h3>Layout regressions</h3>
-              <span className="pill pill--danger">{newLayoutIssues.length}</span>
+      {(newLayoutIssues.length > 0 || newConsoleIssues.length > 0) && (
+        <div className="issues-columns">
+          {newLayoutIssues.length > 0 && (
+            <div className="issue-group">
+              <div className="issue-group-header">
+                <h3>Layout regressions</h3>
+                <span className="pill pill--danger">{newLayoutIssues.length}</span>
+              </div>
+              <div className="issue-list issue-list--compact">
+                {newLayoutIssues.map((issue, index) => (
+                  <article
+                    key={`${issue.type}:${issue.selector}:${index}`}
+                    className="issue-card issue-card--compact"
+                  >
+                    <div className="issue-card-header">
+                      <span className="pill pill--danger">{issue.type}</span>
+                      <code className="issue-selector">{issue.selector}</code>
+                    </div>
+                    <p className="issue-detail">{issue.detail}</p>
+                  </article>
+                ))}
+              </div>
             </div>
-            <div className="issue-list issue-list--compact">
-              {newLayoutIssues.map((issue, index) => (
-                <article
-                  key={`${issue.type}:${issue.selector}:${index}`}
-                  className="issue-card issue-card--compact"
-                >
-                  <div className="issue-card-header">
-                    <span className="pill pill--danger">{issue.type}</span>
-                    <code className="issue-selector">{issue.selector}</code>
-                  </div>
-                  <p className="issue-detail">{issue.detail}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
 
-        {newConsoleIssues.length > 0 && (
-          <div className="issue-group">
-            <div className="issue-group-header">
-              <h3>Console and hydration</h3>
-              <span className="pill pill--danger">{newConsoleIssues.length}</span>
+          {newConsoleIssues.length > 0 && (
+            <div className="issue-group">
+              <div className="issue-group-header">
+                <h3>Console and hydration</h3>
+                <span className="pill pill--danger">{newConsoleIssues.length}</span>
+              </div>
+              <div className="issue-list issue-list--compact">
+                {newConsoleIssues.map((issue, index) => (
+                  <article
+                    key={`${issue.fingerprint}:${index}`}
+                    className="issue-card issue-card--compact"
+                  >
+                    <div className="issue-card-header">
+                      <span className={getSourcePillClass(issue.source)}>{issue.source}</span>
+                      <span
+                        className={`pill ${issue.level === 'error' ? 'pill--danger' : 'pill--warn'}`}
+                      >
+                        {issue.level}
+                      </span>
+                    </div>
+                    <pre className="console-message">{issue.message}</pre>
+                  </article>
+                ))}
+              </div>
             </div>
-            <div className="issue-list issue-list--compact">
-              {newConsoleIssues.map((issue, index) => (
-                <article
-                  key={`${issue.fingerprint}:${index}`}
-                  className="issue-card issue-card--compact"
-                >
-                  <div className="issue-card-header">
-                    <span className={getSourcePillClass(issue.source)}>{issue.source}</span>
-                    <span
-                      className={`pill ${issue.level === 'error' ? 'pill--danger' : 'pill--warn'}`}
-                    >
-                      {issue.level}
-                    </span>
-                  </div>
-                  <pre className="console-message">{issue.message}</pre>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      {hasNetwork && (
-        <div className="issue-group issue-group--network">
-          <div className="issue-group-header">
-            <h3>Network changes</h3>
-            <span
-              className={`pill ${
-                networkDiff.statusChanged.some((item) => item.isRegression)
-                  ? 'pill--danger'
-                  : 'pill--warn'
-              }`}
-            >
-              {networkDiff.statusChanged.length +
-                networkDiff.responseKeysChanged.length +
-                networkDiff.added.length +
-                networkDiff.removed.length}
-            </span>
-          </div>
-          <NetworkDiffTables networkDiff={networkDiff} compact />
+      {(regressionStatusChanges.length > 0 || additionalNetworkCount > 0) && (
+        <div className="issues-network-row">
+          {regressionStatusChanges.length > 0 && (
+            <div className="issue-group">
+              <div className="issue-group-header">
+                <h3>Network regressions</h3>
+                <span className="pill pill--danger">{regressionStatusChanges.length}</span>
+              </div>
+              <NetworkDiffTables networkDiff={networkRegressionsDiff} compact />
+            </div>
+          )}
+
+          {additionalNetworkCount > 0 && (
+            <div className="issue-group issue-group--secondary">
+              <div className="issue-group-header">
+                <h3>Additional network changes</h3>
+                <span className="pill pill--warn">{additionalNetworkCount}</span>
+              </div>
+              <NetworkDiffTables networkDiff={additionalNetworkDiff} compact />
+            </div>
+          )}
         </div>
       )}
     </section>

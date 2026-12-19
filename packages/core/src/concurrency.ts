@@ -28,9 +28,6 @@ export async function mapWithConcurrency<T, R>(
       nextIndex += 1;
 
       const item = items[currentIndex];
-      if (item === undefined) {
-        return;
-      }
 
       try {
         results[currentIndex] = await worker(item, currentIndex);

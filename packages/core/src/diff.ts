@@ -8,7 +8,7 @@ import type {
   RouteDiffResult,
 } from './types.js';
 
-const HYDRATION_PATTERN = /hydration|did not match|server-rendered html/i;
+const HYDRATION_PATTERN = /hydration|(?:text content|prop .+?) did not match|server-rendered html/i;
 
 export function classifyConsoleSource(
   rawSource: 'console' | 'pageerror',
@@ -37,17 +37,34 @@ export function normalizeConsoleFingerprint(
   return `${source}:${normalized}`;
 }
 
+function layoutKey(issue: LayoutIssue): string {
+  return JSON.stringify([
+    issue.type,
+    issue.selector,
+    issue.type === 'broken-image' ? issue.detail : null,
+  ]);
+}
+
+function strongestMessages(issues: ConsoleIssue[]) {
+  const messages = new Map<string, ConsoleIssue>();
+  for (const issue of issues) {
+    if (!messages.has(issue.fingerprint) || issue.level === 'error')
+      messages.set(issue.fingerprint, issue);
+  }
+  return messages;
+}
+
 export function diffLayoutIssues(
   baseIssues: LayoutIssue[],
   headIssues: LayoutIssue[],
 ): { newLayoutIssues: LayoutIssue[]; existingLayoutIssues: LayoutIssue[] } {
-  const baseKeys = new Set(baseIssues.map((issue) => `${issue.type}:${issue.selector}`));
+  const baseKeys = new Set(baseIssues.map(layoutKey));
   const seenHeadKeys = new Set<string>();
   const newLayoutIssues: LayoutIssue[] = [];
   const existingLayoutIssues: LayoutIssue[] = [];
 
   for (const issue of headIssues) {
-    const key = `${issue.type}:${issue.selector}`;
+    const key = layoutKey(issue);
     if (seenHeadKeys.has(key)) {
       continue;
     }
@@ -67,18 +84,13 @@ export function diffConsoleIssues(
   baseIssues: ConsoleIssue[],
   headIssues: ConsoleIssue[],
 ): { newConsoleIssues: ConsoleIssue[]; existingConsoleIssues: ConsoleIssue[] } {
-  const baseFingerprints = new Set(baseIssues.map((issue) => issue.fingerprint));
-  const seenHeadFingerprints = new Set<string>();
+  const baseMessages = strongestMessages(baseIssues);
   const newConsoleIssues: ConsoleIssue[] = [];
   const existingConsoleIssues: ConsoleIssue[] = [];
 
-  for (const issue of headIssues) {
-    if (seenHeadFingerprints.has(issue.fingerprint)) {
-      continue;
-    }
-    seenHeadFingerprints.add(issue.fingerprint);
-
-    if (baseFingerprints.has(issue.fingerprint)) {
+  for (const issue of strongestMessages(headIssues).values()) {
+    const previous = baseMessages.get(issue.fingerprint);
+    if (previous && (previous.level === 'error' || issue.level !== 'error')) {
       existingConsoleIssues.push(issue);
     } else {
       newConsoleIssues.push(issue);

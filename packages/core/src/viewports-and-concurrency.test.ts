@@ -122,3 +122,7 @@ describe('computeInspectSummary', () => {
     });
   });
 });
+
+it('visits explicitly undefined items without skipping the rest', async () => {
+  expect(await mapWithConcurrency([1, undefined, 3], 1, async (n) => n ?? 0)).toEqual([1, 0, 3]);
+});

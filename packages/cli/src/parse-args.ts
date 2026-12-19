@@ -18,6 +18,7 @@ export type ParsedRunArgs = {
   routes: string[];
   viewports: ViewportPreset[];
   outDir: string;
+  markdownOut?: string;
   failOn: FailOnMode;
   open: boolean;
   timeoutMs: number;
@@ -128,6 +129,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   let cliRoutes: string[] | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
+  let cliMarkdownOut: string | undefined;
   let cliFailOn: FailOnMode | undefined;
   let cliOpen: boolean | undefined;
   let cliTimeoutMs: number | undefined;
@@ -180,6 +182,14 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       case '--out':
         cliOutDir = readValue();
         break;
+      case '--markdown-out': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--markdown-out" requires a non-empty file path.');
+        }
+        cliMarkdownOut = value;
+        break;
+      }
       case '--fail-on':
         cliFailOn = parseFailOn(readValue());
         break;
@@ -266,6 +276,13 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
         ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.out)
         : '.ui-review-kit';
 
+  const markdownOut =
+    cliMarkdownOut !== undefined
+      ? cliMarkdownOut
+      : loadedConfig?.config.markdownOut !== undefined
+        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.markdownOut)
+        : undefined;
+
   return {
     kind: 'run',
     baseUrl,
@@ -274,6 +291,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
     outDir,
+    ...(markdownOut !== undefined ? { markdownOut } : {}),
     failOn: cliFailOn ?? loadedConfig?.config.failOn ?? 'regressions',
     open: cliOpen ?? loadedConfig?.config.open ?? (!isCI && isTTY),
     timeoutMs: cliTimeoutMs ?? loadedConfig?.config.timeout ?? DEFAULT_TIMEOUT_MS,

@@ -74,6 +74,7 @@ describe('config file loading and CLI merging', () => {
         head: 'https://head.example.com',
         routes: ['/dashboard'],
         out: '../../artifacts/qa-report',
+        markdownOut: '../../artifacts/qa-summary.md',
       }),
       'utf8',
     );
@@ -93,11 +94,21 @@ describe('config file loading and CLI merging', () => {
         { name: 'mobile', width: 375, height: 812 },
       ],
       outDir: path.resolve(dir, 'artifacts/qa-report'),
+      markdownOut: path.resolve(dir, 'artifacts/qa-summary.md'),
       failOn: 'regressions',
       open: false,
       timeoutMs: 15000,
       json: false,
     });
+
+    const cliMarkdownOverride = parseCliArgs(
+      ['-c', 'configs/qa/custom.json', '--markdown-out', 'local/summary.md'],
+      { cwd: dir, isCI: true, isTTY: false },
+    );
+    expect(cliMarkdownOverride.kind).toBe('run');
+    if (cliMarkdownOverride.kind === 'run') {
+      expect(cliMarkdownOverride.markdownOut).toBe('local/summary.md');
+    }
 
     const parsedShort = parseCliArgs(['-c', 'configs/qa/custom.json'], {
       cwd: dir,
@@ -280,6 +291,9 @@ describe('config file loading and CLI merging', () => {
     );
     expect(writeAndLoad('bad-out.json', JSON.stringify({ out: '' }))).toThrow(
       /"out" must be a non-empty string/,
+    );
+    expect(writeAndLoad('bad-markdown-out.json', JSON.stringify({ markdownOut: '' }))).toThrow(
+      /"markdownOut" must be a non-empty string/,
     );
     expect(writeAndLoad('bad-schema.json', JSON.stringify({ $schema: 123 }))).toThrow(
       /"\$schema" must be a string/,

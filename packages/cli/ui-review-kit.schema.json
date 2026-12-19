@@ -46,6 +46,11 @@
       "minLength": 1,
       "description": "Output directory for report.html, report.json, and PNG diffs, resolved relative to the config file."
     },
+    "markdownOut": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional output file path for the Markdown summary, resolved relative to the config file."
+    },
     "failOn": {
       "type": "string",
       "enum": ["none", "regressions", "visual"],

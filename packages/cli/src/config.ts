@@ -19,6 +19,7 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'routes',
   'viewports',
   'out',
+  'markdownOut',
   'failOn',
   'timeout',
   'open',
@@ -33,6 +34,7 @@ export type ReviewConfig = {
   routes?: string[];
   viewports?: ViewportPreset[];
   out?: string;
+  markdownOut?: string;
   failOn?: FailOnMode;
   timeout?: number;
   open?: boolean;
@@ -131,9 +133,15 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
   return presets;
 }
 
-function validateOutField(value: unknown, filePath: string): string {
+function validateNonEmptyStringField(
+  value: unknown,
+  field: 'out' | 'markdownOut',
+  filePath: string,
+): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new ConfigError(`Invalid config file "${filePath}": "out" must be a non-empty string.`);
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "${field}" must be a non-empty string.`,
+    );
   }
   return value;
 }
@@ -172,7 +180,7 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   const unknownKeys = Object.keys(record).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
   if (unknownKeys.length > 0) {
     throw new ConfigError(
-      `Invalid config file "${filePath}": unknown option(s): ${unknownKeys.join(', ')}. Allowed options are: $schema, base, head, routes, viewports, out, failOn, timeout, open.`,
+      `Invalid config file "${filePath}": unknown option(s): ${unknownKeys.join(', ')}. Allowed options are: $schema, base, head, routes, viewports, out, markdownOut, failOn, timeout, open.`,
     );
   }
 
@@ -195,7 +203,10 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
     config.viewports = validateViewportsField(record.viewports, filePath);
   }
   if (hasOwn(record, 'out')) {
-    config.out = validateOutField(record.out, filePath);
+    config.out = validateNonEmptyStringField(record.out, 'out', filePath);
+  }
+  if (hasOwn(record, 'markdownOut')) {
+    config.markdownOut = validateNonEmptyStringField(record.markdownOut, 'markdownOut', filePath);
   }
   if (hasOwn(record, 'failOn')) {
     config.failOn = validateFailOnField(record.failOn, filePath);

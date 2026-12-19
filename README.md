@@ -28,7 +28,7 @@ pnpm dlx ui-review-kit \
   --no-open
 ```
 
-Open `.ui-review-kit/report.html`. Select a route and viewport, then drag the divider or use the arrow keys to compare the two screenshots. Choose `Pixel diff` to see which pixels changed. The screenshots below show the viewer on `main`. The published 0.3.0 package has an earlier layout.
+Open `.ui-review-kit/report.html`. Select a route and viewport, then drag the divider or use the arrow keys to compare the two screenshots. Choose `Pixel diff` to see which pixels changed. The screenshots below show the demo in version 0.3.1.
 
 ![The Visual tab compares the demo home page before and after a change to the hero section.](docs/assets/report-visual-slider.png)
 
@@ -38,7 +38,7 @@ Select `Failed`, then open `Issues`. In the demo, the mobile pricing page extend
 
 ![The Issues tab lists the wide banner, broken image, console messages and API status change for the mobile pricing page.](docs/assets/report-regressions.png)
 
-Use `Layout` or `Console` to separate new issues from ones the base page already had. The `Network` tab also shows endpoint and response key changes. On the current branch, the arrow keys move between tabs when a tab has focus. Home and End select the first and last tabs.
+Use `Layout` or `Console` to separate new issues from ones the base page already had. The `Network` tab also shows endpoint and response key changes. When a tab has focus, use the left and right arrow keys to switch tabs. Home and End select the first and last tabs.
 
 ### Choose an output
 

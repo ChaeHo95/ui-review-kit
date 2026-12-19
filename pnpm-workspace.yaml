@@ -2,3 +2,5 @@ strictDepBuilds: true
 packages:
   - 'packages/*'
   - 'examples/*'
+allowBuilds:
+  esbuild: true

@@ -15,8 +15,11 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write --ignore-path .gitignore --ignore-path .prettierignore .",
     "format:check": "prettier --check --ignore-path .gitignore --ignore-path .prettierignore .",
+    "typecheck": "pnpm -r run typecheck",
     "test:commit-rules": "node --test scripts/commit-rules.test.mjs",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run test:commit-rules"
+    "test": "pnpm run test:commit-rules && pnpm -r --if-present run test",
+    "build": "pnpm --filter @ui-review-kit/core build && pnpm --filter @ui-review-kit/viewer build && pnpm --filter ui-review-kit build && pnpm --filter @ui-review-kit/demo-app build",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,tsx}": [

@@ -46,5 +46,17 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: [
+      'packages/core/**/*.{ts,tsx}',
+      'packages/viewer/**/*.{ts,tsx}',
+      'examples/demo-app/**/*.{ts,tsx}',
+    ],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
+  },
   eslintConfigPrettier,
 );

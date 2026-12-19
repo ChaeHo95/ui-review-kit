@@ -160,6 +160,15 @@ describe('visual-diff', () => {
     );
   });
 
+  it('counts the single shared pixel separately for perpendicular strips', () => {
+    const base = createSolidPngBuffer(1, 256, [0, 0, 0, 255]);
+    const head = createSolidPngBuffer(256, 1, [0, 0, 0, 255]);
+    const result = compareScreenshots(base, head);
+    expect(result.overlapDiffPixels).toBe(0);
+    expect(result.paddingDiffPixels).toBe(510);
+    expect(result.diffPixels).toBe(510);
+  });
+
   it('pads mismatched screenshot dimensions onto a shared canvas before diffing', () => {
     const base = createSolidPngBuffer(10, 10, [255, 255, 255, 255]);
     const head = createSolidPngBuffer(12, 14, [255, 255, 255, 255]);

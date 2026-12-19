@@ -47,26 +47,25 @@ test(
 );
 
 const marker = '<!-- ui-review-kit-comment -->';
+async function postSummary(summary, issues, comments = [], warning = assert.fail) {
+  const script = action.split('script: |')[1].split('    - name:')[0];
+  await runInNewContext('(async()=>{' + script + '})()', {
+    require: () => ({ existsSync: () => true, readFileSync: () => summary }),
+    process: { env: { SUMMARY_MD: 'summary.md' } },
+    context: { payload: { pull_request: { number: 1 } }, repo: { owner: 'test', repo: 'test' } },
+    github: { paginate: async () => comments, rest: { issues } },
+    core: { warning },
+  });
+}
+
 for (const size of [65536, 65537]) {
   test('handles a PR summary of ' + size + ' characters', async () => {
     const summary = marker + '\n' + 'a'.repeat(size - marker.length - 1);
-    const script = action.split('script: |')[1].split('    - name:')[0];
     let posted;
-    await runInNewContext('(async()=>{' + script + '})()', {
-      require: () => ({ existsSync: () => true, readFileSync: () => summary }),
-      process: { env: { SUMMARY_MD: 'summary.md' } },
-      context: { payload: { pull_request: { number: 1 } }, repo: { owner: 'test', repo: 'test' } },
-      github: {
-        paginate: async () => [],
-        rest: {
-          issues: {
-            createComment: async ({ body }) => {
-              posted = body;
-            },
-          },
-        },
+    await postSummary(summary, {
+      createComment: async ({ body }) => {
+        posted = body;
       },
-      core: { warning: assert.fail },
     });
     assert.ok(posted.startsWith(marker));
     assert.ok(posted.length <= 65536);
@@ -74,3 +73,22 @@ for (const size of [65536, 65537]) {
     else assert.match(posted, /truncated/i);
   });
 }
+
+test('warns when a fork cannot update an existing PR comment', async () => {
+  const warnings = [];
+  let target;
+  await postSummary(
+    marker,
+    {
+      updateComment: async ({ comment_id }) => {
+        target = comment_id;
+        throw Object.assign(new Error('Forbidden'), { status: 403 });
+      },
+    },
+    [{ id: 9, body: marker }],
+    (message) => warnings.push(message),
+  );
+  assert.equal(target, 9);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /HTTP 403/);
+});

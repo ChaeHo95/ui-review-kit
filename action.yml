@@ -18,8 +18,16 @@ inputs:
     description: Comma-separated routes to compare (for example /,/pricing).
     required: false
     default: ''
+  crawl:
+    description: Whether to automatically discover same-origin routes starting from routes.
+    required: false
+    default: 'false'
+  max-routes:
+    description: Maximum number of routes to check when crawl is enabled.
+    required: false
+    default: ''
   viewports:
-    description: Comma-separated viewport presets (desktop, mobile).
+    description: Comma-separated viewports (desktop, mobile, WxH, or name:WxH).
     required: false
     default: ''
   fail-on:
@@ -34,10 +42,22 @@ inputs:
     description: Navigation timeout per route in milliseconds.
     required: false
     default: ''
+  mask:
+    description: Comma-separated CSS selectors to mask during screenshot capture.
+    required: false
+    default: ''
+  storage-state:
+    description: Path to a Playwright storageState JSON file for authenticated pages.
+    required: false
+    default: ''
+  concurrency:
+    description: Maximum number of concurrent route/viewport checks.
+    required: false
+    default: ''
   version:
     description: Version of the ui-review-kit npm package to run when cli-path is not set.
     required: false
-    default: 0.2.0
+    default: 0.3.0
   install-browsers:
     description: Whether to install Playwright Chromium before running the review.
     required: false
@@ -102,10 +122,15 @@ runs:
         HEAD_URL: ${{ inputs.head-url }}
         CONFIG_PATH: ${{ inputs.config }}
         ROUTES: ${{ inputs.routes }}
+        CRAWL: ${{ inputs.crawl }}
+        MAX_ROUTES: ${{ inputs.max-routes }}
         VIEWPORTS: ${{ inputs.viewports }}
         FAIL_ON: ${{ inputs.fail-on }}
         OUT_DIR: ${{ inputs.out }}
         TIMEOUT_MS: ${{ inputs.timeout }}
+        MASK: ${{ inputs.mask }}
+        STORAGE_STATE: ${{ inputs.storage-state }}
+        CONCURRENCY: ${{ inputs.concurrency }}
         URK_VERSION: ${{ inputs.version }}
         CLI_PATH: ${{ inputs.cli-path }}
       run: |
@@ -128,6 +153,12 @@ runs:
         if [ -n "$ROUTES" ]; then
           ARGS+=(--routes "$ROUTES")
         fi
+        if [ "$CRAWL" = "true" ]; then
+          ARGS+=(--crawl)
+        fi
+        if [ -n "$MAX_ROUTES" ]; then
+          ARGS+=(--max-routes "$MAX_ROUTES")
+        fi
         if [ -n "$VIEWPORTS" ]; then
           ARGS+=(--viewports "$VIEWPORTS")
         fi
@@ -136,6 +167,15 @@ runs:
         fi
         if [ -n "$TIMEOUT_MS" ]; then
           ARGS+=(--timeout "$TIMEOUT_MS")
+        fi
+        if [ -n "$MASK" ]; then
+          ARGS+=(--mask "$MASK")
+        fi
+        if [ -n "$STORAGE_STATE" ]; then
+          ARGS+=(--storage-state "$STORAGE_STATE")
+        fi
+        if [ -n "$CONCURRENCY" ]; then
+          ARGS+=(--concurrency "$CONCURRENCY")
         fi
 
         set +e

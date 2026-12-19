@@ -30,6 +30,28 @@ describe('@ui-review-kit/viewer App', () => {
     delete window.__UI_REVIEW_KIT_REPORT__;
   });
 
+  it('handles zero checks and selects the last of 60 checks', () => {
+    act(() => {
+      root.render(<App report={{ ...SAMPLE_REPORT, results: [] }} />);
+    });
+    expect(container.textContent).toContain('Select a route check');
+    const results = Array.from({ length: 60 }, (_, i) => ({
+      ...SAMPLE_REPORT.results[i % 2],
+      route: '/route-' + Math.floor(i / 2),
+    }));
+    act(() => {
+      root.render(<App report={{ ...SAMPLE_REPORT, results }} />);
+    });
+    const last = Array.from(container.querySelectorAll('button')).filter((button) =>
+      button.textContent?.includes('/route-29'),
+    );
+    expect(last).toHaveLength(2);
+    act(() => {
+      last[1].click();
+    });
+    expect(container.querySelector('.detail-header')?.textContent).toContain('/route-29');
+  });
+
   it('formats ISO timestamps into readable UTC format', () => {
     expect(formatUtcTimestamp('2026-12-19T12:00:00.000Z')).toBe('2026-12-19 12:00 UTC');
     expect(formatUtcTimestamp('invalid-date')).toBe('invalid-date');
@@ -186,17 +208,30 @@ describe('@ui-review-kit/viewer App', () => {
     const zoomableBase = container.querySelector('.overlay-stage--zoomable') as HTMLElement | null;
     expect(zoomableBase).not.toBeNull();
     act(() => {
+      zoomableBase?.focus();
       zoomableBase?.click();
     });
 
     const dialog = container.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
+    const close = dialog?.querySelector('button');
+    expect(document.activeElement).toBe(close);
+    close?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(dialog?.querySelector('.lightbox-body'));
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(close);
     expect(dialog?.textContent).toContain('1:1 (1600 x 900)');
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    expect(document.activeElement).toBe(zoomableBase);
 
     // Open 1:1 lightbox from Pixel diff and close with Close button.
     const pixelDiffButton = Array.from(container.querySelectorAll('button')).find(

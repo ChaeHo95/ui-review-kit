@@ -192,6 +192,7 @@ try {
       fixture.close();
     }
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.context().setOffline(true);
     const pageErrors = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
     await page.goto(pathToFileURL(failHtmlPath).href, { waitUntil: 'load' });
@@ -202,6 +203,17 @@ try {
       `Unexpected page errors in report.html: ${pageErrors.join('; ')}`,
     );
     assert.ok(bodyText.includes('ui-review-kit report'), 'Missing report title in rendered HTML');
+    await page.getByRole('button', { name: 'Side by side', exact: true }).click({ timeout: 3000 });
+    const zoom = page.locator('.overlay-stage--zoomable').first();
+    await zoom.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[role="dialog"]', { timeout: 3000 });
+    assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Close zoom modal');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.lightbox-body:focus').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 });
+    assert.equal(await page.locator('.overlay-stage--zoomable:focus').count(), 1);
     assert.ok(bodyText.includes('FAIL'), 'Missing FAIL badge in rendered HTML');
     assert.ok(bodyText.includes('/pricing'), 'Missing /pricing route in rendered HTML');
   } finally {

@@ -83,6 +83,49 @@ try {
     waitForServer(`${headUrl}/`, headServer.getLogs),
   ]);
 
+  if (process.platform !== 'win32') {
+    const marker = path.join(tempDir, 'setup.json');
+    const setup =
+      "require('node:fs').writeFileSync(process.env.SETUP_MARKER, JSON.stringify({ pid: process.pid, cwd: process.cwd() })); setTimeout(() => process.exit(1), 20000)";
+    const cli = spawn(
+      process.execPath,
+      [
+        cliBinPath,
+        '--base-ref',
+        'HEAD',
+        '--serve-cmd',
+        'exit 1',
+        '--base-setup-cmd',
+        `exec "${process.execPath}" -e "${setup}"`,
+      ],
+      { cwd: repoRoot, env: { ...process.env, SETUP_MARKER: marker }, stdio: 'ignore' },
+    );
+    const exited = new Promise((resolve) => cli.once('exit', resolve));
+    try {
+      const deadline = Date.now() + 10000;
+      while (!existsSync(marker) && Date.now() < deadline && cli.exitCode === null) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.ok(existsSync(marker), 'Setup did not start');
+      cli.kill('SIGTERM');
+      assert.equal(await exited, 143);
+      const { pid, cwd } = JSON.parse(readFileSync(marker, 'utf8'));
+      assert.equal(existsSync(cwd), false);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+      rmSync(marker);
+    } finally {
+      if (cli.exitCode === null) cli.kill('SIGTERM');
+      if (existsSync(marker)) {
+        const { pid } = JSON.parse(readFileSync(marker, 'utf8'));
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch (error) {
+          assert.equal(error.code, 'ESRCH');
+        }
+      }
+    }
+  }
+
   const failOutDir = path.join(tempDir, 'base-vs-head');
   const failRun = spawnSync(
     process.execPath,

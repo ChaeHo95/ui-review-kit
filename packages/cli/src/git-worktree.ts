@@ -102,6 +102,7 @@ async function runShellCommand(
   command: string,
   cwd: string,
   timeoutMs: number,
+  onSpawn: (child: ChildProcess) => void,
 ): Promise<{ status: number; stderr: string; stdout: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, {
@@ -111,6 +112,7 @@ async function runShellCommand(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
+    onSpawn(child);
     let stdoutTail = '';
     let stderrTail = '';
     let settled = false;
@@ -393,6 +395,7 @@ export async function withGitWorktreeServers<T>(
   const tempParentDir = mkdtempSync(path.join(os.tmpdir(), 'ui-review-kit-worktree-'));
   const worktreeDir = path.join(tempParentDir, 'base');
   let worktreeCreated = false;
+  let setupChild: ChildProcess | undefined;
   let baseServer: ManagedServer | undefined;
   let headServer: ManagedServer | undefined;
   let cleanupPromise: Promise<void> | undefined;
@@ -403,6 +406,7 @@ export async function withGitWorktreeServers<T>(
     }
     cleanupPromise = (async () => {
       await Promise.all([
+        setupChild ? killProcessTree(setupChild) : Promise.resolve(),
         baseServer ? killProcessTree(baseServer.child) : Promise.resolve(),
         headServer ? killProcessTree(headServer.child) : Promise.resolve(),
       ]);
@@ -456,7 +460,11 @@ export async function withGitWorktreeServers<T>(
         options.baseSetupCmd,
         baseWorkDir,
         Math.max(readyTimeoutMs * 4, 120000),
+        (child) => {
+          setupChild = child;
+        },
       );
+      setupChild = undefined;
       if (setupResult.status !== 0) {
         const output = setupResult.stderr || setupResult.stdout;
         throw new ServerStartError(

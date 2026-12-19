@@ -168,8 +168,8 @@ describe('git worktree local auto-compare runner', () => {
       },
       async ({ worktreeDir, baseUrl, headUrl }) => {
         for (const relative of ['node_modules', path.join(subdir, 'node_modules')]) {
-          expect(realpathSync(path.join(worktreeDir, relative))).toBe(
-            realpathSync(path.join(root, relative)),
+          expect(realpathSync.native(path.join(worktreeDir, relative))).toBe(
+            realpathSync.native(path.join(root, relative)),
           );
         }
         expect(await (await fetch(baseUrl)).text()).toBe('package base');

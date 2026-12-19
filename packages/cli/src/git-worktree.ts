@@ -378,7 +378,15 @@ export async function withGitWorktreeServers<T>(
 
   const repoRoot = realpathSync(topLevelResult.stdout);
   const realCwd = realpathSync(options.cwd);
-  const relativeSubdir = path.relative(repoRoot, realCwd);
+  // Git and Node can spell the same Windows temp directory with different short names.
+  const prefix = runGitCommand(['rev-parse', '--show-prefix'], options.cwd);
+  if (prefix.status !== 0) {
+    throw new ServerStartError(
+      'Git could not resolve the current package directory.',
+      'Run git rev-parse --show-prefix from the package directory.',
+    );
+  }
+  const relativeSubdir = prefix.stdout;
 
   const verifyRefResult = runGitCommand(
     ['rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`],
@@ -442,10 +450,7 @@ export async function withGitWorktreeServers<T>(
     }
     worktreeCreated = true;
 
-    const baseWorkDir =
-      relativeSubdir.length > 0 && !relativeSubdir.startsWith('..')
-        ? path.join(worktreeDir, relativeSubdir)
-        : worktreeDir;
+    const baseWorkDir = path.join(worktreeDir, relativeSubdir);
 
     if (!existsSync(baseWorkDir)) {
       throw new ServerStartError(

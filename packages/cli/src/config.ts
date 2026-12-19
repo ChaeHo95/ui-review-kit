@@ -12,7 +12,7 @@ export type FailOnMode = 'none' | 'regressions' | 'visual';
 
 export const DEFAULT_CONFIG_FILENAME = 'ui-review-kit.config.json';
 
-const ALLOWED_CONFIG_KEYS = new Set([
+export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   '$schema',
   'base',
   'head',

@@ -1,8 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConfigError, DEFAULT_CONFIG_FILENAME, loadConfigFile } from './config.js';
+import {
+  ALLOWED_CONFIG_KEYS,
+  ConfigError,
+  DEFAULT_CONFIG_FILENAME,
+  loadConfigFile,
+} from './config.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 const tempDirs: string[] = [];
@@ -308,5 +314,23 @@ describe('config file loading and CLI merging', () => {
       timeoutMs: 15000,
       json: false,
     });
+  });
+
+  it('keeps ui-review-kit.schema.json valid and synchronized with ALLOWED_CONFIG_KEYS', () => {
+    const schemaPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../ui-review-kit.schema.json',
+    );
+    const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as {
+      $schema: string;
+      type: string;
+      additionalProperties: boolean;
+      properties: Record<string, unknown>;
+    };
+
+    expect(schema.$schema).toBe('http://json-schema.org/draft-07/schema#');
+    expect(schema.type).toBe('object');
+    expect(schema.additionalProperties).toBe(false);
+    expect(Object.keys(schema.properties).sort()).toEqual([...ALLOWED_CONFIG_KEYS].sort());
   });
 });

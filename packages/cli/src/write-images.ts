@@ -1,0 +1,77 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { ReviewReport } from '@ui-review-kit/core';
+
+export type CheckImagePaths = {
+  base: string;
+  head: string;
+  diff: string;
+};
+
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+
+function sanitizeRouteSlug(route: string): string {
+  const trimmed = route.trim();
+  if (trimmed === '' || trimmed === '/') {
+    return 'root';
+  }
+  const normalized = trimmed
+    .replace(/^\/+/, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return normalized.length > 0 ? normalized : 'route';
+}
+
+export function buildCheckImageSlug(
+  route: string,
+  viewport: string,
+  usedSlugs: Set<string>,
+): string {
+  const baseSlug = `${sanitizeRouteSlug(route)}-${viewport}`;
+  if (!usedSlugs.has(baseSlug)) {
+    usedSlugs.add(baseSlug);
+    return baseSlug;
+  }
+
+  const hash = createHash('sha256').update(`${route}::${viewport}`).digest('hex').slice(0, 8);
+  let candidate = `${baseSlug}-${hash}`;
+  let suffix = 2;
+  while (usedSlugs.has(candidate)) {
+    candidate = `${baseSlug}-${hash}-${suffix}`;
+    suffix += 1;
+  }
+  usedSlugs.add(candidate);
+  return candidate;
+}
+
+export function decodePngDataUrl(dataUrl: string): Buffer {
+  if (!dataUrl.startsWith(PNG_DATA_URL_PREFIX)) {
+    throw new Error('Expected a base64 PNG data URL.');
+  }
+  return Buffer.from(dataUrl.slice(PNG_DATA_URL_PREFIX.length), 'base64');
+}
+
+export function writeReportImages(report: ReviewReport, outDir: string): CheckImagePaths[] {
+  const imagesDir = path.join(outDir, 'images');
+  mkdirSync(imagesDir, { recursive: true });
+
+  const usedSlugs = new Set<string>();
+  return report.results.map((result) => {
+    const slug = buildCheckImageSlug(result.route, result.viewport, usedSlugs);
+    const basePath = path.join(imagesDir, `${slug}-base.png`);
+    const headPath = path.join(imagesDir, `${slug}-head.png`);
+    const diffPath = path.join(imagesDir, `${slug}-diff.png`);
+
+    writeFileSync(basePath, decodePngDataUrl(result.screenshots.baseDataUrl));
+    writeFileSync(headPath, decodePngDataUrl(result.screenshots.headDataUrl));
+    writeFileSync(diffPath, decodePngDataUrl(result.screenshots.diffDataUrl));
+
+    return {
+      base: basePath,
+      head: headPath,
+      diff: diffPath,
+    };
+  });
+}

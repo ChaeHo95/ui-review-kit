@@ -8,8 +8,10 @@ import {
   type ReviewReport,
   type ReviewSummary,
 } from '@ui-review-kit/core';
+import { buildAgentJsonSummary, formatJsonError } from './json-output.js';
 import { CliUsageError, parseCliArgs, type FailOnMode, type ParseArgsEnv } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
+import { writeReportImages, type CheckImagePaths } from './write-images.js';
 
 export const CLI_VERSION = '0.1.0';
 
@@ -88,27 +90,12 @@ export function formatJsonSummary(
   report: ReviewReport,
   reportJsonPath: string,
   reportHtmlPath: string,
+  exitCode: 0 | 1 = report.summary.status === 'fail' ? 1 : 0,
+  imagePaths: CheckImagePaths[] = [],
 ): string {
-  const payload = {
-    schemaVersion: report.schemaVersion,
-    createdAt: report.createdAt,
-    baseUrl: report.baseUrl,
-    headUrl: report.headUrl,
-    summary: report.summary,
-    reportJsonPath,
-    reportHtmlPath,
-    results: report.results.map((result) => ({
-      route: result.route,
-      viewport: result.viewport,
-      diffPixels: result.screenshots.diffPixels,
-      diffRatio: result.screenshots.diffRatio,
-      newLayoutIssues: result.newLayoutIssues.length,
-      newConsoleIssues: result.newConsoleIssues.length,
-      networkRegressions: result.networkDiff.statusChanged.filter((c) => c.isRegression).length,
-    })),
-  };
-
-  return JSON.stringify(payload);
+  return JSON.stringify(
+    buildAgentJsonSummary(report, reportJsonPath, reportHtmlPath, exitCode, imagePaths),
+  );
 }
 
 export function openReportInBrowser(reportHtmlPath: string): void {
@@ -144,6 +131,7 @@ export type CliIo = {
   stderr: (message: string) => void;
   env?: ParseArgsEnv;
   templatePath?: string;
+  runReviewFn?: typeof runReview;
 };
 
 export async function runCli(
@@ -153,10 +141,16 @@ export async function runCli(
     stderr: (msg) => console.error(msg),
   },
 ): Promise<0 | 1 | 2> {
+  const jsonRequested = argv.includes('--json');
+
   let parsed;
   try {
     parsed = parseCliArgs(argv, io.env);
   } catch (error) {
+    if (jsonRequested) {
+      io.stdout(formatJsonError(error));
+      return 2;
+    }
     if (error instanceof CliUsageError) {
       io.stderr(`Error: ${error.message}`);
       io.stderr('Run "ui-review-kit --help" for usage.');
@@ -178,7 +172,8 @@ export async function runCli(
 
   try {
     const templateHtml = loadViewerTemplate(io.templatePath);
-    const report = await runReview({
+    const executeReview = io.runReviewFn ?? runReview;
+    const report = await executeReview({
       baseUrl: parsed.baseUrl,
       headUrl: parsed.headUrl,
       routes: parsed.routes,
@@ -190,6 +185,7 @@ export async function runCli(
     const outDir = path.resolve(cwd, parsed.outDir);
     mkdirSync(outDir, { recursive: true });
 
+    const imagePaths = writeReportImages(report, outDir);
     const reportJsonPath = path.join(outDir, 'report.json');
     const reportHtmlPath = path.join(outDir, 'report.html');
 
@@ -197,8 +193,10 @@ export async function runCli(
     const renderedHtml = renderReportHtml(templateHtml, report);
     writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
 
+    const exitCode = determineExitCode(report.summary, parsed.failOn);
+
     if (parsed.json) {
-      io.stdout(formatJsonSummary(report, reportJsonPath, reportHtmlPath));
+      io.stdout(formatJsonSummary(report, reportJsonPath, reportHtmlPath, exitCode, imagePaths));
     } else {
       io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath));
     }
@@ -207,8 +205,12 @@ export async function runCli(
       openReportInBrowser(reportHtmlPath);
     }
 
-    return determineExitCode(report.summary, parsed.failOn);
+    return exitCode;
   } catch (error) {
+    if (parsed.json) {
+      io.stdout(formatJsonError(error));
+      return 2;
+    }
     io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }

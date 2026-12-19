@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkCli } from './verify-published.mjs';
+import { checkCli, checkFiles } from './verify-published.mjs';
 
 test('requires the exact package version even when help succeeds', () => {
   for (const actual of ['0.3.0', '0.3.10', '0.3.1-beta.1']) {
@@ -23,4 +23,11 @@ test('checks help after a matching version and propagates command failures', () 
   };
   assert.throws(() => checkCli('0.3.1', invoke), /help failed/);
   assert.deepEqual(flags, ['--version', '--help']);
+});
+
+test('requires the offline viewer and schema in the installed package', () => {
+  for (const missing of ['dist/viewer-template.html', 'ui-review-kit.schema.json']) {
+    assert.throws(() => checkFiles((file) => file !== missing), /Missing package file/);
+  }
+  assert.doesNotThrow(() => checkFiles(() => true));
 });

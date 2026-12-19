@@ -1,8 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { statSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+export function checkFiles(hasFile) {
+  for (const file of [
+    'package.json',
+    'README.md',
+    'LICENSE',
+    'dist/index.js',
+    'dist/viewer-template.html',
+    'ui-review-kit.schema.json',
+  ]) {
+    if (!hasFile(file)) throw new Error('Missing package file: ' + file);
+  }
+}
 
 export function checkCli(version, run) {
   const output = run('--version').trim();
@@ -25,6 +38,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       cwd,
       stdio: 'inherit',
     });
+    checkFiles((file) =>
+      statSync(path.join(cwd, 'node_modules', 'ui-review-kit', file), {
+        throwIfNoEntry: false,
+      })?.isFile(),
+    );
     const cli = path.join(cwd, 'node_modules', '.bin', 'ui-review-kit');
     checkCli(version, (flag) => execFileSync(cli, [flag], { cwd, encoding: 'utf8' }));
     console.log(`Verified ui-review-kit@${version} from the registry.`);

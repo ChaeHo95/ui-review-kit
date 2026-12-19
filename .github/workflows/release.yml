@@ -1,0 +1,194 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run a dry-run publish without uploading to npm or creating a GitHub Release
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate release trigger
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          SHOULD_RUN="false"
+          IS_DRY_RUN="true"
+          IS_TAG_PUSH="false"
+          TAG=""
+          EXPECTED_VERSION=""
+          MINOR_TAG=""
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [[ "$REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              SHOULD_RUN="true"
+              IS_DRY_RUN="false"
+              IS_TAG_PUSH="true"
+              TAG="$REF_NAME"
+              EXPECTED_VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+              MINOR_TAG="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            else
+              echo "Skipping non-semver tag push: ${REF_NAME}"
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SHOULD_RUN="true"
+            if [ "$DRY_RUN_INPUT" = "false" ]; then
+              IS_DRY_RUN="false"
+            else
+              IS_DRY_RUN="true"
+            fi
+          fi
+
+          {
+            echo "should_run=${SHOULD_RUN}"
+            echo "is_dry_run=${IS_DRY_RUN}"
+            echo "is_tag_push=${IS_TAG_PUSH}"
+            echo "tag=${TAG}"
+            echo "expected_version=${EXPECTED_VERSION}"
+            echo "minor_tag=${MINOR_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        env:
+          HUSKY: '0'
+        run: pnpm install --frozen-lockfile
+
+      - name: Update npm CLI for OIDC Trusted Publishing
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g npm@latest
+          NPM_VERSION=$(npm --version)
+          echo "npm version: ${NPM_VERSION}"
+          NPM_VERSION="$NPM_VERSION" node -e '
+            const [maj, min, pat] = process.env.NPM_VERSION.split(".").map((n) => Number.parseInt(n, 10));
+            const ok =
+              maj > 11 ||
+              (maj === 11 && min > 5) ||
+              (maj === 11 && min === 5 && pat >= 1);
+            if (!ok) {
+              console.error(`npm >= 11.5.1 is required for OIDC Trusted Publishing, got ${process.env.NPM_VERSION}`);
+              process.exit(1);
+            }
+          '
+
+      - name: Install Playwright Chromium
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        run: pnpm --filter ui-review-kit exec playwright install --with-deps chromium
+
+      - name: Run workspace checks
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        run: pnpm run check
+
+      - name: Build workspace packages
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        run: pnpm run build
+
+      - name: Run CLI end-to-end smoke test
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        run: pnpm run test:e2e
+
+      - name: Verify package version matches tag
+        id: pkg
+        if: ${{ steps.meta.outputs.should_run == 'true' }}
+        shell: bash
+        env:
+          IS_TAG_PUSH: ${{ steps.meta.outputs.is_tag_push }}
+          EXPECTED_VERSION: ${{ steps.meta.outputs.expected_version }}
+        run: |
+          set -euo pipefail
+          PKG_VERSION=$(node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("packages/cli/package.json", "utf8"));
+            process.stdout.write(pkg.version);
+          ')
+          echo "Detected packages/cli version: ${PKG_VERSION}"
+
+          if [ "$IS_TAG_PUSH" = "true" ] && [ "$PKG_VERSION" != "$EXPECTED_VERSION" ]; then
+            echo "Error: tag version (${EXPECTED_VERSION}) does not match packages/cli/package.json (${PKG_VERSION})." >&2
+            exit 1
+          fi
+
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Dry-run npm publish
+        if: ${{ steps.meta.outputs.should_run == 'true' && steps.meta.outputs.is_dry_run == 'true' }}
+        run: pnpm --filter ui-review-kit publish --dry-run --no-git-checks
+
+      - name: Publish ui-review-kit to npm with provenance
+        if: ${{ steps.meta.outputs.should_run == 'true' && steps.meta.outputs.is_dry_run == 'false' }}
+        run: pnpm --filter ui-review-kit publish --provenance --access public --no-git-checks
+
+      - name: Create GitHub Release and update minor moving tag
+        if: ${{ steps.meta.outputs.should_run == 'true' && steps.meta.outputs.is_dry_run == 'false' && steps.meta.outputs.is_tag_push == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          MINOR_TAG: ${{ steps.meta.outputs.minor_tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release ${TAG} already exists; skipping creation."
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$MINOR_TAG" HEAD
+          git push -f origin "refs/tags/${MINOR_TAG}"
+
+      - name: Verify published package from /tmp
+        if: ${{ steps.meta.outputs.should_run == 'true' && steps.meta.outputs.is_dry_run == 'false' }}
+        shell: bash
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            echo "Post-publish smoke attempt ${attempt}/12 for ui-review-kit@${VERSION}"
+            if (cd /tmp && npx --yes "ui-review-kit@${VERSION}" --help); then
+              echo "Verified ui-review-kit@${VERSION} from npm registry."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Error: failed to verify ui-review-kit@${VERSION} from npm after 12 attempts." >&2
+          exit 1

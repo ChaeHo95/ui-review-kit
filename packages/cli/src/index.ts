@@ -14,7 +14,7 @@ import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
 import { writeReportImages, type CheckImagePaths } from './write-images.js';
 
-export const CLI_VERSION = '0.1.0';
+export const CLI_VERSION = '0.2.0';
 
 export function formatVersion(): string {
   return `ui-review-kit v${CLI_VERSION} (schema ${SCHEMA_VERSION})`;

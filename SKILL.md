@@ -1,91 +1,108 @@
 ---
 name: ui-review-kit
-description: Verify frontend changes in headless Chromium through MCP tools (inspect_url, compare_urls, compare_git_ref, get_visual_diff) or non-interactive JSON CLI commands for visual diffs, layout regressions, console or hydration errors, and network failures.
+description: Check frontend changes in Chromium with the ui-review-kit MCP tools or JSON CLI. Read layout, console and network results, then inspect saved PNGs for the affected routes.
 ---
 
-# ui-review-kit
+# Review a frontend change
 
-Use `ui-review-kit` after editing frontend code to catch layout overflow, broken images, console or hydration errors, network failures, and visual diffs in headless Chromium.
+Check the edited route first. Use the same URL, viewport and login state after each fix so you can compare the results.
 
-## Prefer MCP tools when connected
+## Choose a check
 
-When the `ui-review-kit` MCP server is available, use a two-step loop to keep text responses small.
+| Available inputs     | MCP tool          | Required input                                                                          |
+| -------------------- | ----------------- | --------------------------------------------------------------------------------------- |
+| One server           | `inspect_url`     | `url`                                                                                   |
+| Two servers          | `compare_urls`    | `baseUrl` and `headUrl`                                                                 |
+| A local Git checkout | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
 
-1. Run a structured check first. Every check returns JSON evidence without embedded base64 images.
-   - Use `inspect_url` during active development to check one running dev server without a base build.
-   - Use `compare_urls` when both `baseUrl` and `headUrl` are already running.
-   - Use `compare_git_ref` when you want `ui-review-kit` to check out a base git ref (default `"main"`) in a temporary worktree, start both servers with `serveCmd`, run the diff, and clean up servers and worktree automatically.
-2. Call `get_visual_diff` only for routes and viewports that need visual inspection. Pass `route`, `viewport`, `kind` (`"inspect"`, `"base"`, `"head"`, or `"diff"`), and `out` to receive the saved PNG as an MCP image block.
+Pass `routes` and `viewports` as arrays. Give each concurrent run a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
 
-Keep `routes` scoped to edited pages during fast iterations. Set `crawl: true` (with optional `maxRoutes`) for broader coverage before finishing.
+For a single-server check, call `inspect_url` with these arguments.
 
-## CLI equivalents
-
-When MCP is not configured, run the CLI in non-interactive JSON mode. Stdout prints one JSON object with no base64 strings on every exit code (`0`, `1`, or `2`).
-
-Quick single-URL check on a running dev server:
-
-```bash
-npx ui-review-kit inspect http://127.0.0.1:3000 \
-  --routes /pricing \
-  --json
+```json
+{
+  "url": "http://127.0.0.1:3000",
+  "routes": ["/pricing"],
+  "viewports": ["mobile"],
+  "out": ".ui-review-kit/pricing"
+}
 ```
 
-Automatic comparison against a base git ref without manual server startup:
+If the client has no MCP connection, run the corresponding command in a terminal. These examples assume Chromium is installed and the project uses pnpm.
 
 ```bash
-npx ui-review-kit \
+pnpm dlx ui-review-kit inspect http://127.0.0.1:3000 \
+  --routes /pricing --viewports mobile --out .ui-review-kit/pricing --json
+```
+
+For two servers, pass both URLs.
+
+```bash
+pnpm dlx ui-review-kit \
+  --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 \
+  --routes /pricing --no-open --json
+```
+
+For a Vite project with a `dev` script, compare the working tree with a local Git ref.
+
+```bash
+pnpm dlx ui-review-kit \
   --base-ref main \
-  --serve-cmd "npm run dev -- --port {port}" \
-  --crawl \
-  --no-open \
-  --json
+  --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
+  --routes /pricing --no-open --json
 ```
 
-Compare two running URLs (or omit static flags when `ui-review-kit.config.json` exists):
+## Read the result
 
-```bash
-npx ui-review-kit \
-  --base http://127.0.0.1:4173 \
-  --head http://127.0.0.1:4174 \
-  --routes /pricing \
-  --no-open \
-  --json
+CLI stdout contains one JSON object in `--json` mode. MCP returns the check data in a text block. Both use file paths for screenshots.
+
+| CLI exit | Interpretation                                                                        |
+| -------- | ------------------------------------------------------------------------------------- |
+| `0`      | The policy passed. Check `visual.changed` in comparisons if appearance matters.       |
+| `1`      | The policy failed. Look up the affected route and viewport in `checks`.               |
+| `2`      | The run failed. Read `error.code`, `error.message` and `error.hint` before you retry. |
+
+An MCP check can return `ok: false` with a completed report. When the tool returns `isError: true`, inspect its text block for the error details.
+
+## Trace a regression
+
+Read the fields on the affected check. Start with the evidence that explains the visible failure.
+
+| Field                       | What to check                                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layout.horizontalOverflow` | Compare `scrollWidth` and `innerWidth`. Inspect the elements in `offendingSelectors`.                                                                                |
+| `layout.brokenImages`       | Check the listed sources against the app's asset paths.                                                                                                              |
+| `console`                   | Read the source, level and message. Check for page exceptions and hydration mismatches.                                                                              |
+| `network.failed`            | In inspect mode, check fetch and XHR responses with status 400 or higher.                                                                                            |
+| `network.regressions`       | In compare mode, check the method, pathname and both statuses. Review `added`, `removed` and `responseKeysChanged` separately.                                       |
+| `visual`                    | Compare `baseDimensions` with `headDimensions`. Use `overlapDiffRatio` and `paddingDiffPixels` to distinguish changes in the shared area from extra rows or columns. |
+
+To see a screenshot from the inspection above, call `get_visual_diff` with the same output directory.
+
+```json
+{
+  "out": ".ui-review-kit/pricing",
+  "route": "/pricing",
+  "viewport": "mobile",
+  "kind": "inspect"
+}
 ```
 
-## Handle exit codes
+For a comparison, use `kind` values `base`, `head` or `diff`. Request one image at a time. Use the viewport name from the check, such as `tablet` for `tablet:768x1024`. The CLI exposes `screenshotPath` for inspect and `visual.images` for comparisons.
 
-- Exit code `0` (`ok: true`): no checks breached `--fail-on`. Check `checks[].visual.changed` when visual polish matters for the task.
-- Exit code `1` (`ok: false`): one or more checks breached `--fail-on`. Fix the reported regressions, reload or rebuild the app, and re-run the same scoped check.
-- Exit code `2` (`ok: false`): execution stopped before checks finished. Read `error.code`, `error.message`, and `error.hint`, fix the blocker, and retry.
+## Recover from an execution error
 
-## Fix regressions in order
+| Code                  | Next step                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BROWSER_MISSING`     | Run `pnpm dlx playwright install chromium` in the CLI environment.                                                                                            |
+| `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                                                                       |
+| `SERVER_START_FAILED` | Read the server output. Check the Git ref, package directory, port and readiness path. Use `--base-setup-cmd` if the base package needs its own dependencies. |
+| `CONFIG_ERROR`        | Check JSON keys and types. Keep `baseRef` separate from `base` and `head`. Use `--no-config` to isolate CLI options.                                          |
+| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit --help`.                                                                                                 |
+| `RUNTIME_ERROR`       | Check the reported cause and output directory before you retry.                                                                                               |
 
-Inspect `checks` for each `{ route, viewport }` entry and fix functional regressions before reviewing visual diffs.
+## Verify the fix
 
-1. Layout regressions (`checks[].layout`):
-   - `horizontalOverflow`: inspect `scrollWidth`, `innerWidth`, and `offendingSelectors` to fix elements wider than the viewport.
-   - `brokenImages`: fix every image `src` listed in `brokenImages`.
-2. Console and hydration errors (`checks[].console`):
-   - Fix new `console` errors, uncaught `pageerror` exceptions, and `hydration` mismatches shown in each `{ source, level, message }` entry.
-3. Network issues (`checks[].network`):
-   - In `inspect` mode, fix requests listed under `network.failed` (`status >= 400`).
-   - In compare mode, fix `network.regressions` (`baseStatus < 400` to `headStatus >= 400`) and verify whether `added`, `removed`, or `responseKeysChanged` entries are intentional.
-4. Visual inspection (`checks[].visual`):
-   - When `visual.changed` is `true`, inspect the saved PNGs via `get_visual_diff` or by opening `visual.images.head` and `visual.images.diff` (and `visual.images.base` when needed).
-   - Check `baseDimensions`, `headDimensions`, `overlapDiffRatio`, and `paddingDiffPixels` to distinguish real paint edits from height or overflow shifts.
+Repeat the original check. Then run the affected routes at desktop and mobile widths. Add `--crawl` or `crawl: true` to follow same-origin links. Use `--no-crawl` to override a CLI config that enables link discovery.
 
-## Recover from exit code 2 and MCP errors
-
-On CLI exit code `2` or MCP `isError: true`, parse `{ code, message, hint }` and follow `hint`:
-
-- `BROWSER_MISSING`: run `npx playwright install chromium` (or `pnpm dlx playwright install chromium`).
-- `NAVIGATION_FAILED`: confirm target servers are reachable over `http:` or `https:` and respond before `--timeout`.
-- `SERVER_START_FAILED`: inspect the stderr tail in `message`. Confirm `--serve-cmd` binds to `127.0.0.1` using `PORT` or `{port}`, verify `--ready-path` and `--ready-timeout`, and pass `--base-setup-cmd` (for example `"pnpm install --prefer-offline"`) if the base worktree needs different dependencies.
-- `CONFIG_ERROR`: fix invalid JSON, unknown keys, conflicting `baseRef` and `base`/`head` fields, or wrong types in `ui-review-kit.config.json`, or pass `--no-config`.
-- `INVALID_ARGS`: fix the CLI flags or tool arguments and retry.
-- `RUNTIME_ERROR`: read `error.message`, resolve the underlying failure, and retry.
-
-## Expand scope before finishing
-
-After the edited route passes, run one final check across the full route set (or with `--crawl`) on both `desktop` and `mobile` viewports to catch cross-route regressions.
+Report which routes and viewports passed, which issues remain and where the evidence lives. Keep credentials, storage state and private page content out of shared summaries.

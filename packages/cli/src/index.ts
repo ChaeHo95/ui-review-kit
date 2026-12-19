@@ -58,6 +58,7 @@ export function formatHelp(): string {
     '  --url <url>              Target URL for the inspect subcommand',
     '  --routes <list>          Comma-separated routes (default: /)',
     '  --crawl                  Discover same-origin links automatically starting from --routes',
+    '  --no-crawl               Check only the listed routes, even if config enables crawling',
     '  --max-routes <n>         Maximum routes to collect when --crawl is enabled (default: 10)',
     '  --viewports <list>       Comma-separated viewports: desktop, mobile, WxH, or name:WxH (default: desktop,mobile)',
     '  --out <dir>              Output directory for reports and PNG screenshots (default: .ui-review-kit)',

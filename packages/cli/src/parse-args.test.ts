@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 describe('parseCliArgs', () => {
+  it('lets --no-crawl override --crawl for inspect and compare', () => {
+    const url = 'http://localhost:3000';
+    for (const args of [
+      ['inspect', url],
+      ['--base', url, '--head', url],
+    ]) {
+      expect(parseCliArgs([...args, '--crawl', '--no-crawl', '--no-config'])).not.toHaveProperty(
+        'crawl',
+      );
+    }
+  });
+
   it('parses required URLs and applies defaults for CI and TTY environments', () => {
     const ciParsed = parseCliArgs(
       ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174'],

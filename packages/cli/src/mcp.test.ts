@@ -191,6 +191,7 @@ describe('CLI mcp subcommand parsing and help', () => {
     const help = formatHelp();
     expect(help).toContain('ui-review-kit inspect <url> [options]');
     expect(help).toContain('ui-review-kit mcp');
+    expect(help).toContain('--no-crawl');
     expect(help).toContain('inspect_url, compare_urls, compare_git_ref, get_visual_diff');
   });
 });

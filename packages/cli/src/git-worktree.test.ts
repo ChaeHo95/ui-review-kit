@@ -148,6 +148,20 @@ describe('git worktree local auto-compare runner', () => {
     await expect(fetch(`${observedHeadUrl}/`)).rejects.toThrow();
   });
 
+  it('removes the worktree and signal listeners after setup fails', async () => {
+    const cwd = createTempGitRepo();
+    const listeners = () => [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];
+    const before = listeners();
+    await expect(
+      withGitWorktreeServers(
+        { cwd, baseRef: 'HEAD', baseSetupCmd: 'exit 7', serveCmd: 'exit 1' },
+        async () => {},
+      ),
+    ).rejects.toThrow('Base setup command failed with exit code 7');
+    expect(countWorktrees(cwd)).toBe(1);
+    expect(listeners()).toEqual(before);
+  });
+
   it('runs optional baseSetupCmd inside the temporary base worktree before serving', async () => {
     const repoDir = createTempGitRepo();
 

@@ -3,6 +3,10 @@
 `ui-review-kit` is a runtime frontend reviewer for local development and pull requests.
 It opens a `base` URL and a `head` URL in Playwright across desktop (`1440x900`) and mobile (`375x812`) viewports, compares visual, layout, console, hydration, and network behavior, and writes a standalone HTML report (`report.html`) alongside structured JSON (`report.json`).
 
+![Visual before and after comparison slider in ui-review-kit report](docs/assets/report-visual-slider.png)
+
+![Layout, console, and network regression view in ui-review-kit report](docs/assets/report-regressions.png)
+
 ## Quick start
 
 Install Node 22 and Chromium for Playwright, then compare two running `http://` or `https://` URLs:

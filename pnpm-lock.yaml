@@ -208,9 +208,6 @@ importers:
 
   packages/cli:
     dependencies:
-      '@ui-review-kit/core':
-        specifier: workspace:*
-        version: link:../core
       pixelmatch:
         specifier: ^8.0.0
         version: 8.0.0
@@ -224,6 +221,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      '@ui-review-kit/core':
+        specifier: workspace:*
+        version: link:../core
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(jiti@2.7.0)(postcss@8.5.35)(typescript@5.9.3)(yaml@2.9.1)

@@ -56,7 +56,7 @@ function startDemoServer(variant, port) {
   const logs = [];
   const child = spawn(
     process.execPath,
-    [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
     {
       cwd: demoAppDir,
       env: { ...process.env, VITE_DEMO_VARIANT: variant },

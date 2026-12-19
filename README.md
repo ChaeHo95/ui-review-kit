@@ -223,7 +223,7 @@ Run this command in a third terminal. The demo intentionally fails the compariso
 node packages/cli/dist/index.js --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 --routes /,/pricing --no-open
 ```
 
-For local verification, run `pnpm peers check` and `pnpm run check`. After the build, run `node --test scripts/action.test.mjs` and `pnpm --filter ui-review-kit pack --dry-run`.
+For local verification, run `pnpm peers check` and `pnpm run check`. Run `pnpm run build`, `pnpm run test:e2e` and `pnpm --filter ui-review-kit pack --dry-run`.
 
 ## License
 

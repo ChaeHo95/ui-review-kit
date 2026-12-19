@@ -38,6 +38,9 @@ jobs:
       - name: Run workspace checks
         run: pnpm run check
 
+      - name: Test the published CLI verifier
+        run: node --test scripts/verify-published.test.mjs
+
       - name: Build workspace packages
         run: pnpm run build
 

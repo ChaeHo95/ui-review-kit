@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkCli } from './verify-published.mjs';
+
+test('requires the exact package version even when help succeeds', () => {
+  for (const actual of ['0.3.0', '0.3.10', '0.3.1-beta.1']) {
+    assert.throws(
+      () =>
+        checkCli('0.3.1', (flag) =>
+          flag === '--version' ? `ui-review-kit v${actual} (schema 0.1)` : 'Usage: ui-review-kit',
+        ),
+      /Expected/,
+    );
+  }
+});
+
+test('checks help after a matching version and propagates command failures', () => {
+  const flags = [];
+  const invoke = (flag) => {
+    flags.push(flag);
+    if (flag === '--help') throw new Error('help failed');
+    return 'ui-review-kit v0.3.1 (schema 0.1)\n';
+  };
+  assert.throws(() => checkCli('0.3.1', invoke), /help failed/);
+  assert.deepEqual(flags, ['--version', '--help']);
+});

@@ -15,7 +15,7 @@ const SAMPLE_HEAD_IMAGE =
 const SAMPLE_DIFF_IMAGE =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#111827"/><rect x="32" y="28" width="736" height="64" rx="12" fill="#ef4444" fill-opacity="0.75"/><rect x="56" y="232" width="210" height="52" rx="26" fill="#ef4444" fill-opacity="0.85"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect x="32" y="28" width="736" height="64" rx="12" fill="#ec4899"/><rect x="56" y="232" width="210" height="52" rx="26" fill="#ec4899"/></svg>',
   );
 
 export const SAMPLE_REPORT: ReviewReport = {

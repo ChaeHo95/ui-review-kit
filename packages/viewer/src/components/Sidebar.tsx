@@ -10,31 +10,41 @@ export type SidebarFilter = 'all' | 'regressions';
 
 type SidebarProps = {
   items: Array<{ result: RouteDiffResult; originalIndex: number }>;
+  totalCount: number;
+  failedCount: number;
   selectedIndex: number;
   filter: SidebarFilter;
   onFilterChange: (filter: SidebarFilter) => void;
   onSelect: (originalIndex: number) => void;
 };
 
-export function Sidebar({ items, selectedIndex, filter, onFilterChange, onSelect }: SidebarProps) {
+export function Sidebar({
+  items,
+  totalCount,
+  failedCount,
+  selectedIndex,
+  filter,
+  onFilterChange,
+  onSelect,
+}: SidebarProps) {
   return (
     <aside className="sidebar" aria-label="Route and viewport checks">
-      <div className="sidebar-controls" role="group" aria-label="Filter checks">
+      <div className="segmented-control" role="group" aria-label="Filter checks">
         <button
           type="button"
-          className={`filter-button ${filter === 'all' ? 'filter-button--active' : ''}`}
+          className={`segment-button ${filter === 'all' ? 'segment-button--active' : ''}`}
           aria-pressed={filter === 'all'}
           onClick={() => onFilterChange('all')}
         >
-          All
+          All ({totalCount})
         </button>
         <button
           type="button"
-          className={`filter-button ${filter === 'regressions' ? 'filter-button--active' : ''}`}
+          className={`segment-button ${filter === 'regressions' ? 'segment-button--active' : ''}`}
           aria-pressed={filter === 'regressions'}
           onClick={() => onFilterChange('regressions')}
         >
-          Regressions only
+          Failed ({failedCount})
         </button>
       </div>
 
@@ -74,7 +84,7 @@ export function Sidebar({ items, selectedIndex, filter, onFilterChange, onSelect
                         <span>Layout: {result.newLayoutIssues.length}</span>
                       )}
                       {consoleErrors > 0 && <span>Console: {consoleErrors}</span>}
-                      {networkRegressions > 0 && <span>Network: {networkRegressions}</span>}
+                      {networkRegressions > 0 && <span>Net reg: {networkRegressions}</span>}
                     </div>
                   )}
                 </button>

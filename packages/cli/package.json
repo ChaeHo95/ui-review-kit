@@ -1,14 +1,39 @@
 {
   "name": "ui-review-kit",
   "version": "0.1.0",
+  "description": "Runtime frontend reviewer that compares base and head URLs across desktop and mobile viewports for visual, layout, console, hydration, and network regressions.",
+  "keywords": [
+    "ui-review",
+    "visual-regression",
+    "playwright",
+    "frontend",
+    "qa",
+    "diff",
+    "layout",
+    "cli"
+  ],
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChaeHo95/ui-review-kit.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/ChaeHo95/ui-review-kit#readme",
+  "bugs": {
+    "url": "https://github.com/ChaeHo95/ui-review-kit/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "ui-review-kit": "./dist/index.js",
     "urk": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
@@ -16,13 +41,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ui-review-kit/core": "workspace:*",
     "pixelmatch": "^8.0.0",
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@ui-review-kit/core": "workspace:*",
     "tsup": "^9.0.0",
     "vitest": "^5.1.2"
   }

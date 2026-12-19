@@ -11,6 +11,8 @@ coverage/
 playwright-report/
 test-results/
 .ui-review-kit/
+packages/cli/README.md
+packages/cli/LICENSE
 
 # Local-only planning and agent guides
 SPEC.md

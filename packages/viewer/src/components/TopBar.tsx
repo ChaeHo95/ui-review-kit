@@ -1,4 +1,5 @@
 import type { ReviewReport } from '@ui-review-kit/core/types';
+import { formatUtcTimestamp } from '../report-status';
 
 type TopBarProps = {
   report: ReviewReport;
@@ -14,12 +15,12 @@ export function TopBar({ report }: TopBarProps) {
           <span className={`status-badge status-badge--${summary.status}`}>
             {summary.status.toUpperCase()}
           </span>
-          <div>
+          <div className="topbar-heading-block">
             <h1>ui-review-kit report</h1>
             <p className="topbar-meta">
               <span>Base: {report.baseUrl}</span>
               <span>Head: {report.headUrl}</span>
-              <span>Generated: {report.createdAt}</span>
+              <span>Generated: {formatUtcTimestamp(report.createdAt)}</span>
             </p>
           </div>
         </div>

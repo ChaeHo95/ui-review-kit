@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import type { ReviewReport } from '@ui-review-kit/core/types';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App, getInjectedReport } from './App';
+import { formatUtcTimestamp } from './report-status';
 import { SAMPLE_REPORT } from './sample-report';
 
 declare global {
@@ -28,6 +30,11 @@ describe('@ui-review-kit/viewer App', () => {
     delete window.__UI_REVIEW_KIT_REPORT__;
   });
 
+  it('formats ISO timestamps into readable UTC format', () => {
+    expect(formatUtcTimestamp('2026-12-19T12:00:00.000Z')).toBe('2026-12-19 12:00 UTC');
+    expect(formatUtcTimestamp('invalid-date')).toBe('invalid-date');
+  });
+
   it('renders an empty state when no report payload is provided', () => {
     expect(getInjectedReport()).toBeUndefined();
     act(() => {
@@ -37,29 +44,198 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('No report payload was injected into this document.');
   });
 
-  it('renders summary metrics, filters regressions, and switches detail tabs', () => {
+  it('aligns TopBar, Sidebar Net reg, and Issues regression counts and distinguishes warning vs danger tab badges', () => {
+    const reportWithWarningOnly: ReviewReport = {
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...SAMPLE_REPORT.results[0],
+          newConsoleIssues: [
+            {
+              level: 'warning',
+              source: 'console',
+              message: 'Minor console warning',
+              fingerprint: 'console:Minor console warning',
+            },
+          ],
+          networkDiff: {
+            added: [{ method: 'GET', path: '/api/ping', status: 200 }],
+            removed: [],
+            statusChanged: [],
+            responseKeysChanged: [],
+          },
+        },
+        SAMPLE_REPORT.results[1],
+      ],
+    };
+
     act(() => {
-      root.render(<App report={SAMPLE_REPORT} />);
+      root.render(<App report={reportWithWarningOnly} />);
     });
 
     expect(container.textContent).toContain('FAIL');
-    expect(container.textContent).toContain('Checks');
-    expect(container.textContent).toContain('Visual changes');
-    expect(container.textContent).toContain('New console errors');
-    expect(container.textContent).toContain('Layout issues');
-    expect(container.textContent).toContain('Network regressions');
+    expect(container.textContent).toContain('2026-12-19 12:00 UTC');
 
-    const buttons = Array.from(container.querySelectorAll('button'));
-    const regressionsFilterButton = buttons.find((btn) => btn.textContent === 'Regressions only');
-    expect(regressionsFilterButton).toBeDefined();
+    // On route / (warnings/non-regression network changes only): Issues is 0, Console and Network badges are warn (not danger).
+    const homeIssuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Issues'),
+    );
+    const homeConsoleTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Console'),
+    );
+    const homeNetworkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Network'),
+    );
+    expect(homeIssuesTab?.textContent).toBe('Issues0');
+    expect(homeConsoleTab?.querySelector('.tab-count--warn')).not.toBeNull();
+    expect(homeNetworkTab?.querySelector('.tab-count--warn')).not.toBeNull();
 
+    const failedFilterButton = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Failed (1)',
+    );
     act(() => {
-      regressionsFilterButton?.click();
+      failedFilterButton?.click();
     });
 
     const routeButtons = container.querySelectorAll('.route-item');
     expect(routeButtons).toHaveLength(1);
     expect(routeButtons[0]?.textContent).toContain('/pricing');
+    expect(routeButtons[0]?.textContent).toContain('Net reg: 1');
+
+    const issuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Issues'),
+    );
+    const networkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Network'),
+    );
+    expect(issuesTab?.textContent).toBe('Issues5');
+    expect(networkTab?.textContent).toBe('Network4');
+    expect(networkTab?.querySelector('.tab-count--danger')).not.toBeNull();
+
+    act(() => {
+      issuesTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Layout regressions');
+    expect(container.textContent).toContain('Console and hydration');
+    expect(container.textContent).toContain('Network regressions');
+    expect(container.textContent).toContain('Additional network changes');
+  });
+
+  it('supports quick presets, dimension/overlap summary, desktop overflow guide, and 1:1 lightbox modal', () => {
+    const detailedReport: ReviewReport = {
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...SAMPLE_REPORT.results[0],
+          viewport: 'desktop',
+          screenshots: {
+            ...SAMPLE_REPORT.results[0].screenshots,
+            width: 1600,
+            height: 900,
+            baseWidth: 1440,
+            baseHeight: 900,
+            headWidth: 1600,
+            headHeight: 820,
+            diffPixels: 100000,
+            diffRatio: 100000 / (1600 * 900),
+            overlapDiffPixels: 25000,
+            overlapDiffRatio: 25000 / (1440 * 820),
+            paddingDiffPixels: 75000,
+          },
+        },
+      ],
+    };
+
+    act(() => {
+      root.render(<App report={detailedReport} />);
+    });
+
+    // Overflow guide works for desktop as well as mobile.
+    expect(container.textContent).toContain('Overflow: +160px');
+    expect(container.textContent).toContain('1440px viewport');
+
+    // Dimension / overlap summary bar renders size change, overlap diff, and padding share.
+    expect(container.textContent).toContain('Size: 1440x900 -> 1600x820');
+    expect(container.textContent).toContain('Overlap diff: 2.12% (25,000 px)');
+    expect(container.textContent).toContain('Padding share: 75.0% (75,000 px)');
+
+    // Quick preset buttons 0% / 50% / 100% update slider split.
+    const preset100 = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === '100%',
+    );
+    const preset0 = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === '0%',
+    );
+    act(() => {
+      preset100?.click();
+    });
+    expect(container.textContent).toContain('Split: 100%');
+    act(() => {
+      preset0?.click();
+    });
+    expect(container.textContent).toContain('Split: 0%');
+
+    // Open 1:1 lightbox from Side by side and close with Escape.
+    const sideBySideButton = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Side by side',
+    );
+    act(() => {
+      sideBySideButton?.click();
+    });
+
+    const zoomableBase = container.querySelector('.overlay-stage--zoomable') as HTMLElement | null;
+    expect(zoomableBase).not.toBeNull();
+    act(() => {
+      zoomableBase?.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('1:1 (1600 x 900)');
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    // Open 1:1 lightbox from Pixel diff and close with Close button.
+    const pixelDiffButton = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Pixel diff',
+    );
+    act(() => {
+      pixelDiffButton?.click();
+    });
+    const zoomableDiff = container.querySelector('.overlay-stage--zoomable') as HTMLElement | null;
+    act(() => {
+      zoomableDiff?.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
+    const closeBtn = container.querySelector(
+      '[aria-label="Close zoom modal"]',
+    ) as HTMLElement | null;
+    act(() => {
+      closeBtn?.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('supports accessible slider keyboard navigation, Pixel diff controls, and Side by side Highlight diff toggle', () => {
+    act(() => {
+      root.render(<App report={SAMPLE_REPORT} />);
+    });
+
+    expect(container.querySelector('input[type="range"]')).toBeNull();
+    const sliderHandle = container.querySelector('[role="slider"]') as HTMLDivElement | null;
+    expect(sliderHandle?.tabIndex).toBe(0);
+    expect(sliderHandle?.getAttribute('aria-valuenow')).toBe('50');
+
+    act(() => {
+      sliderHandle?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+      );
+    });
+    expect(sliderHandle?.getAttribute('aria-valuenow')).toBe('60');
 
     const sideBySideButton = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Side by side',
@@ -67,7 +243,13 @@ describe('@ui-review-kit/viewer App', () => {
     act(() => {
       sideBySideButton?.click();
     });
-    expect(container.querySelectorAll('.screenshot-figure')).toHaveLength(2);
+    const highlightToggle = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Highlight diff',
+    );
+    act(() => {
+      highlightToggle?.click();
+    });
+    expect(container.querySelectorAll('.diff-mask-overlay')).toHaveLength(2);
 
     const pixelDiffButton = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Pixel diff',
@@ -75,39 +257,64 @@ describe('@ui-review-kit/viewer App', () => {
     act(() => {
       pixelDiffButton?.click();
     });
-    expect(container.textContent).toContain('Pixel diff heatmap');
+    expect(container.textContent).toContain('Opacity: 40%');
+    expect(container.textContent).toContain('Changed pixels');
+  });
 
-    const layoutTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Layout'),
-    );
-    act(() => {
-      layoutTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain('div.pricing-wide-banner');
-    expect(container.textContent).toContain('img.pricing-badge');
-    expect(container.textContent).toContain('Existing layout issues from base (1)');
+  it('renders safely without NaN for legacy v0.1 reports lacking optional screenshot dimension fields', () => {
+    const legacyReport: ReviewReport = {
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...SAMPLE_REPORT.results[0],
+          screenshots: {
+            baseDataUrl: SAMPLE_REPORT.results[0].screenshots.baseDataUrl,
+            headDataUrl: SAMPLE_REPORT.results[0].screenshots.headDataUrl,
+            diffDataUrl: SAMPLE_REPORT.results[0].screenshots.diffDataUrl,
+            width: 1440,
+            height: 900,
+            diffPixels: 0,
+            diffRatio: 0,
+          },
+        },
+        {
+          ...SAMPLE_REPORT.results[1],
+          screenshots: {
+            baseDataUrl: SAMPLE_REPORT.results[1].screenshots.baseDataUrl,
+            headDataUrl: SAMPLE_REPORT.results[1].screenshots.headDataUrl,
+            diffDataUrl: SAMPLE_REPORT.results[1].screenshots.diffDataUrl,
+            width: 532,
+            height: 901,
+            diffPixels: 0,
+            diffRatio: 0,
+            baseWidth: 375,
+            baseHeight: 901,
+            headWidth: 532,
+            headHeight: 812,
+            paddingDiffPixels: 0,
+          },
+        },
+      ],
+    };
 
-    const consoleTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Console'),
-    );
     act(() => {
-      consoleTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      root.render(<App report={legacyReport} />);
     });
-    expect(container.textContent).toContain('Pricing tier sync failed');
-    expect(container.textContent).toContain('hydration');
-    expect(container.textContent).toContain('Existing console issues from base (1)');
 
-    const networkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Network'),
-    );
+    expect(container.querySelector('.dimension-summary-bar')).toBeNull();
+    expect(container.textContent).not.toContain('NaN');
+    expect(container.textContent).toContain('Pixel diff: 0.00%');
+
+    // Switch to the second route with partial optional fields and diffPixels === 0.
+    const routeButtons = container.querySelectorAll('.route-item');
     act(() => {
-      networkTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      (routeButtons[1] as HTMLButtonElement | undefined)?.click();
     });
-    expect(container.textContent).toContain('/api/plans');
-    expect(container.textContent).toContain('Regression');
-    expect(container.textContent).toContain('currency, plans');
-    expect(container.textContent).toContain('/api/events');
-    expect(container.textContent).toContain('/api/legacy-tiers');
+    expect(container.querySelector('.dimension-summary-bar')).not.toBeNull();
+    expect(container.textContent).toContain('Size: 375x901 -> 532x812');
+    expect(container.textContent).toContain('Padding share: 0.0% (0 px)');
+    expect(container.textContent).not.toContain('Overlap diff');
+    expect(container.textContent).not.toContain('NaN');
   });
 
   it('renders clean empty states on routes without layout, console, or network issues', () => {
@@ -115,32 +322,14 @@ describe('@ui-review-kit/viewer App', () => {
       root.render(<App report={SAMPLE_REPORT} />);
     });
 
-    const layoutTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Layout'),
+    const issuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Issues'),
     );
     act(() => {
-      layoutTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain('No new layout regressions detected on this route.');
-
-    const consoleTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Console'),
-    );
-    act(() => {
-      consoleTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      issuesTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(container.textContent).toContain(
-      'No new console, pageerror, or hydration issues detected.',
-    );
-
-    const networkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Network'),
-    );
-    act(() => {
-      networkTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain(
-      'No XHR or fetch network differences detected on this route.',
+      'No new layout, console, or network issues detected on this route.',
     );
   });
 });

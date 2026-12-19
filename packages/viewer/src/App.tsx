@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { ReviewReport } from '@ui-review-kit/core/types';
 import { ConsoleTab } from './components/ConsoleTab';
+import { IssuesTab } from './components/IssuesTab';
 import { LayoutTab } from './components/LayoutTab';
 import { NetworkTab } from './components/NetworkTab';
 import { Sidebar, type SidebarFilter } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { VisualTab } from './components/VisualTab';
-import { countNetworkRegressions, hasRouteRegression } from './report-status';
+import { countNetworkRegressions, countRouteIssues, hasRouteRegression } from './report-status';
 
 declare global {
   interface Window {
@@ -14,7 +15,7 @@ declare global {
   }
 }
 
-type DetailTab = 'visual' | 'layout' | 'console' | 'network';
+type DetailTab = 'visual' | 'issues' | 'layout' | 'console' | 'network';
 
 export function getInjectedReport(): ReviewReport | undefined {
   return typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
@@ -39,10 +40,8 @@ export function App({ report }: { report?: ReviewReport }) {
     originalIndex,
   }));
 
-  const visibleItems =
-    filter === 'regressions'
-      ? indexedResults.filter(({ result }) => hasRouteRegression(result))
-      : indexedResults;
+  const failedItems = indexedResults.filter(({ result }) => hasRouteRegression(result));
+  const visibleItems = filter === 'regressions' ? failedItems : indexedResults;
 
   const activeEntry =
     visibleItems.find((item) => item.originalIndex === selectedIndex) ?? visibleItems[0];
@@ -50,21 +49,20 @@ export function App({ report }: { report?: ReviewReport }) {
 
   const handleFilterChange = (nextFilter: SidebarFilter) => {
     setFilter(nextFilter);
-    const nextItems =
-      nextFilter === 'regressions'
-        ? indexedResults.filter(({ result }) => hasRouteRegression(result))
-        : indexedResults;
+    const nextItems = nextFilter === 'regressions' ? failedItems : indexedResults;
     if (nextItems.length > 0 && !nextItems.some((item) => item.originalIndex === selectedIndex)) {
       setSelectedIndex(nextItems[0].originalIndex);
     }
   };
 
+  const totalIssuesCount = activeResult ? countRouteIssues(activeResult) : 0;
   const networkTotalCount = activeResult
     ? activeResult.networkDiff.statusChanged.length +
       activeResult.networkDiff.responseKeysChanged.length +
       activeResult.networkDiff.added.length +
       activeResult.networkDiff.removed.length
     : 0;
+  const networkRegressionsCount = activeResult ? countNetworkRegressions(activeResult) : 0;
 
   return (
     <div className="viewer-shell">
@@ -73,6 +71,8 @@ export function App({ report }: { report?: ReviewReport }) {
       <div className="workspace-layout">
         <Sidebar
           items={visibleItems}
+          totalCount={indexedResults.length}
+          failedCount={failedItems.length}
           selectedIndex={activeEntry?.originalIndex ?? -1}
           filter={filter}
           onFilterChange={handleFilterChange}
@@ -107,7 +107,23 @@ export function App({ report }: { report?: ReviewReport }) {
                   className={`tab-button ${activeTab === 'visual' ? 'tab-button--active' : ''}`}
                   onClick={() => setActiveTab('visual')}
                 >
-                  Visual
+                  <span>Visual</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'issues'}
+                  className={`tab-button ${activeTab === 'issues' ? 'tab-button--active' : ''}`}
+                  onClick={() => setActiveTab('issues')}
+                >
+                  <span>Issues</span>
+                  <span
+                    className={`tab-count ${
+                      hasRouteRegression(activeResult) ? 'tab-count--danger' : ''
+                    }`}
+                  >
+                    {totalIssuesCount}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -116,7 +132,14 @@ export function App({ report }: { report?: ReviewReport }) {
                   className={`tab-button ${activeTab === 'layout' ? 'tab-button--active' : ''}`}
                   onClick={() => setActiveTab('layout')}
                 >
-                  Layout ({activeResult.newLayoutIssues.length})
+                  <span>Layout</span>
+                  <span
+                    className={`tab-count ${
+                      activeResult.newLayoutIssues.length > 0 ? 'tab-count--danger' : ''
+                    }`}
+                  >
+                    {activeResult.newLayoutIssues.length}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -125,7 +148,14 @@ export function App({ report }: { report?: ReviewReport }) {
                   className={`tab-button ${activeTab === 'console' ? 'tab-button--active' : ''}`}
                   onClick={() => setActiveTab('console')}
                 >
-                  Console ({activeResult.newConsoleIssues.length})
+                  <span>Console</span>
+                  <span
+                    className={`tab-count ${
+                      activeResult.newConsoleIssues.length > 0 ? 'tab-count--danger' : ''
+                    }`}
+                  >
+                    {activeResult.newConsoleIssues.length}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -134,11 +164,14 @@ export function App({ report }: { report?: ReviewReport }) {
                   className={`tab-button ${activeTab === 'network' ? 'tab-button--active' : ''}`}
                   onClick={() => setActiveTab('network')}
                 >
-                  Network ({networkTotalCount}
-                  {countNetworkRegressions(activeResult) > 0
-                    ? `, ${countNetworkRegressions(activeResult)} reg`
-                    : ''}
-                  )
+                  <span>Network</span>
+                  <span
+                    className={`tab-count ${
+                      networkRegressionsCount > 0 ? 'tab-count--danger' : ''
+                    }`}
+                  >
+                    {networkTotalCount}
+                  </span>
                 </button>
               </div>
 
@@ -149,6 +182,7 @@ export function App({ report }: { report?: ReviewReport }) {
                   viewport={activeResult.viewport}
                 />
               )}
+              {activeTab === 'issues' && <IssuesTab result={activeResult} />}
               {activeTab === 'layout' && (
                 <LayoutTab
                   newLayoutIssues={activeResult.newLayoutIssues}

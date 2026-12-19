@@ -15,6 +15,17 @@ export function countNetworkRegressions(result: RouteDiffResult): number {
   return result.networkDiff.statusChanged.filter((change) => change.isRegression).length;
 }
 
+export function countRouteIssues(result: RouteDiffResult): number {
+  return (
+    result.newLayoutIssues.length +
+    result.newConsoleIssues.length +
+    result.networkDiff.statusChanged.length +
+    result.networkDiff.responseKeysChanged.length +
+    result.networkDiff.added.length +
+    result.networkDiff.removed.length
+  );
+}
+
 export function hasRouteRegression(result: RouteDiffResult): boolean {
   return (
     result.newLayoutIssues.length > 0 ||
@@ -43,4 +54,18 @@ export function getRouteStatus(result: RouteDiffResult): RouteStatus {
 
 export function formatDiffPercent(diffRatio: number): string {
   return `${(diffRatio * 100).toFixed(2)}%`;
+}
+
+export function formatUtcTimestamp(isoTimestamp: string): string {
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) {
+    return isoTimestamp;
+  }
+
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
 }

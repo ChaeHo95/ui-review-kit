@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { ScreenshotComparison } from '@ui-review-kit/core/types';
 import { formatDiffPercent } from '../report-status';
 
@@ -9,6 +9,10 @@ type VisualTabProps = {
   route: string;
   viewport: string;
 };
+
+function clampPosition(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
 
 export function VisualTab({ screenshots, route, viewport }: VisualTabProps) {
   const [mode, setMode] = useState<VisualMode>('slider');
@@ -26,8 +30,7 @@ export function VisualTab({ screenshots, route, viewport }: VisualTabProps) {
       return;
     }
     const ratio = ((clientX - rect.left) / rect.width) * 100;
-    const clamped = Math.max(0, Math.min(100, Math.round(ratio)));
-    setPosition(clamped);
+    setPosition(clampPosition(ratio));
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -44,6 +47,23 @@ export function VisualTab({ screenshots, route, viewport }: VisualTabProps) {
 
   const handlePointerUp = () => {
     draggingRef.current = false;
+  };
+
+  const handleSliderKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 10 : 1;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setPosition((current) => clampPosition(current - step));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setPosition((current) => clampPosition(current + step));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setPosition(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setPosition(100);
+    }
   };
 
   return (
@@ -77,6 +97,7 @@ export function VisualTab({ screenshots, route, viewport }: VisualTabProps) {
         </div>
 
         <div className="visual-stats">
+          {mode === 'slider' && <span className="split-readout">Split: {position}%</span>}
           <span>Pixel diff: {formatDiffPercent(screenshots.diffRatio)}</span>
           <span>Changed pixels: {screenshots.diffPixels.toLocaleString()}</span>
           <span>
@@ -86,48 +107,46 @@ export function VisualTab({ screenshots, route, viewport }: VisualTabProps) {
       </div>
 
       {mode === 'slider' && (
-        <div className="slider-wrapper">
-          <div className="slider-controls">
-            <label htmlFor="visual-slider-range">Base / Head split ({position}%)</label>
-            <input
-              id="visual-slider-range"
-              type="range"
-              min={0}
-              max={100}
-              value={position}
-              aria-label="Before and after comparison position"
-              onChange={(event) => setPosition(Number(event.target.value))}
-            />
-          </div>
-
-          <div
-            ref={stageRef}
-            className="slider-stage"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
-          >
+        <div
+          ref={stageRef}
+          className="slider-stage"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerLeave={handlePointerUp}
+        >
+          <img
+            className="slider-image"
+            src={screenshots.headDataUrl}
+            alt={`Head screenshot for ${route} (${viewport})`}
+            draggable={false}
+          />
+          <div className="slider-overlay" style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}>
             <img
               className="slider-image"
-              src={screenshots.headDataUrl}
-              alt={`Head screenshot for ${route} (${viewport})`}
+              src={screenshots.baseDataUrl}
+              alt={`Base screenshot for ${route} (${viewport})`}
               draggable={false}
             />
-            <div className="slider-overlay" style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}>
-              <img
-                className="slider-image"
-                src={screenshots.baseDataUrl}
-                alt={`Base screenshot for ${route} (${viewport})`}
-                draggable={false}
-              />
-            </div>
-            <div className="slider-divider" style={{ left: `${position}%` }} aria-hidden="true">
-              <span className="slider-handle" />
-            </div>
-            <span className="slider-tag slider-tag--base">Base</span>
-            <span className="slider-tag slider-tag--head">Head</span>
           </div>
+          <div
+            className="slider-divider"
+            style={{ left: `${position}%` }}
+            role="slider"
+            tabIndex={0}
+            aria-label="Before and after comparison position"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={position}
+            aria-valuetext={`${position}%`}
+            onKeyDown={handleSliderKeyDown}
+          >
+            <span className="slider-handle" aria-hidden="true">
+              ↔
+            </span>
+          </div>
+          <span className="slider-tag slider-tag--base">Base</span>
+          <span className="slider-tag slider-tag--head">Head</span>
         </div>
       )}
 

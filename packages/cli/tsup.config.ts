@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
@@ -12,6 +12,9 @@ const rootReadmeSource = path.resolve(repoRoot, 'README.md');
 const rootLicenseSource = path.resolve(repoRoot, 'LICENSE');
 const cliReadmeDest = path.resolve(cliDir, 'README.md');
 const cliLicenseDest = path.resolve(cliDir, 'LICENSE');
+
+const RAW_ASSETS_BASE_URL =
+  'https://raw.githubusercontent.com/ChaeHo95/ui-review-kit/main/docs/assets/';
 
 export default defineConfig({
   entry: ['src/index.ts'],
@@ -31,7 +34,9 @@ export default defineConfig({
     }
     copyFileSync(viewerTemplateSource, viewerTemplateDest);
     if (existsSync(rootReadmeSource)) {
-      copyFileSync(rootReadmeSource, cliReadmeDest);
+      const readmeContent = readFileSync(rootReadmeSource, 'utf8');
+      const npmReadme = readmeContent.replaceAll('docs/assets/', RAW_ASSETS_BASE_URL);
+      writeFileSync(cliReadmeDest, npmReadme, 'utf8');
     }
     if (existsSync(rootLicenseSource)) {
       copyFileSync(rootLicenseSource, cliLicenseDest);

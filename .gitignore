@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+coverage/
+.pnpm-store/
+.env*
+!.env.example
+*.tsbuildinfo
+*.log
+.DS_Store
+playwright-report/
+test-results/
+.ui-review-kit/
+
+# Local-only planning and agent guides
+SPEC.md
+TODO.md
+CLAUDE.md
+GEMINI.md
+AGENTS.local.md

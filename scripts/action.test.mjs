@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -92,3 +92,36 @@ test('warns when a fork cannot update an existing PR comment', async () => {
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /HTTP 403/);
 });
+
+test(
+  'uploads only images from the current comparison',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const out = mkdtempSync(path.join(tmpdir(), 'review output '));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const output = path.join(out, 'outputs');
+    const cli = path.join(out, 'cli.cjs');
+    writeFileSync(cli, 'process.exit(0)');
+    mkdirSync(path.join(out, 'images'));
+    writeFileSync(
+      path.join(out, 'images', 'compare.json'),
+      JSON.stringify({ one: 'pricing-mobile' }),
+    );
+    writeFileSync(path.join(out, 'images', 'stale-head.png'), 'old');
+    writeFileSync(path.join(out, 'report.json'), '{}');
+    const script = action.split('id: run-review')[1].split('run: |')[1].split('    - name:')[0];
+    const env = Object.fromEntries(
+      Array.from(action.matchAll(/^ {8}([A-Z_]+): /gm), (m) => [m[1], '']),
+    );
+    const result = spawnSync('bash', ['-c', script], {
+      env: { ...process.env, ...env, OUT_DIR: out, CLI_PATH: cli, GITHUB_OUTPUT: output },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = readFileSync(output, 'utf8').split('\n');
+    assert.deepEqual(
+      lines.filter((l) => l.includes('/images/')),
+      ['base', 'head', 'diff'].map((k) => path.join(out, 'images', 'pricing-mobile-' + k + '.png')),
+    );
+  },
+);

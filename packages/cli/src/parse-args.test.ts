@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 describe('parseCliArgs', () => {
@@ -191,4 +191,22 @@ describe('parseCliArgs', () => {
 
     expect(() => parseCliArgs(['--base-ref', 'main'])).toThrow(/--serve-cmd/);
   });
+});
+
+it('warns once for conflicting dimensions and keeps the first viewport', () => {
+  const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(
+      parseCliArgs([
+        'inspect',
+        'http://localhost',
+        '--no-config',
+        '--viewports',
+        'tablet:768x1024,tablet:768x1024,tablet:1024x768',
+      ]),
+    ).toMatchObject({ viewports: [{ name: 'tablet', width: 768, height: 1024 }] });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('tablet'));
+  } finally {
+    warn.mockRestore();
+  }
 });

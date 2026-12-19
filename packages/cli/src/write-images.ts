@@ -67,13 +67,21 @@ export function decodePngDataUrl(dataUrl: string): Buffer {
   return Buffer.from(dataUrl.slice(PNG_DATA_URL_PREFIX.length), 'base64');
 }
 
+export function imageKey(route: string, viewport: string) {
+  return createHash('sha256')
+    .update(JSON.stringify([route, viewport]))
+    .digest('hex');
+}
+
 export function writeReportImages(report: ReviewReport, outDir: string): CheckImagePaths[] {
   const imagesDir = path.join(outDir, 'images');
   mkdirSync(imagesDir, { recursive: true });
 
   const usedSlugs = new Set<string>();
-  return report.results.map((result) => {
+  const index: Record<string, string> = {};
+  const paths = report.results.map((result) => {
     const slug = buildCheckImageSlug(result.route, result.viewport, usedSlugs);
+    index[imageKey(result.route, result.viewport)] = slug;
     const basePath = path.join(imagesDir, `${slug}-base.png`);
     const headPath = path.join(imagesDir, `${slug}-head.png`);
     const diffPath = path.join(imagesDir, `${slug}-diff.png`);
@@ -88,6 +96,8 @@ export function writeReportImages(report: ReviewReport, outDir: string): CheckIm
       diff: diffPath,
     };
   });
+  writeFileSync(path.join(imagesDir, 'compare.json'), JSON.stringify(index));
+  return paths;
 }
 
 export function writeInspectImages(report: InspectReport, outDir: string): string[] {
@@ -95,10 +105,14 @@ export function writeInspectImages(report: InspectReport, outDir: string): strin
   mkdirSync(imagesDir, { recursive: true });
 
   const usedSlugs = new Set<string>();
-  return report.results.map((result) => {
+  const index: Record<string, string> = {};
+  const paths = report.results.map((result) => {
     const slug = buildCheckImageSlug(result.route, result.viewport, usedSlugs);
+    index[imageKey(result.route, result.viewport)] = slug;
     const screenshotPath = path.join(imagesDir, `${slug}-inspect.png`);
     writeFileSync(screenshotPath, result.screenshot);
     return screenshotPath;
   });
+  writeFileSync(path.join(imagesDir, 'inspect.json'), JSON.stringify(index));
+  return paths;
 }

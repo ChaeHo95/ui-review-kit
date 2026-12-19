@@ -37,9 +37,9 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["desktop", "mobile"]
+        "pattern": "^(desktop|mobile|[0-9]+x[0-9]+|[a-zA-Z0-9_-]+:[0-9]+x[0-9]+)$"
       },
-      "description": "Viewport presets to capture."
+      "description": "Viewport presets (desktop, mobile) or custom WxH / name:WxH dimensions."
     },
     "out": {
       "type": "string",
@@ -64,6 +64,31 @@
     "open": {
       "type": "boolean",
       "description": "Open report.html in the default browser after completion."
+    },
+    "mask": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "CSS selectors to mask during screenshot capture."
+    },
+    "storageState": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to a Playwright storageState JSON file, resolved relative to the config file."
+    },
+    "headers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Extra HTTP headers sent on every page request (never written to report outputs)."
+    },
+    "concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum number of route/viewport checks to run concurrently (default: 2)."
     }
   }
 }

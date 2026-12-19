@@ -188,8 +188,78 @@ try {
     `Expected exit code 2 for invalid URL, got ${invalidRun.status}`,
   );
 
+  const inspectPassOutDir = path.join(tempDir, 'inspect-pass');
+  const inspectPassRun = spawnSync(
+    process.execPath,
+    [
+      cliBinPath,
+      'inspect',
+      baseUrl,
+      '--routes',
+      '/',
+      '--viewports',
+      'desktop,1280x800',
+      '--concurrency',
+      '2',
+      '--out',
+      inspectPassOutDir,
+      '--json',
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(
+    inspectPassRun.status,
+    0,
+    `Expected exit code 0 for inspect pass, got ${inspectPassRun.status}.\nstderr: ${inspectPassRun.stderr}\nstdout: ${inspectPassRun.stdout}`,
+  );
+  assert.ok(!inspectPassRun.stdout.includes('data:image/png;base64'));
+  const inspectPassJson = JSON.parse(inspectPassRun.stdout);
+  assert.equal(inspectPassJson.ok, true);
+  assert.equal(inspectPassJson.exitCode, 0);
+  assert.equal(inspectPassJson.mode, 'inspect');
+  assert.equal(inspectPassJson.checks.length, 2);
+  assert.equal(inspectPassJson.checks[1].viewport, '1280x800');
+  for (const check of inspectPassJson.checks) {
+    assert.ok(
+      existsSync(check.screenshotPath),
+      `Missing inspect screenshot: ${check.screenshotPath}`,
+    );
+  }
+
+  const inspectFailOutDir = path.join(tempDir, 'inspect-fail');
+  const inspectFailRun = spawnSync(
+    process.execPath,
+    [
+      cliBinPath,
+      'inspect',
+      '--url',
+      headUrl,
+      '--routes',
+      '/pricing',
+      '--viewports',
+      'mobile',
+      '--out',
+      inspectFailOutDir,
+      '--json',
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(
+    inspectFailRun.status,
+    1,
+    `Expected exit code 1 for inspect head /pricing regressions, got ${inspectFailRun.status}.\nstderr: ${inspectFailRun.stderr}\nstdout: ${inspectFailRun.stdout}`,
+  );
+  const inspectFailJson = JSON.parse(inspectFailRun.stdout);
+  assert.equal(inspectFailJson.ok, false);
+  assert.equal(inspectFailJson.exitCode, 1);
+  assert.equal(inspectFailJson.mode, 'inspect');
+  assert.ok(inspectFailJson.summary.layoutIssues > 0);
+  assert.ok(inspectFailJson.summary.consoleErrors > 0);
+  assert.ok(inspectFailJson.summary.networkErrors > 0);
+  assert.ok(existsSync(inspectFailJson.checks[0].screenshotPath));
+
   console.log(
-    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, standalone report.html verified.',
+    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1), standalone report.html verified.',
   );
 } finally {
   baseServer.child.kill('SIGTERM');

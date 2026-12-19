@@ -332,4 +332,54 @@ describe('@ui-review-kit/viewer App', () => {
       'No new layout, console, or network issues detected on this route.',
     );
   });
+
+  it('renders custom viewport labels and overflow guides dynamically', () => {
+    const firstResult = SAMPLE_REPORT.results[0];
+    if (!firstResult) {
+      throw new Error('Expected SAMPLE_REPORT to have at least one result');
+    }
+
+    const customViewportReport: ReviewReport = {
+      ...SAMPLE_REPORT,
+      viewports: [
+        { name: 'tablet', width: 768, height: 1024 },
+        { name: '1280x800', width: 1280, height: 800 },
+      ],
+      results: [
+        {
+          ...firstResult,
+          route: '/pricing',
+          viewport: 'tablet',
+          screenshots: {
+            ...firstResult.screenshots,
+            width: 860,
+            height: 1024,
+            baseWidth: 768,
+            baseHeight: 1024,
+            headWidth: 860,
+            headHeight: 1024,
+          },
+        },
+        {
+          ...firstResult,
+          route: '/',
+          viewport: '1280x800',
+          screenshots: {
+            ...firstResult.screenshots,
+            width: 1280,
+            height: 800,
+          },
+        },
+      ],
+    };
+
+    act(() => {
+      root.render(<App report={customViewportReport} />);
+    });
+
+    expect(container.textContent).toContain('tablet');
+    expect(container.textContent).toContain('1280x800');
+    expect(container.textContent).toContain('Overflow: +92px');
+    expect(container.textContent).toContain('768px viewport');
+  });
 });

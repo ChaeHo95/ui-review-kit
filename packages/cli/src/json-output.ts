@@ -2,6 +2,8 @@ import {
   DEFAULT_VISUAL_THRESHOLD,
   isCountedConsoleError,
   type ConsoleIssue,
+  type InspectReport,
+  type InspectSummary,
   type LayoutIssue,
   type ReviewReport,
   type ReviewSummary,
@@ -104,6 +106,34 @@ export type AgentJsonSummary = {
     networkRegressions: number;
   }>;
   checks: AgentCheckEvidence[];
+};
+
+export type AgentInspectCheck = {
+  route: string;
+  viewport: ViewportName;
+  status: 'pass' | 'fail';
+  screenshotPath: string;
+  layout: {
+    horizontalOverflow: AgentHorizontalOverflow | null;
+    brokenImages: string[];
+  };
+  console: AgentConsoleEntry[];
+  network: {
+    failed: Array<{
+      method: string;
+      pathname: string;
+      status: number;
+    }>;
+  };
+};
+
+export type AgentInspectJsonSummary = {
+  ok: boolean;
+  exitCode: 0 | 1;
+  mode: 'inspect';
+  url: string;
+  summary: InspectSummary;
+  checks: AgentInspectCheck[];
 };
 
 function getCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' {
@@ -269,6 +299,53 @@ export function buildAgentJsonSummary(
       newConsoleIssues: result.newConsoleIssues.length,
       networkRegressions: result.networkDiff.statusChanged.filter((c) => c.isRegression).length,
     })),
+    checks,
+  };
+}
+
+export function buildInspectJsonSummary(
+  report: InspectReport,
+  exitCode: 0 | 1,
+  screenshotPaths: string[],
+): AgentInspectJsonSummary {
+  const viewportWidths = new Map<ViewportName, number>(
+    report.viewports.map((preset) => [preset.name, preset.width]),
+  );
+
+  const checks: AgentInspectCheck[] = report.results.map((result, index) => {
+    const fallbackWidth =
+      viewportWidths.get(result.viewport) ?? (result.viewport === 'mobile' ? 375 : 1440);
+
+    return {
+      route: result.route,
+      viewport: result.viewport,
+      status: result.status,
+      screenshotPath: screenshotPaths[index] ?? '',
+      layout: {
+        horizontalOverflow: parseOverflowMetrics(result.layoutIssues, fallbackWidth),
+        brokenImages: extractBrokenImageSources(result.layoutIssues),
+      },
+      console: result.consoleIssues.filter(isCountedConsoleError).map((issue) => ({
+        source: issue.source,
+        level: issue.level,
+        message: issue.message,
+      })),
+      network: {
+        failed: result.failedRequests.map((req) => ({
+          method: req.method,
+          pathname: req.path,
+          status: req.status,
+        })),
+      },
+    };
+  });
+
+  return {
+    ok: exitCode === 0,
+    exitCode,
+    mode: 'inspect',
+    url: report.url,
+    summary: report.summary,
     checks,
   };
 }

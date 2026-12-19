@@ -187,6 +187,13 @@ runs:
         EXIT_CODE=$?
         set -e
 
+        # Failed runs can leave reports from a previous invocation in the output directory.
+        if [ "$EXIT_CODE" -gt 1 ]; then
+          REPORT_JSON=""
+          REPORT_HTML=""
+          SUMMARY_MD=""
+        fi
+
         STATUS="error"
         if [ -f "$REPORT_JSON" ]; then
           STATUS=$(REPORT_JSON="$REPORT_JSON" node -e '
@@ -270,7 +277,13 @@ runs:
           }
 
           const marker = '<!-- ui-review-kit-comment -->';
-          const body = fs.readFileSync(summaryPath, 'utf8');
+          let body = fs.readFileSync(summaryPath, 'utf8');
+          const limit = 65536;
+          if (body.length > limit) {
+            const suffix = '\n\nSummary truncated. See the job summary for the full report.';
+            const end = body.lastIndexOf('\n', limit - suffix.length);
+            body = (end < marker.length ? marker : body.slice(0, end)) + suffix;
+          }
           const { owner, repo } = context.repo;
 
           try {

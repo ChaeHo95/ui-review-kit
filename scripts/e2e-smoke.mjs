@@ -1,3 +1,4 @@
+import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -132,6 +133,21 @@ try {
   );
   const browser = await chromium.launch({ headless: true });
   try {
+    const { discoverRoutes } = await import('../packages/core/dist/index.js');
+    const fixture = createHttpServer((_request, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<base href="/docs/"><a href="#intro">Intro</a><a href="guide?q=1">Guide</a>');
+    });
+    await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
+    try {
+      const routes = await discoverRoutes(`http://127.0.0.1:${fixture.address().port}`, {
+        browser,
+        maxRoutes: 2,
+      });
+      assert.deepEqual(routes, ['/', '/docs/guide']);
+    } finally {
+      fixture.close();
+    }
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const pageErrors = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));

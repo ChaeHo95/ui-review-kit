@@ -1,5 +1,5 @@
 import { PNG } from 'pngjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DIFF_MASK_COLOR, compareScreenshots, padPng } from './visual-diff.js';
 
 function createSolidPngBuffer(
@@ -26,6 +26,17 @@ function decodeDataUrlPng(dataUrl: string): PNG {
 }
 
 describe('visual-diff', () => {
+  it('encodes only the mask when neither screenshot needs padding', () => {
+    const input = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
+    const write = vi.spyOn(PNG.sync, 'write');
+    try {
+      const result = compareScreenshots(input, input);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(result.baseDataUrl).toBe('data:image/png;base64,' + input.toString('base64'));
+    } finally {
+      write.mockRestore();
+    }
+  });
   it('returns zero diffPixels and transparent diff mask for identical PNG buffers', () => {
     const base = createSolidPngBuffer(10, 10, [30, 64, 175, 255]);
     const head = createSolidPngBuffer(10, 10, [30, 64, 175, 255]);

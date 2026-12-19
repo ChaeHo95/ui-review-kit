@@ -187,9 +187,12 @@ export async function discoverRoutes(
 
         const rawHrefs = await page
           .evaluate(() =>
-            Array.from(document.querySelectorAll('a[href]')).map(
-              (anchor) => anchor.getAttribute('href') ?? '',
-            ),
+            Array.from(document.querySelectorAll('a[href]')).map((anchor) => {
+              const href = anchor.getAttribute('href')?.trim();
+              return href && !href.startsWith('#') && anchor instanceof HTMLAnchorElement
+                ? anchor.href
+                : (href ?? '');
+            }),
           )
           .catch(() => [] as string[]);
 

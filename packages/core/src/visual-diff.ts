@@ -15,8 +15,7 @@ export function padPng(png: PNG, targetWidth: number, targetHeight: number): PNG
   return padded;
 }
 
-function pngToDataUrl(png: PNG): string {
-  const buffer = PNG.sync.write(png);
+function pngToDataUrl(buffer: Buffer): string {
   return `data:image/png;base64,${buffer.toString('base64')}`;
 }
 
@@ -91,9 +90,9 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
   const overlapDiffRatio = overlapPixels > 0 ? overlapDiffPixels / overlapPixels : 0;
 
   return {
-    baseDataUrl: pngToDataUrl(paddedBase),
-    headDataUrl: pngToDataUrl(paddedHead),
-    diffDataUrl: pngToDataUrl(diffPng),
+    baseDataUrl: pngToDataUrl(paddedBase === basePng ? baseBuffer : PNG.sync.write(paddedBase)),
+    headDataUrl: pngToDataUrl(paddedHead === headPng ? headBuffer : PNG.sync.write(paddedHead)),
+    diffDataUrl: pngToDataUrl(PNG.sync.write(diffPng)),
     width,
     height,
     diffPixels,

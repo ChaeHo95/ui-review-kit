@@ -14,6 +14,7 @@ import {
   type ReviewSummary,
 } from '@ui-review-kit/core';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
+import { startMcpStdioServer } from './mcp-server.js';
 import {
   CliUsageError,
   parseCliArgs,
@@ -35,7 +36,12 @@ export function formatHelp(): string {
   return [
     'Usage: ui-review-kit --base <url> --head <url> [options]',
     '       ui-review-kit inspect <url> [options]',
+    '       ui-review-kit mcp',
     'Alias: urk',
+    '',
+    'Subcommands:',
+    '  inspect <url>            Inspect a single running URL without a base server',
+    '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, get_visual_diff)',
     '',
     'Options:',
     '  --base <url>             Base environment URL (http:// or https://, required unless set in config)',
@@ -249,6 +255,22 @@ export async function runCli(
   }
 
   const cwd = io.env?.cwd ?? process.cwd();
+
+  if (parsed.kind === 'mcp') {
+    try {
+      await startMcpStdioServer({
+        cwd,
+        version: CLI_VERSION,
+        ...(io.templatePath !== undefined ? { templatePath: io.templatePath } : {}),
+        ...(io.runInspectFn !== undefined ? { runInspectFn: io.runInspectFn } : {}),
+        ...(io.runReviewFn !== undefined ? { runReviewFn: io.runReviewFn } : {}),
+      });
+      return 0;
+    } catch (error) {
+      io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
+  }
 
   if (parsed.kind === 'inspect') {
     try {

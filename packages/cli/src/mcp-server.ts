@@ -1,0 +1,608 @@
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  DEFAULT_CONCURRENCY,
+  DEFAULT_TIMEOUT_MS,
+  normalizeRoute,
+  parseViewportSpec,
+  runInspect,
+  runReview,
+  validateTargetUrl,
+  type ViewportPreset,
+} from '@ui-review-kit/core';
+import { z } from 'zod';
+import type { FailOnMode } from './config.js';
+import { buildAgentJsonSummary, buildInspectJsonSummary, classifyCliError } from './json-output.js';
+import { CliUsageError } from './parse-args.js';
+import { loadViewerTemplate, renderReportHtml } from './render-html.js';
+import {
+  buildHashedCheckImageSlug,
+  sanitizeRouteSlug,
+  writeInspectImages,
+  writeReportImages,
+} from './write-images.js';
+
+export type McpServerDeps = {
+  cwd?: string;
+  templatePath?: string;
+  version?: string;
+  runInspectFn?: typeof runInspect;
+  runReviewFn?: typeof runReview;
+};
+
+type VisualDiffKind = 'inspect' | 'base' | 'head' | 'diff';
+
+const DEFAULT_OUT_DIR = '.ui-review-kit';
+const VALID_VIEWPORT_SLUG = /^[a-zA-Z0-9_-]+$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function toMcpErrorResult(error: unknown) {
+  const classified = classifyCliError(error);
+  return {
+    isError: true as const,
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(classified.error),
+      },
+    ],
+  };
+}
+
+function parseMcpRoutes(routes?: string[]): string[] | undefined {
+  if (routes === undefined) {
+    return undefined;
+  }
+  if (routes.length === 0) {
+    throw new CliUsageError('"routes" must include at least one route.');
+  }
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const item of routes) {
+    if (item.trim().length === 0) {
+      throw new CliUsageError('Each route must be a non-empty string.');
+    }
+    const route = normalizeRoute(item);
+    if (!seen.has(route)) {
+      seen.add(route);
+      normalized.push(route);
+    }
+  }
+  return normalized;
+}
+
+function parseMcpViewports(viewports?: string[]): ViewportPreset[] | undefined {
+  if (viewports === undefined) {
+    return undefined;
+  }
+  if (viewports.length === 0) {
+    throw new CliUsageError('"viewports" must include at least one viewport.');
+  }
+  const presets: ViewportPreset[] = [];
+  const seen = new Set<string>();
+  for (const raw of viewports) {
+    let preset: ViewportPreset;
+    try {
+      preset = parseViewportSpec(raw);
+    } catch (error) {
+      throw new CliUsageError(error instanceof Error ? error.message : String(error), {
+        cause: error,
+      });
+    }
+    if (!seen.has(preset.name)) {
+      seen.add(preset.name);
+      presets.push(preset);
+    }
+  }
+  return presets;
+}
+
+function validateMcpMask(mask?: string[]): string[] | undefined {
+  if (mask === undefined) {
+    return undefined;
+  }
+  const selectors: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of mask) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      throw new CliUsageError('Each mask selector must be a non-empty string.');
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      selectors.push(trimmed);
+    }
+  }
+  return selectors;
+}
+
+function validateMcpStorageState(rawPath: string | undefined, cwd: string): string | undefined {
+  if (rawPath === undefined) {
+    return undefined;
+  }
+  if (rawPath.trim().length === 0) {
+    throw new CliUsageError('"storageState" must be a non-empty file path.');
+  }
+  const resolved = path.resolve(cwd, rawPath);
+  let stats;
+  try {
+    stats = statSync(resolved);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      throw new CliUsageError(`Storage state file not found: "${resolved}".`, { cause: error });
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliUsageError(`Failed to access storage state file "${resolved}": ${detail}`, {
+      cause: error,
+    });
+  }
+  if (!stats.isFile()) {
+    throw new CliUsageError(`Storage state path is not a file: "${resolved}".`);
+  }
+  return resolved;
+}
+
+function validateMcpHeaders(raw?: Record<string, string>): Record<string, string> | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const name = key.trim();
+    if (name.length === 0 || /[\r\n:]/.test(name)) {
+      throw new CliUsageError(`Invalid header name "${key}".`);
+    }
+    if (/[\r\n]/.test(value)) {
+      throw new CliUsageError(`Header "${name}" value must not contain newline characters.`);
+    }
+    headers[name] = value;
+  }
+  return headers;
+}
+
+function determineReviewExitCode(
+  status: 'pass' | 'warn' | 'fail',
+  visualChanges: number,
+  failOn: FailOnMode,
+): 0 | 1 {
+  if (failOn === 'none') {
+    return 0;
+  }
+  if (failOn === 'visual') {
+    return status === 'fail' || visualChanges > 0 ? 1 : 0;
+  }
+  return status === 'fail' ? 1 : 0;
+}
+
+function readPngDimensions(buffer: Buffer): { width: number; height: number } | undefined {
+  if (buffer.length < 24 || !buffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return undefined;
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  if (width <= 0 || height <= 0) {
+    return undefined;
+  }
+  return { width, height };
+}
+
+function isContainedSingleFile(parentDir: string, candidatePath: string): boolean {
+  const relative = path.relative(parentDir, candidatePath);
+  return (
+    relative.length > 0 &&
+    !relative.startsWith('..') &&
+    !path.isAbsolute(relative) &&
+    !relative.includes(path.sep) &&
+    !relative.includes('/') &&
+    !relative.includes('\\')
+  );
+}
+
+export function resolveVisualDiffImagePath(options: {
+  cwd: string;
+  outDir: string;
+  route: string;
+  viewport: string;
+  kind: VisualDiffKind;
+}): { filePath: string; normalizedRoute: string; viewport: string } {
+  const { cwd, outDir, route, viewport, kind } = options;
+
+  if (route.includes('..') || route.includes('\0') || route.includes('\\')) {
+    throw new CliUsageError('Invalid "route": path traversal sequences are not allowed.');
+  }
+
+  const trimmedViewport = viewport.trim();
+  if (
+    trimmedViewport.length === 0 ||
+    trimmedViewport.includes('..') ||
+    trimmedViewport.includes('\0') ||
+    !VALID_VIEWPORT_SLUG.test(trimmedViewport)
+  ) {
+    throw new CliUsageError(
+      `Invalid "viewport" "${viewport}". Use a valid viewport name without path separators.`,
+    );
+  }
+
+  const normalizedRoute = normalizeRoute(route);
+  const imagesDir = path.resolve(cwd, outDir, 'images');
+
+  if (!existsSync(imagesDir)) {
+    throw new CliUsageError(
+      `Images directory not found at "${imagesDir}". Run inspect_url or compare_urls first.`,
+    );
+  }
+
+  const realImagesDir = realpathSync(imagesDir);
+  const primarySlug = `${sanitizeRouteSlug(normalizedRoute)}-${trimmedViewport}`;
+  const hashedSlug = buildHashedCheckImageSlug(normalizedRoute, trimmedViewport);
+  const candidateNames = [`${hashedSlug}-${kind}.png`, `${primarySlug}-${kind}.png`];
+
+  for (const fileName of candidateNames) {
+    const candidatePath = path.resolve(imagesDir, fileName);
+    if (!isContainedSingleFile(imagesDir, candidatePath)) {
+      throw new CliUsageError('Refused to access path outside the report images directory.');
+    }
+    if (!existsSync(candidatePath)) {
+      continue;
+    }
+
+    const realCandidate = realpathSync(candidatePath);
+    if (!isContainedSingleFile(realImagesDir, realCandidate)) {
+      throw new CliUsageError('Refused to follow symlink outside the report images directory.');
+    }
+
+    const stats = statSync(realCandidate);
+    if (stats.isFile()) {
+      return { filePath: realCandidate, normalizedRoute, viewport: trimmedViewport };
+    }
+  }
+
+  throw new CliUsageError(
+    `Visual diff image not found for route "${normalizedRoute}" (${trimmedViewport}, ${kind}) in "${imagesDir}". Run inspect_url or compare_urls first.`,
+  );
+}
+
+const inspectUrlInputSchema = {
+  url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
+  routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  viewports: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Viewport presets (desktop, mobile) or custom WxH / name:WxH values.'),
+  mask: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('CSS selectors to mask during screenshot capture.'),
+  storageState: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Path to a Playwright storageState JSON file for authenticated pages.'),
+  headers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Extra HTTP headers sent on every request (never returned in outputs).'),
+  timeout: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Navigation timeout per route in milliseconds (default: 15000).'),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum concurrent route/viewport checks (default: 2).'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Output directory for PNG screenshots (default: ".ui-review-kit").'),
+};
+
+const compareUrlsInputSchema = {
+  baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
+  headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
+  routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  viewports: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Viewport presets (desktop, mobile) or custom WxH / name:WxH values.'),
+  failOn: z
+    .enum(['none', 'regressions', 'visual'])
+    .optional()
+    .describe('Failure policy for ok=false (default: "regressions").'),
+  mask: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('CSS selectors to mask during screenshot capture.'),
+  storageState: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Path to a Playwright storageState JSON file for authenticated pages.'),
+  headers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Extra HTTP headers sent on every request (never returned in outputs).'),
+  timeout: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Navigation timeout per route in milliseconds (default: 15000).'),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum concurrent route/viewport checks (default: 2).'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Output directory for report.html, report.json, and images (default: ".ui-review-kit").',
+    ),
+};
+
+const getVisualDiffInputSchema = {
+  route: z.string().min(1).describe('Checked route path (for example "/" or "/pricing").'),
+  viewport: z
+    .string()
+    .min(1)
+    .describe('Viewport name used in the check (for example "desktop", "mobile", or "tablet").'),
+  kind: z
+    .enum(['inspect', 'base', 'head', 'diff'])
+    .describe('Image variant to return: inspect, base, head, or diff.'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Report output directory containing images/ (default: ".ui-review-kit").'),
+};
+
+export function createMcpServer(deps: McpServerDeps = {}): McpServer {
+  const cwd = deps.cwd ?? process.cwd();
+  const version = deps.version ?? '0.2.0';
+  const executeInspect = deps.runInspectFn ?? runInspect;
+  const executeReview = deps.runReviewFn ?? runReview;
+
+  const server = new McpServer({
+    name: 'ui-review-kit',
+    version,
+  });
+
+  server.registerTool(
+    'inspect_url',
+    {
+      title: 'Inspect single URL',
+      description:
+        'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths.',
+      inputSchema: inspectUrlInputSchema,
+    },
+    async (args) => {
+      try {
+        let validatedUrl: string;
+        try {
+          validatedUrl = validateTargetUrl(args.url, 'target');
+        } catch (error) {
+          throw new CliUsageError(error instanceof Error ? error.message : String(error), {
+            cause: error,
+          });
+        }
+
+        const routes = parseMcpRoutes(args.routes);
+        const viewports = parseMcpViewports(args.viewports);
+        const mask = validateMcpMask(args.mask);
+        const storageState = validateMcpStorageState(args.storageState, cwd);
+        const headers = validateMcpHeaders(args.headers);
+        const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
+
+        const report = await executeInspect({
+          url: validatedUrl,
+          timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
+          concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
+          ...(routes !== undefined ? { routes } : {}),
+          ...(viewports !== undefined ? { viewports } : {}),
+          ...(mask !== undefined ? { mask } : {}),
+          ...(storageState !== undefined ? { storageState } : {}),
+          ...(headers !== undefined ? { headers } : {}),
+        });
+
+        mkdirSync(outDir, { recursive: true });
+        const screenshotPaths = writeInspectImages(report, outDir);
+        const exitCode: 0 | 1 = report.summary.status === 'fail' ? 1 : 0;
+        const summaryPayload = buildInspectJsonSummary(report, exitCode, screenshotPaths);
+
+        const responsePayload = {
+          ok: summaryPayload.ok,
+          status: report.summary.status,
+          summary: report.summary,
+          checks: summaryPayload.checks,
+        };
+
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(responsePayload),
+            },
+          ],
+        };
+      } catch (error) {
+        return toMcpErrorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'compare_urls',
+    {
+      title: 'Compare base and head URLs',
+      description:
+        'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence.',
+      inputSchema: compareUrlsInputSchema,
+    },
+    async (args) => {
+      try {
+        let validatedBaseUrl: string;
+        let validatedHeadUrl: string;
+        try {
+          validatedBaseUrl = validateTargetUrl(args.baseUrl, 'base');
+          validatedHeadUrl = validateTargetUrl(args.headUrl, 'head');
+        } catch (error) {
+          throw new CliUsageError(error instanceof Error ? error.message : String(error), {
+            cause: error,
+          });
+        }
+
+        const routes = parseMcpRoutes(args.routes);
+        const viewports = parseMcpViewports(args.viewports);
+        const mask = validateMcpMask(args.mask);
+        const storageState = validateMcpStorageState(args.storageState, cwd);
+        const headers = validateMcpHeaders(args.headers);
+        const failOn: FailOnMode = args.failOn ?? 'regressions';
+        const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
+        const templateHtml = loadViewerTemplate(deps.templatePath);
+
+        const report = await executeReview({
+          baseUrl: validatedBaseUrl,
+          headUrl: validatedHeadUrl,
+          timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
+          concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
+          ...(routes !== undefined ? { routes } : {}),
+          ...(viewports !== undefined ? { viewports } : {}),
+          ...(mask !== undefined ? { mask } : {}),
+          ...(storageState !== undefined ? { storageState } : {}),
+          ...(headers !== undefined ? { headers } : {}),
+        });
+
+        mkdirSync(outDir, { recursive: true });
+        const imagePaths = writeReportImages(report, outDir);
+        const reportJsonPath = path.join(outDir, 'report.json');
+        const reportHtmlPath = path.join(outDir, 'report.html');
+
+        writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report), 'utf8');
+
+        const exitCode = determineReviewExitCode(
+          report.summary.status,
+          report.summary.visualChanges,
+          failOn,
+        );
+        const summaryPayload = buildAgentJsonSummary(
+          report,
+          reportJsonPath,
+          reportHtmlPath,
+          exitCode,
+          imagePaths,
+        );
+
+        const responsePayload = {
+          ok: summaryPayload.ok,
+          status: report.summary.status,
+          summary: report.summary,
+          reportHtmlPath,
+          reportJsonPath,
+          checks: summaryPayload.checks,
+        };
+
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(responsePayload),
+            },
+          ],
+        };
+      } catch (error) {
+        return toMcpErrorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_visual_diff',
+    {
+      title: 'Get visual diff image',
+      description:
+        'Load a saved PNG screenshot (inspect, base, head, or diff) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly.',
+      inputSchema: getVisualDiffInputSchema,
+    },
+    async (args) => {
+      try {
+        const resolved = resolveVisualDiffImagePath({
+          cwd,
+          outDir: args.out ?? DEFAULT_OUT_DIR,
+          route: args.route,
+          viewport: args.viewport,
+          kind: args.kind,
+        });
+
+        const buffer = readFileSync(resolved.filePath);
+        const dimensions = readPngDimensions(buffer);
+
+        return {
+          content: [
+            {
+              type: 'image' as const,
+              data: buffer.toString('base64'),
+              mimeType: 'image/png',
+            },
+            {
+              type: 'text' as const,
+              text: JSON.stringify({
+                path: resolved.filePath,
+                route: resolved.normalizedRoute,
+                viewport: resolved.viewport,
+                kind: args.kind,
+                bytes: buffer.length,
+                ...(dimensions !== undefined ? dimensions : {}),
+              }),
+            },
+          ],
+        };
+      } catch (error) {
+        return toMcpErrorResult(error);
+      }
+    },
+  );
+
+  return server;
+}
+
+export async function startMcpStdioServer(deps: McpServerDeps = {}): Promise<void> {
+  // Guard stdout against accidental console.log/info/warn writes that would break JSON-RPC framing.
+  const writeStderr = (...args: unknown[]): void => {
+    console.error(...args);
+  };
+  console.log = writeStderr;
+  console.info = writeStderr;
+  console.warn = writeStderr;
+
+  const server = createMcpServer(deps);
+  const transport = new StdioServerTransport();
+
+  await server.connect(transport);
+
+  await new Promise<void>((resolve) => {
+    const shutdown = (): void => {
+      void server.close().finally(() => resolve());
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    transport.onclose = () => resolve();
+  });
+}

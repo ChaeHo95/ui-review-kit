@@ -47,7 +47,7 @@ export type ParsedInspectArgs = {
 };
 
 export type ParsedCliArgs =
-  { kind: 'help' } | { kind: 'version' } | ParsedRunArgs | ParsedInspectArgs;
+  { kind: 'help' } | { kind: 'version' } | { kind: 'mcp' } | ParsedRunArgs | ParsedInspectArgs;
 
 export type ParseArgsEnv = {
   isCI?: boolean;
@@ -407,6 +407,21 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
 
   if (argv[0] === 'inspect') {
     return parseInspectArgs(argv.slice(1), cwd);
+  }
+
+  if (argv[0] === 'mcp') {
+    for (const token of argv.slice(1)) {
+      if (token === '--help' || token === '-h') {
+        return { kind: 'help' };
+      }
+      if (token === '--version' || token === '-v') {
+        return { kind: 'version' };
+      }
+      throw new CliUsageError(
+        `Unknown argument "${token}" for mcp. Run "ui-review-kit mcp" with no extra flags.`,
+      );
+    }
+    return { kind: 'mcp' };
   }
 
   let rawBase: string | undefined;

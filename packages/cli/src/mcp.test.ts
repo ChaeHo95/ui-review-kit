@@ -1,0 +1,514 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatHelp } from './index.js';
+import { createMcpServer, type McpServerDeps } from './mcp-server.js';
+import { CliUsageError, parseCliArgs } from './parse-args.js';
+
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'urk-mcp-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makePngBuffer(width = 6, height = 5): Buffer {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdrLength = Buffer.alloc(4);
+  ihdrLength.writeUInt32BE(13, 0);
+  const ihdrType = Buffer.from('IHDR', 'ascii');
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(width, 0);
+  ihdrData.writeUInt32BE(height, 4);
+  ihdrData[8] = 8; // bit depth
+  ihdrData[9] = 6; // RGBA
+  const ihdrCrc = Buffer.alloc(4);
+  const iend = Buffer.from([
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+  ]);
+  return Buffer.concat([signature, ihdrLength, ihdrType, ihdrData, ihdrCrc, iend]);
+}
+
+function makePngDataUrl(width = 4, height = 3): string {
+  return `data:image/png;base64,${makePngBuffer(width, height).toString('base64')}`;
+}
+
+function makeInspectReport(overrides: Partial<InspectReport> = {}): InspectReport {
+  return {
+    schemaVersion: '0.1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    url: 'http://127.0.0.1:4173',
+    routes: ['/'],
+    viewports: [{ name: 'desktop', width: 1440, height: 900 }],
+    summary: {
+      totalChecks: 1,
+      layoutIssues: 0,
+      consoleErrors: 0,
+      networkErrors: 0,
+      status: 'pass',
+    },
+    results: [
+      {
+        route: '/',
+        viewport: 'desktop',
+        url: 'http://127.0.0.1:4173/',
+        status: 'pass',
+        screenshot: makePngBuffer(8, 6),
+        layoutIssues: [],
+        consoleIssues: [],
+        failedRequests: [],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeReviewReport(overrides: Partial<ReviewReport> = {}): ReviewReport {
+  const dataUrl = makePngDataUrl(6, 5);
+  return {
+    schemaVersion: '0.1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    baseUrl: 'http://127.0.0.1:4173',
+    headUrl: 'http://127.0.0.1:4174',
+    routes: ['/pricing'],
+    viewports: [{ name: 'mobile', width: 375, height: 812 }],
+    summary: {
+      totalChecks: 1,
+      visualChanges: 1,
+      newConsoleErrors: 1,
+      newLayoutIssues: 1,
+      networkRegressions: 1,
+      status: 'fail',
+    },
+    results: [
+      {
+        route: '/pricing',
+        viewport: 'mobile',
+        baseUrl: 'http://127.0.0.1:4173/pricing',
+        headUrl: 'http://127.0.0.1:4174/pricing',
+        screenshots: {
+          baseDataUrl: dataUrl,
+          headDataUrl: dataUrl,
+          diffDataUrl: dataUrl,
+          width: 6,
+          height: 5,
+          baseWidth: 6,
+          baseHeight: 5,
+          headWidth: 6,
+          headHeight: 5,
+          diffPixels: 12,
+          diffRatio: 0.4,
+          overlapDiffPixels: 12,
+          overlapDiffRatio: 0.4,
+          paddingDiffPixels: 0,
+        },
+        newLayoutIssues: [
+          {
+            type: 'horizontal-overflow',
+            selector: '.promo-banner',
+            detail: 'Document scrollWidth (520px) exceeds viewport width (375px).',
+          },
+        ],
+        existingLayoutIssues: [],
+        newConsoleIssues: [
+          {
+            source: 'console',
+            level: 'error',
+            message: 'Pricing load failed',
+            fingerprint: 'console:error:pricing load failed',
+          },
+        ],
+        existingConsoleIssues: [],
+        networkDiff: {
+          added: [],
+          removed: [],
+          statusChanged: [
+            {
+              method: 'GET',
+              path: '/api/plans',
+              baseStatus: 200,
+              headStatus: 500,
+              isRegression: true,
+            },
+          ],
+          responseKeysChanged: [],
+        },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function writeViewerTemplate(dir: string): string {
+  const templatePath = path.join(dir, 'viewer-template.html');
+  writeFileSync(
+    templatePath,
+    '<!doctype html><html><body><!--__UI_REVIEW_KIT_REPORT__--></body></html>',
+    'utf8',
+  );
+  return templatePath;
+}
+
+async function connectTestMcp(deps: McpServerDeps) {
+  const server = createMcpServer(deps);
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('CLI mcp subcommand parsing and help', () => {
+  it('parses mcp subcommand and supports --help and --version', () => {
+    expect(parseCliArgs(['mcp'])).toEqual({ kind: 'mcp' });
+    expect(parseCliArgs(['mcp', '--help'])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['mcp', '-v'])).toEqual({ kind: 'version' });
+    expect(() => parseCliArgs(['mcp', '--unknown'])).toThrow(CliUsageError);
+  });
+
+  it('documents inspect and mcp subcommands in --help output', () => {
+    const help = formatHelp();
+    expect(help).toContain('ui-review-kit inspect <url> [options]');
+    expect(help).toContain('ui-review-kit mcp');
+    expect(help).toContain('inspect_url, compare_urls, get_visual_diff');
+  });
+});
+
+describe('MCP server tools', () => {
+  it('lists inspect_url, compare_urls, and get_visual_diff with expected input schemas', async () => {
+    const { client, close } = await connectTestMcp({});
+    try {
+      const result = await client.listTools();
+      const toolNames = result.tools.map((tool) => tool.name);
+      expect(toolNames).toEqual(['inspect_url', 'compare_urls', 'get_visual_diff']);
+
+      const inspectTool = result.tools.find((t) => t.name === 'inspect_url');
+      expect(inspectTool?.inputSchema.required).toEqual(['url']);
+      expect(inspectTool?.inputSchema.properties).toMatchObject({
+        url: expect.any(Object),
+        routes: expect.any(Object),
+        viewports: expect.any(Object),
+        mask: expect.any(Object),
+        storageState: expect.any(Object),
+        headers: expect.any(Object),
+        timeout: expect.any(Object),
+        concurrency: expect.any(Object),
+        out: expect.any(Object),
+      });
+
+      const compareTool = result.tools.find((t) => t.name === 'compare_urls');
+      expect(compareTool?.inputSchema.required).toEqual(['baseUrl', 'headUrl']);
+
+      const visualTool = result.tools.find((t) => t.name === 'get_visual_diff');
+      expect(visualTool?.inputSchema.required).toEqual(['route', 'viewport', 'kind']);
+    } finally {
+      await close();
+    }
+  });
+
+  it('runs inspect_url, writes PNG screenshots, returns base64-free evidence, and hides secret headers', async () => {
+    const dir = createTempDir();
+    const storagePath = path.join(dir, 'auth.json');
+    writeFileSync(storagePath, '{"cookies":[],"origins":[]}', 'utf8');
+
+    const runInspectMock = vi.fn(async () => makeInspectReport());
+    const { client, close } = await connectTestMcp({
+      cwd: dir,
+      runInspectFn: runInspectMock,
+    });
+
+    try {
+      const secretToken = 'Bearer super-secret-token-xyz';
+      const result = await client.callTool({
+        name: 'inspect_url',
+        arguments: {
+          url: 'http://127.0.0.1:4173',
+          routes: ['/'],
+          viewports: ['desktop'],
+          mask: ['.timestamp'],
+          storageState: 'auth.json',
+          headers: { Authorization: secretToken, Cookie: 'session=secret-cookie' },
+          timeout: 8000,
+          concurrency: 3,
+          out: 'inspect-out',
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(runInspectMock).toHaveBeenCalledTimes(1);
+      expect(runInspectMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'http://127.0.0.1:4173/',
+          routes: ['/'],
+          mask: ['.timestamp'],
+          storageState: storagePath,
+          headers: { Authorization: secretToken, Cookie: 'session=secret-cookie' },
+          timeoutMs: 8000,
+          concurrency: 3,
+        }),
+      );
+
+      const content = result.content as Array<{ type: string; text?: string }>;
+      expect(content).toHaveLength(1);
+      const text = content[0]?.text ?? '';
+      expect(text).not.toContain('data:image/png;base64');
+      expect(text).not.toContain(secretToken);
+      expect(text).not.toContain('secret-cookie');
+
+      const parsed = JSON.parse(text) as {
+        ok: boolean;
+        status: string;
+        summary: { totalChecks: number };
+        checks: Array<{
+          route: string;
+          viewport: string;
+          status: string;
+          screenshotPath: string;
+          layout: unknown;
+          console: unknown;
+          network: unknown;
+        }>;
+      };
+      expect(parsed.ok).toBe(true);
+      expect(parsed.status).toBe('pass');
+      expect(parsed.summary.totalChecks).toBe(1);
+      expect(parsed.checks).toHaveLength(1);
+      expect(existsSync(parsed.checks[0]!.screenshotPath)).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('runs compare_urls, writes report.html/report.json/PNGs, hides secrets, and serves images via get_visual_diff', async () => {
+    const dir = createTempDir();
+    const templatePath = writeViewerTemplate(dir);
+    const runReviewMock = vi.fn(async () => makeReviewReport());
+
+    const { client, close } = await connectTestMcp({
+      cwd: dir,
+      templatePath,
+      runReviewFn: runReviewMock,
+    });
+
+    try {
+      const secretHeader = 'Bearer hidden-compare-secret';
+      const compareResult = await client.callTool({
+        name: 'compare_urls',
+        arguments: {
+          baseUrl: 'http://127.0.0.1:4173',
+          headUrl: 'http://127.0.0.1:4174',
+          routes: ['/pricing'],
+          viewports: ['mobile'],
+          failOn: 'regressions',
+          headers: { Authorization: secretHeader },
+          out: 'compare-out',
+        },
+      });
+
+      expect(compareResult.isError).toBeFalsy();
+      const content = compareResult.content as Array<{ type: string; text?: string }>;
+      const rawText = content[0]?.text ?? '';
+      expect(rawText).not.toContain('data:image/png;base64');
+      expect(rawText).not.toContain(secretHeader);
+
+      const parsed = JSON.parse(rawText) as {
+        ok: boolean;
+        status: string;
+        reportHtmlPath: string;
+        reportJsonPath: string;
+        checks: Array<{ route: string; viewport: string; visual: { images: { diff: string } } }>;
+      };
+      expect(parsed.ok).toBe(false);
+      expect(parsed.status).toBe('fail');
+      expect(existsSync(parsed.reportHtmlPath)).toBe(true);
+      expect(existsSync(parsed.reportJsonPath)).toBe(true);
+      expect(existsSync(parsed.checks[0]!.visual.images.diff)).toBe(true);
+      expect(readFileSync(parsed.reportJsonPath, 'utf8')).not.toContain(secretHeader);
+      expect(readFileSync(parsed.reportHtmlPath, 'utf8')).not.toContain(secretHeader);
+
+      const imageResult = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: '/pricing',
+          viewport: 'mobile',
+          kind: 'diff',
+          out: 'compare-out',
+        },
+      });
+
+      expect(imageResult.isError).toBeFalsy();
+      const blocks = imageResult.content as Array<
+        { type: 'image'; data: string; mimeType: string } | { type: 'text'; text: string }
+      >;
+      expect(blocks).toHaveLength(2);
+      const imageBlock = blocks[0];
+      expect(imageBlock?.type).toBe('image');
+      if (imageBlock?.type === 'image') {
+        expect(imageBlock.mimeType).toBe('image/png');
+        const decoded = Buffer.from(imageBlock.data, 'base64');
+        expect(decoded.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      }
+      const metaBlock = blocks[1];
+      expect(metaBlock?.type).toBe('text');
+      if (metaBlock?.type === 'text') {
+        const meta = JSON.parse(metaBlock.text) as {
+          route: string;
+          viewport: string;
+          kind: string;
+          width: number;
+          height: number;
+          bytes: number;
+        };
+        expect(meta.route).toBe('/pricing');
+        expect(meta.viewport).toBe('mobile');
+        expect(meta.kind).toBe('diff');
+        expect(meta.width).toBe(6);
+        expect(meta.height).toBe(5);
+        expect(meta.bytes).toBeGreaterThan(24);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('blocks path traversal, symlink escape, and missing files in get_visual_diff', async () => {
+    const dir = createTempDir();
+    const outDir = path.join(dir, 'out');
+    const imagesDir = path.join(outDir, 'images');
+    const outsideSecret = path.join(dir, 'secret.png');
+    writeFileSync(outsideSecret, makePngBuffer(2, 2));
+
+    const runInspectMock = vi.fn(async () => makeInspectReport());
+    const { client, close } = await connectTestMcp({
+      cwd: dir,
+      runInspectFn: runInspectMock,
+    });
+
+    try {
+      await client.callTool({
+        name: 'inspect_url',
+        arguments: { url: 'http://127.0.0.1:4173', out: 'out' },
+      });
+
+      const traversalRoute = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { route: '../secret', viewport: 'desktop', kind: 'inspect', out: 'out' },
+      });
+      expect(traversalRoute.isError).toBe(true);
+      const traversalPayload = JSON.parse(
+        (traversalRoute.content as Array<{ text: string }>)[0]!.text,
+      ) as { code: string; hint: string };
+      expect(traversalPayload.code).toBe('INVALID_ARGS');
+      expect(traversalPayload.hint.length).toBeGreaterThan(0);
+
+      const traversalViewport = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { route: '/', viewport: '../secret', kind: 'inspect', out: 'out' },
+      });
+      expect(traversalViewport.isError).toBe(true);
+
+      const missingFile = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { route: '/missing', viewport: 'desktop', kind: 'diff', out: 'out' },
+      });
+      expect(missingFile.isError).toBe(true);
+
+      symlinkSync(outsideSecret, path.join(imagesDir, 'escaped-desktop-inspect.png'));
+      const symlinkEscape = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { route: '/escaped', viewport: 'desktop', kind: 'inspect', out: 'out' },
+      });
+      expect(symlinkEscape.isError).toBe(true);
+      const symlinkPayload = JSON.parse(
+        (symlinkEscape.content as Array<{ text: string }>)[0]!.text,
+      ) as { code: string; message: string };
+      expect(symlinkPayload.code).toBe('INVALID_ARGS');
+      expect(symlinkPayload.message).toContain('symlink');
+    } finally {
+      await close();
+    }
+  });
+
+  it('returns structured error JSON with hints without crashing the MCP server', async () => {
+    const dir = createTempDir();
+    let mode: 'navigation' | 'browser' = 'navigation';
+
+    const runInspectMock = vi.fn(async () => {
+      if (mode === 'navigation') {
+        throw new Error(
+          'Failed to navigate to http://127.0.0.1:59999/: net::ERR_CONNECTION_REFUSED',
+        );
+      }
+      throw new Error(
+        'Playwright Chromium browser could not be launched: executable does not exist',
+      );
+    });
+
+    const { client, close } = await connectTestMcp({
+      cwd: dir,
+      runInspectFn: runInspectMock,
+    });
+
+    try {
+      const navResult = await client.callTool({
+        name: 'inspect_url',
+        arguments: { url: 'http://127.0.0.1:59999' },
+      });
+      expect(navResult.isError).toBe(true);
+      const navErr = JSON.parse((navResult.content as Array<{ text: string }>)[0]!.text) as {
+        code: string;
+        message: string;
+        hint: string;
+      };
+      expect(navErr.code).toBe('NAVIGATION_FAILED');
+      expect(navErr.hint.length).toBeGreaterThan(0);
+
+      mode = 'browser';
+      const browserResult = await client.callTool({
+        name: 'inspect_url',
+        arguments: { url: 'http://127.0.0.1:4173' },
+      });
+      expect(browserResult.isError).toBe(true);
+      const browserErr = JSON.parse(
+        (browserResult.content as Array<{ text: string }>)[0]!.text,
+      ) as { code: string; hint: string };
+      expect(browserErr.code).toBe('BROWSER_MISSING');
+      expect(browserErr.hint).toContain('npx playwright install chromium');
+
+      const invalidUrlResult = await client.callTool({
+        name: 'inspect_url',
+        arguments: { url: 'file:///etc/passwd' },
+      });
+      expect(invalidUrlResult.isError).toBe(true);
+      const invalidErr = JSON.parse(
+        (invalidUrlResult.content as Array<{ text: string }>)[0]!.text,
+      ) as { code: string };
+      expect(invalidErr.code).toBe('INVALID_ARGS');
+
+      // Server remains alive after errors.
+      const toolsAfterError = await client.listTools();
+      expect(toolsAfterError.tools).toHaveLength(3);
+    } finally {
+      await close();
+    }
+  });
+});

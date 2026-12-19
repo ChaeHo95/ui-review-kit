@@ -68,6 +68,7 @@ describe('ui-review-kit CLI', () => {
     expect(await runCli(['--help'], io)).toBe(0);
     const helpOutput = out.join('\n');
     expect(helpOutput).toContain('Usage: ui-review-kit');
+    expect(helpOutput).toContain('--markdown-out <path>');
     expect(helpOutput).toContain('--config, -c <path>');
     expect(helpOutput).toContain('--no-config');
     expect(helpOutput).toContain('ui-review-kit.config.json');
@@ -294,6 +295,7 @@ describe('ui-review-kit CLI', () => {
     const failOut: string[] = [];
     const failErr: string[] = [];
     const failDir = path.join(dir, 'fail-out');
+    const markdownRelPath = path.join('nested', 'pr-summary.md');
     const failCode = await runCli(
       [
         '--base',
@@ -306,6 +308,8 @@ describe('ui-review-kit CLI', () => {
         'mobile',
         '--out',
         failDir,
+        '--markdown-out',
+        markdownRelPath,
         '--no-open',
         '--json',
       ],
@@ -326,6 +330,12 @@ describe('ui-review-kit CLI', () => {
     const failPayload = JSON.parse(rawFailJson) as AgentJsonSummary;
     expect(failPayload.ok).toBe(false);
     expect(failPayload.exitCode).toBe(1);
+    expect(failPayload.markdownSummaryPath).toBe(path.resolve(dir, markdownRelPath));
+    expect(existsSync(failPayload.markdownSummaryPath ?? '')).toBe(true);
+    const writtenMarkdown = readFileSync(failPayload.markdownSummaryPath ?? '', 'utf8');
+    expect(writtenMarkdown.startsWith('<!-- ui-review-kit-comment -->\n')).toBe(true);
+    expect(writtenMarkdown).toContain('Status: FAIL (2 checks)');
+    expect(writtenMarkdown).toContain('| `/pricing` | `mobile` | 2.50% | 2 | 1 | 1 | fail |');
     expect(failPayload.results).toHaveLength(2);
     expect(failPayload.checks).toHaveLength(2);
 

@@ -1,0 +1,281 @@
+name: ui-review-kit
+description: Compare base and head frontend URLs in Playwright for visual, layout, console, hydration, and network regressions.
+
+inputs:
+  base-url:
+    description: Base environment URL (http:// or https://). Optional when set in config.
+    required: false
+    default: ''
+  head-url:
+    description: Head environment URL (http:// or https://). Optional when set in config.
+    required: false
+    default: ''
+  config:
+    description: Path to a ui-review-kit JSON config file.
+    required: false
+    default: ''
+  routes:
+    description: Comma-separated routes to compare (for example /,/pricing).
+    required: false
+    default: ''
+  viewports:
+    description: Comma-separated viewport presets (desktop, mobile).
+    required: false
+    default: ''
+  fail-on:
+    description: Exit 1 policy (none, regressions, or visual).
+    required: false
+    default: regressions
+  out:
+    description: Output directory for report.html, report.json, summary.md, and images.
+    required: false
+    default: .ui-review-kit
+  timeout:
+    description: Navigation timeout per route in milliseconds.
+    required: false
+    default: ''
+  version:
+    description: Version of the ui-review-kit npm package to run when cli-path is not set.
+    required: false
+    default: 0.2.0
+  install-browsers:
+    description: Whether to install Playwright Chromium before running the review.
+    required: false
+    default: 'true'
+  comment:
+    description: Whether to post or update a sticky pull request comment.
+    required: false
+    default: 'true'
+  upload-artifact:
+    description: Whether to upload report.html, report.json, summary.md, and images as a workflow artifact.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded workflow artifact.
+    required: false
+    default: ui-review-kit-report
+  github-token:
+    description: GitHub token used to create or update pull request comments.
+    required: false
+    default: ${{ github.token }}
+  cli-path:
+    description: Optional local path to a built ui-review-kit CLI entry script for internal CI verification.
+    required: false
+    default: ''
+
+outputs:
+  status:
+    description: Overall review status (pass, warn, fail, or error).
+    value: ${{ steps.run-review.outputs.status }}
+  exit-code:
+    description: Original exit code returned by ui-review-kit (0, 1, or 2).
+    value: ${{ steps.run-review.outputs.exit-code }}
+  report-html:
+    description: Path to the generated report.html file.
+    value: ${{ steps.run-review.outputs.report-html }}
+  report-json:
+    description: Path to the generated report.json file.
+    value: ${{ steps.run-review.outputs.report-json }}
+  summary-markdown:
+    description: Path to the generated summary.md file.
+    value: ${{ steps.run-review.outputs.summary-markdown }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright Chromium
+      if: ${{ inputs.install-browsers == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "$(uname -s)" = "Linux" ]; then
+          npx --yes playwright install --with-deps chromium
+        else
+          npx --yes playwright install chromium
+        fi
+
+    - name: Run ui-review-kit
+      id: run-review
+      shell: bash
+      env:
+        BASE_URL: ${{ inputs.base-url }}
+        HEAD_URL: ${{ inputs.head-url }}
+        CONFIG_PATH: ${{ inputs.config }}
+        ROUTES: ${{ inputs.routes }}
+        VIEWPORTS: ${{ inputs.viewports }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        OUT_DIR: ${{ inputs.out }}
+        TIMEOUT_MS: ${{ inputs.timeout }}
+        URK_VERSION: ${{ inputs.version }}
+        CLI_PATH: ${{ inputs.cli-path }}
+      run: |
+        set -euo pipefail
+        OUT_DIR="${OUT_DIR:-.ui-review-kit}"
+        SUMMARY_MD="${OUT_DIR}/summary.md"
+        REPORT_HTML="${OUT_DIR}/report.html"
+        REPORT_JSON="${OUT_DIR}/report.json"
+
+        ARGS=(--no-open --out "$OUT_DIR" --markdown-out "$SUMMARY_MD")
+        if [ -n "$BASE_URL" ]; then
+          ARGS+=(--base "$BASE_URL")
+        fi
+        if [ -n "$HEAD_URL" ]; then
+          ARGS+=(--head "$HEAD_URL")
+        fi
+        if [ -n "$CONFIG_PATH" ]; then
+          ARGS+=(--config "$CONFIG_PATH")
+        fi
+        if [ -n "$ROUTES" ]; then
+          ARGS+=(--routes "$ROUTES")
+        fi
+        if [ -n "$VIEWPORTS" ]; then
+          ARGS+=(--viewports "$VIEWPORTS")
+        fi
+        if [ -n "$FAIL_ON" ]; then
+          ARGS+=(--fail-on "$FAIL_ON")
+        fi
+        if [ -n "$TIMEOUT_MS" ]; then
+          ARGS+=(--timeout "$TIMEOUT_MS")
+        fi
+
+        set +e
+        if [ -n "$CLI_PATH" ]; then
+          node "$CLI_PATH" "${ARGS[@]}"
+        else
+          npx --yes "ui-review-kit@${URK_VERSION}" "${ARGS[@]}"
+        fi
+        EXIT_CODE=$?
+        set -e
+
+        STATUS="error"
+        if [ -f "$REPORT_JSON" ]; then
+          STATUS=$(REPORT_JSON="$REPORT_JSON" node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(process.env.REPORT_JSON, "utf8"));
+            process.stdout.write(String(data?.summary?.status ?? "error"));
+          ')
+        elif [ "$EXIT_CODE" -eq 0 ]; then
+          STATUS="pass"
+        fi
+
+        HAS_ARTIFACTS="false"
+        if [ -f "$REPORT_HTML" ] || [ -f "$REPORT_JSON" ] || [ -f "$SUMMARY_MD" ]; then
+          HAS_ARTIFACTS="true"
+        fi
+
+        {
+          echo "status=${STATUS}"
+          echo "exit-code=${EXIT_CODE}"
+          if [ -f "$REPORT_HTML" ]; then
+            echo "report-html=${REPORT_HTML}"
+          else
+            echo "report-html="
+          fi
+          if [ -f "$REPORT_JSON" ]; then
+            echo "report-json=${REPORT_JSON}"
+          else
+            echo "report-json="
+          fi
+          if [ -f "$SUMMARY_MD" ]; then
+            echo "summary-markdown=${SUMMARY_MD}"
+          else
+            echo "summary-markdown="
+          fi
+          echo "has-artifacts=${HAS_ARTIFACTS}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Append Markdown summary to job summary
+      if: ${{ always() && steps.run-review.outputs.summary-markdown != '' }}
+      shell: bash
+      env:
+        SUMMARY_MD: ${{ steps.run-review.outputs.summary-markdown }}
+      run: |
+        set -euo pipefail
+        if [ -f "$SUMMARY_MD" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload report artifact
+      if: ${{ always() && inputs.upload-artifact == 'true' && steps.run-review.outputs.has-artifacts == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.out }}/report.html
+          ${{ inputs.out }}/report.json
+          ${{ inputs.out }}/summary.md
+          ${{ inputs.out }}/images/
+        if-no-files-found: ignore
+
+    - name: Post or update pull request comment
+      if: ${{ always() && github.event_name == 'pull_request' && inputs.comment == 'true' && steps.run-review.outputs.summary-markdown != '' }}
+      uses: actions/github-script@v7
+      env:
+        SUMMARY_MD: ${{ steps.run-review.outputs.summary-markdown }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('node:fs');
+          const summaryPath = process.env.SUMMARY_MD;
+          if (!summaryPath || !fs.existsSync(summaryPath)) {
+            core.info('Markdown summary file not found; skipping pull request comment.');
+            return;
+          }
+
+          const issueNumber = context.payload.pull_request?.number;
+          if (!issueNumber) {
+            core.info('No pull request number in event context; skipping comment.');
+            return;
+          }
+
+          const marker = '<!-- ui-review-kit-comment -->';
+          const body = fs.readFileSync(summaryPath, 'utf8');
+          const { owner, repo } = context.repo;
+
+          try {
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: issueNumber,
+              per_page: 100,
+            });
+
+            const existing = comments.find(
+              (comment) => typeof comment.body === 'string' && comment.body.includes(marker),
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body,
+              });
+            }
+          } catch (error) {
+            const status = error && typeof error === 'object' ? error.status : undefined;
+            const message = error instanceof Error ? error.message : String(error);
+            if (status === 403) {
+              core.warning(
+                `Unable to post pull request comment due to missing permissions (HTTP 403): ${message}`,
+              );
+              return;
+            }
+            core.warning(`Failed to post pull request comment: ${message}`);
+          }
+
+    - name: Enforce CLI exit code
+      if: ${{ always() }}
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.run-review.outputs.exit-code }}
+      run: |
+        exit "${EXIT_CODE:-2}"

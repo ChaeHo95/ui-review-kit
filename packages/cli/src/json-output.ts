@@ -93,6 +93,7 @@ export type AgentJsonSummary = {
   summary: ReviewSummary;
   reportJsonPath: string;
   reportHtmlPath: string;
+  markdownSummaryPath?: string;
   results: Array<{
     route: string;
     viewport: ViewportName;
@@ -177,6 +178,7 @@ export function buildAgentJsonSummary(
   reportHtmlPath: string,
   exitCode: 0 | 1,
   imagePaths: CheckImagePaths[],
+  markdownSummaryPath?: string,
 ): AgentJsonSummary {
   const viewportWidths = new Map<ViewportName, number>(
     report.viewports.map((preset) => [preset.name, preset.width]),
@@ -257,6 +259,7 @@ export function buildAgentJsonSummary(
     summary: report.summary,
     reportJsonPath,
     reportHtmlPath,
+    ...(markdownSummaryPath !== undefined ? { markdownSummaryPath } : {}),
     results: report.results.map((result) => ({
       route: result.route,
       viewport: result.viewport,

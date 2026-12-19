@@ -11,6 +11,7 @@ import {
 import { buildAgentJsonSummary, formatJsonError } from './json-output.js';
 import { CliUsageError, parseCliArgs, type FailOnMode, type ParseArgsEnv } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
+import { renderMarkdownSummary } from './render-markdown.js';
 import { writeReportImages, type CheckImagePaths } from './write-images.js';
 
 export const CLI_VERSION = '0.1.0';
@@ -25,20 +26,21 @@ export function formatHelp(): string {
     'Alias: urk --base <url> --head <url> [options]',
     '',
     'Options:',
-    '  --base <url>         Base environment URL (http:// or https://, required unless set in config)',
-    '  --head <url>         Head environment URL (http:// or https://, required unless set in config)',
-    '  --routes <list>      Comma-separated routes (default: /)',
-    '  --viewports <list>   Comma-separated viewports: desktop,mobile (default: desktop,mobile)',
-    '  --out <dir>          Output directory for report.json and report.html (default: .ui-review-kit)',
-    '  --fail-on <mode>     Exit 1 policy: none, regressions, visual (default: regressions)',
-    '  --open               Open report.html in the default browser',
-    '  --no-open            Do not open report.html automatically',
-    '  --timeout <ms>       Navigation timeout per route in ms (default: 15000)',
-    '  --config, -c <path>  Path to JSON config file (default: ui-review-kit.config.json if present)',
-    '  --no-config          Ignore ui-review-kit.config.json in the current directory',
-    '  --json               Print compact JSON summary to stdout',
-    '  --help, -h           Show this help message',
-    '  --version, -v        Show CLI version',
+    '  --base <url>             Base environment URL (http:// or https://, required unless set in config)',
+    '  --head <url>             Head environment URL (http:// or https://, required unless set in config)',
+    '  --routes <list>          Comma-separated routes (default: /)',
+    '  --viewports <list>       Comma-separated viewports: desktop,mobile (default: desktop,mobile)',
+    '  --out <dir>              Output directory for report.json and report.html (default: .ui-review-kit)',
+    '  --markdown-out <path>    Write a Markdown summary file for pull request comments',
+    '  --fail-on <mode>         Exit 1 policy: none, regressions, visual (default: regressions)',
+    '  --open                   Open report.html in the default browser',
+    '  --no-open                Do not open report.html automatically',
+    '  --timeout <ms>           Navigation timeout per route in ms (default: 15000)',
+    '  --config, -c <path>      Path to JSON config file (default: ui-review-kit.config.json if present)',
+    '  --no-config              Ignore ui-review-kit.config.json in the current directory',
+    '  --json                   Print compact JSON summary to stdout',
+    '  --help, -h               Show this help message',
+    '  --version, -v            Show CLI version',
     '',
     'Config file:',
     '  Automatically loads ./ui-review-kit.config.json when present unless --no-config is set.',
@@ -60,6 +62,7 @@ export function formatTerminalSummary(
   report: ReviewReport,
   reportJsonPath: string,
   reportHtmlPath: string,
+  markdownSummaryPath?: string,
 ): string {
   const { summary } = report;
   const lines = [
@@ -82,6 +85,9 @@ export function formatTerminalSummary(
   lines.push('');
   lines.push(`JSON report: ${reportJsonPath}`);
   lines.push(`HTML report: ${reportHtmlPath}`);
+  if (markdownSummaryPath !== undefined) {
+    lines.push(`Markdown summary: ${markdownSummaryPath}`);
+  }
 
   return lines.join('\n');
 }
@@ -92,9 +98,17 @@ export function formatJsonSummary(
   reportHtmlPath: string,
   exitCode: 0 | 1 = report.summary.status === 'fail' ? 1 : 0,
   imagePaths: CheckImagePaths[] = [],
+  markdownSummaryPath?: string,
 ): string {
   return JSON.stringify(
-    buildAgentJsonSummary(report, reportJsonPath, reportHtmlPath, exitCode, imagePaths),
+    buildAgentJsonSummary(
+      report,
+      reportJsonPath,
+      reportHtmlPath,
+      exitCode,
+      imagePaths,
+      markdownSummaryPath,
+    ),
   );
 }
 
@@ -193,12 +207,28 @@ export async function runCli(
     const renderedHtml = renderReportHtml(templateHtml, report);
     writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
 
+    let markdownSummaryPath: string | undefined;
+    if (parsed.markdownOut !== undefined) {
+      markdownSummaryPath = path.resolve(cwd, parsed.markdownOut);
+      mkdirSync(path.dirname(markdownSummaryPath), { recursive: true });
+      writeFileSync(markdownSummaryPath, renderMarkdownSummary(report), 'utf8');
+    }
+
     const exitCode = determineExitCode(report.summary, parsed.failOn);
 
     if (parsed.json) {
-      io.stdout(formatJsonSummary(report, reportJsonPath, reportHtmlPath, exitCode, imagePaths));
+      io.stdout(
+        formatJsonSummary(
+          report,
+          reportJsonPath,
+          reportHtmlPath,
+          exitCode,
+          imagePaths,
+          markdownSummaryPath,
+        ),
+      );
     } else {
-      io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath));
+      io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath, markdownSummaryPath));
     }
 
     if (parsed.open) {

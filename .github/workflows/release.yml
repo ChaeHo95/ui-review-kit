@@ -182,12 +182,22 @@ jobs:
           VERSION: ${{ steps.pkg.outputs.version }}
         run: |
           set -euo pipefail
+          sleep 10
           for attempt in $(seq 1 12); do
             echo "Post-publish smoke attempt ${attempt}/12 for ui-review-kit@${VERSION}"
-            if (cd /tmp && npx --yes "ui-review-kit@${VERSION}" --help); then
+            TMP_CACHE=$(mktemp -d)
+            if (
+              cd /tmp
+              VERSION_OUT=$(npm_config_cache="$TMP_CACHE" npx --yes --prefer-online "ui-review-kit@${VERSION}" --version)
+              echo "$VERSION_OUT"
+              printf '%s\n' "$VERSION_OUT" | grep -Fq "v${VERSION}"
+              npm_config_cache="$TMP_CACHE" npx --yes --prefer-online "ui-review-kit@${VERSION}" --help >/dev/null
+            ); then
+              rm -rf "$TMP_CACHE"
               echo "Verified ui-review-kit@${VERSION} from npm registry."
               exit 0
             fi
+            rm -rf "$TMP_CACHE"
             sleep 15
           done
           echo "Error: failed to verify ui-review-kit@${VERSION} from npm after 12 attempts." >&2

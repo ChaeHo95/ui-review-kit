@@ -124,4 +124,59 @@ describe('parseCliArgs', () => {
       ]),
     ).toThrow(/Unknown argument/);
   });
+
+  it('parses --crawl, --max-routes, and --base-ref worktree flags and rejects invalid combinations', () => {
+    const gitRefParsed = parseCliArgs(
+      [
+        '--base-ref',
+        'HEAD~1',
+        '--serve-cmd',
+        'pnpm dev --port {port}',
+        '--base-setup-cmd',
+        'pnpm install --prefer-offline',
+        '--ready-path',
+        'health',
+        '--ready-timeout',
+        '12000',
+        '--crawl',
+        '--max-routes',
+        '5',
+      ],
+      { isCI: true, isTTY: false },
+    );
+
+    expect(gitRefParsed.kind).toBe('git-ref');
+    if (gitRefParsed.kind === 'git-ref') {
+      expect(gitRefParsed.baseRef).toBe('HEAD~1');
+      expect(gitRefParsed.serveCmd).toBe('pnpm dev --port {port}');
+      expect(gitRefParsed.baseSetupCmd).toBe('pnpm install --prefer-offline');
+      expect(gitRefParsed.readyPath).toBe('/health');
+      expect(gitRefParsed.readyTimeoutMs).toBe(12000);
+      expect(gitRefParsed.crawl).toBe(true);
+      expect(gitRefParsed.maxRoutes).toBe(5);
+    }
+
+    const inspectCrawl = parseCliArgs(
+      ['inspect', 'http://127.0.0.1:4173', '--crawl', '--max-routes', '4'],
+      { isCI: true, isTTY: false },
+    );
+    expect(inspectCrawl.kind).toBe('inspect');
+    if (inspectCrawl.kind === 'inspect') {
+      expect(inspectCrawl.crawl).toBe(true);
+      expect(inspectCrawl.maxRoutes).toBe(4);
+    }
+
+    expect(() =>
+      parseCliArgs([
+        '--base-ref',
+        'main',
+        '--base',
+        'http://127.0.0.1:4173',
+        '--serve-cmd',
+        'pnpm dev',
+      ]),
+    ).toThrow(/cannot be used together/);
+
+    expect(() => parseCliArgs(['--base-ref', 'main'])).toThrow(/--serve-cmd/);
+  });
 });

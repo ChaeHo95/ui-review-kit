@@ -10,6 +10,7 @@ import {
   type ViewportPreset,
 } from '@ui-review-kit/core';
 import { resolveConfig, type FailOnMode, type InspectFailOnMode } from './config.js';
+import { DEFAULT_READY_PATH, DEFAULT_READY_TIMEOUT_MS } from './git-worktree.js';
 
 export type { FailOnMode, InspectFailOnMode } from './config.js';
 
@@ -18,6 +19,31 @@ export type ParsedRunArgs = {
   baseUrl: string;
   headUrl: string;
   routes: string[];
+  crawl?: boolean;
+  maxRoutes?: number;
+  viewports: ViewportPreset[];
+  outDir: string;
+  markdownOut?: string;
+  failOn: FailOnMode;
+  open: boolean;
+  timeoutMs: number;
+  json: boolean;
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+  concurrency?: number;
+};
+
+export type ParsedGitRefArgs = {
+  kind: 'git-ref';
+  baseRef: string;
+  serveCmd: string;
+  baseSetupCmd?: string;
+  readyPath: string;
+  readyTimeoutMs: number;
+  routes: string[];
+  crawl?: boolean;
+  maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
   markdownOut?: string;
@@ -35,6 +61,8 @@ export type ParsedInspectArgs = {
   kind: 'inspect';
   url: string;
   routes: string[];
+  crawl?: boolean;
+  maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
   failOn: InspectFailOnMode;
@@ -47,7 +75,12 @@ export type ParsedInspectArgs = {
 };
 
 export type ParsedCliArgs =
-  { kind: 'help' } | { kind: 'version' } | { kind: 'mcp' } | ParsedRunArgs | ParsedInspectArgs;
+  | { kind: 'help' }
+  | { kind: 'version' }
+  | { kind: 'mcp' }
+  | ParsedRunArgs
+  | ParsedGitRefArgs
+  | ParsedInspectArgs;
 
 export type ParseArgsEnv = {
   isCI?: boolean;
@@ -142,15 +175,17 @@ function parseInspectFailOn(raw: string): InspectFailOnMode {
   return normalized as InspectFailOnMode;
 }
 
-function parsePositiveInt(raw: string, flag: '--timeout' | '--concurrency'): number {
+function parsePositiveInt(
+  raw: string,
+  flag: '--timeout' | '--concurrency' | '--max-routes' | '--ready-timeout',
+): number {
   const trimmed = raw.trim();
+  const unit = flag === '--timeout' || flag === '--ready-timeout' ? ' in ms' : '';
   if (!/^\d+$/.test(trimmed)) {
-    const unit = flag === '--timeout' ? ' in ms' : '';
     throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
   }
   const parsed = Number.parseInt(trimmed, 10);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    const unit = flag === '--timeout' ? ' in ms' : '';
     throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
   }
   return parsed;
@@ -221,6 +256,8 @@ function mergeHeaders(
 function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   let rawUrl: string | undefined;
   let cliRoutes: string[] | undefined;
+  let cliCrawl: boolean | undefined;
+  let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
   let cliFailOn: InspectFailOnMode | undefined;
@@ -276,6 +313,21 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
         break;
       case '--routes':
         cliRoutes = parseRoutes(readValue());
+        break;
+      case '--crawl':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--crawl" does not accept a value.');
+        }
+        cliCrawl = true;
+        break;
+      case '--no-crawl':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-crawl" does not accept a value.');
+        }
+        cliCrawl = false;
+        break;
+      case '--max-routes':
+        cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
         break;
       case '--viewports':
         cliViewports = parseViewports(readValue());
@@ -382,11 +434,15 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
 
   const mask = cliMask ?? loadedConfig?.config.mask;
   const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
+  const crawl = cliCrawl ?? loadedConfig?.config.crawl;
+  const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
   return {
     kind: 'inspect',
     url: validatedUrl,
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    ...(crawl ? { crawl: true } : {}),
+    ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
     outDir,
@@ -426,7 +482,14 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
 
   let rawBase: string | undefined;
   let rawHead: string | undefined;
+  let cliBaseRef: string | undefined;
+  let cliServeCmd: string | undefined;
+  let cliBaseSetupCmd: string | undefined;
+  let cliReadyPath: string | undefined;
+  let cliReadyTimeoutMs: number | undefined;
   let cliRoutes: string[] | undefined;
+  let cliCrawl: boolean | undefined;
+  let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
   let cliMarkdownOut: string | undefined;
@@ -477,8 +540,58 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       case '--head':
         rawHead = readValue();
         break;
+      case '--base-ref': {
+        const value = readValue().trim();
+        if (value.length === 0) {
+          throw new CliUsageError('Flag "--base-ref" requires a non-empty git ref.');
+        }
+        cliBaseRef = value;
+        break;
+      }
+      case '--serve-cmd': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--serve-cmd" requires a non-empty command.');
+        }
+        cliServeCmd = value;
+        break;
+      }
+      case '--base-setup-cmd': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--base-setup-cmd" requires a non-empty command.');
+        }
+        cliBaseSetupCmd = value;
+        break;
+      }
+      case '--ready-path': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--ready-path" requires a non-empty HTTP path.');
+        }
+        cliReadyPath = normalizeRoute(value);
+        break;
+      }
+      case '--ready-timeout':
+        cliReadyTimeoutMs = parsePositiveInt(readValue(), '--ready-timeout');
+        break;
       case '--routes':
         cliRoutes = parseRoutes(readValue());
+        break;
+      case '--crawl':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--crawl" does not accept a value.');
+        }
+        cliCrawl = true;
+        break;
+      case '--no-crawl':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-crawl" does not accept a value.');
+        }
+        cliCrawl = false;
+        break;
+      case '--max-routes':
+        cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
         break;
       case '--viewports':
         cliViewports = parseViewports(readValue());
@@ -563,11 +676,83 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     throw new CliUsageError('Flags "--config" and "--no-config" cannot be used together.');
   }
 
+  if (cliBaseRef !== undefined && (rawBase !== undefined || rawHead !== undefined)) {
+    throw new CliUsageError('Flag "--base-ref" cannot be used together with "--base" or "--head".');
+  }
+
   const loadedConfig = resolveConfig({
     cwd,
     ...(cliConfigPath !== undefined ? { configPath: cliConfigPath } : {}),
     noConfig,
   });
+
+  const storageState =
+    cliStorageState !== undefined
+      ? resolveCliStorageState(cliStorageState, cwd)
+      : loadedConfig?.config.storageState;
+
+  const outDir =
+    cliOutDir !== undefined
+      ? cliOutDir
+      : loadedConfig?.config.out !== undefined
+        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.out)
+        : '.ui-review-kit';
+
+  const markdownOut =
+    cliMarkdownOut !== undefined
+      ? cliMarkdownOut
+      : loadedConfig?.config.markdownOut !== undefined
+        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.markdownOut)
+        : undefined;
+
+  const mask = cliMask ?? loadedConfig?.config.mask;
+  const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
+  const concurrency = cliConcurrency ?? loadedConfig?.config.concurrency;
+  const crawl = cliCrawl ?? loadedConfig?.config.crawl;
+  const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
+
+  const useGitRefMode =
+    cliBaseRef !== undefined ||
+    (rawBase === undefined && rawHead === undefined && loadedConfig?.config.baseRef !== undefined);
+
+  if (useGitRefMode) {
+    const baseRef = cliBaseRef ?? loadedConfig?.config.baseRef;
+    const serveCmd = cliServeCmd ?? loadedConfig?.config.serveCmd;
+    if (!baseRef) {
+      throw new CliUsageError('Missing required flag "--base-ref <ref>".');
+    }
+    if (!serveCmd) {
+      throw new CliUsageError('Missing required flag "--serve-cmd <cmd>" when using "--base-ref".');
+    }
+    const baseSetupCmd = cliBaseSetupCmd ?? loadedConfig?.config.baseSetupCmd;
+    const readyPath = cliReadyPath ?? loadedConfig?.config.readyPath ?? DEFAULT_READY_PATH;
+    const readyTimeoutMs =
+      cliReadyTimeoutMs ?? loadedConfig?.config.readyTimeout ?? DEFAULT_READY_TIMEOUT_MS;
+
+    return {
+      kind: 'git-ref',
+      baseRef,
+      serveCmd,
+      ...(baseSetupCmd !== undefined ? { baseSetupCmd } : {}),
+      readyPath,
+      readyTimeoutMs,
+      routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+      ...(crawl ? { crawl: true } : {}),
+      ...(maxRoutes !== undefined ? { maxRoutes } : {}),
+      viewports: cliViewports ??
+        loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
+      outDir,
+      ...(markdownOut !== undefined ? { markdownOut } : {}),
+      failOn: cliFailOn ?? loadedConfig?.config.failOn ?? 'regressions',
+      open: cliOpen ?? loadedConfig?.config.open ?? (!isCI && isTTY),
+      timeoutMs: cliTimeoutMs ?? loadedConfig?.config.timeout ?? DEFAULT_TIMEOUT_MS,
+      json,
+      ...(mask !== undefined ? { mask } : {}),
+      ...(storageState !== undefined ? { storageState } : {}),
+      ...(headers !== undefined ? { headers } : {}),
+      ...(concurrency !== undefined ? { concurrency } : {}),
+    };
+  }
 
   let cliBaseUrl: string | undefined;
   let cliHeadUrl: string | undefined;
@@ -594,34 +779,13 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     throw new CliUsageError('Missing required flag "--head <url>".');
   }
 
-  const storageState =
-    cliStorageState !== undefined
-      ? resolveCliStorageState(cliStorageState, cwd)
-      : loadedConfig?.config.storageState;
-
-  const outDir =
-    cliOutDir !== undefined
-      ? cliOutDir
-      : loadedConfig?.config.out !== undefined
-        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.out)
-        : '.ui-review-kit';
-
-  const markdownOut =
-    cliMarkdownOut !== undefined
-      ? cliMarkdownOut
-      : loadedConfig?.config.markdownOut !== undefined
-        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.markdownOut)
-        : undefined;
-
-  const mask = cliMask ?? loadedConfig?.config.mask;
-  const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
-  const concurrency = cliConcurrency ?? loadedConfig?.config.concurrency;
-
   return {
     kind: 'run',
     baseUrl,
     headUrl,
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    ...(crawl ? { crawl: true } : {}),
+    ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
     outDir,

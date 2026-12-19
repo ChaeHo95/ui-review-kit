@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatHelp } from './index.js';
+import { ServerStartError } from './git-worktree.js';
 import { createMcpServer, type McpServerDeps } from './mcp-server.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
@@ -189,23 +190,30 @@ describe('CLI mcp subcommand parsing and help', () => {
     const help = formatHelp();
     expect(help).toContain('ui-review-kit inspect <url> [options]');
     expect(help).toContain('ui-review-kit mcp');
-    expect(help).toContain('inspect_url, compare_urls, get_visual_diff');
+    expect(help).toContain('inspect_url, compare_urls, compare_git_ref, get_visual_diff');
   });
 });
 
 describe('MCP server tools', () => {
-  it('lists inspect_url, compare_urls, and get_visual_diff with expected input schemas', async () => {
+  it('lists inspect_url, compare_urls, compare_git_ref, and get_visual_diff with expected input schemas', async () => {
     const { client, close } = await connectTestMcp({});
     try {
       const result = await client.listTools();
       const toolNames = result.tools.map((tool) => tool.name);
-      expect(toolNames).toEqual(['inspect_url', 'compare_urls', 'get_visual_diff']);
+      expect(toolNames).toEqual([
+        'inspect_url',
+        'compare_urls',
+        'compare_git_ref',
+        'get_visual_diff',
+      ]);
 
       const inspectTool = result.tools.find((t) => t.name === 'inspect_url');
       expect(inspectTool?.inputSchema.required).toEqual(['url']);
       expect(inspectTool?.inputSchema.properties).toMatchObject({
         url: expect.any(Object),
         routes: expect.any(Object),
+        crawl: expect.any(Object),
+        maxRoutes: expect.any(Object),
         viewports: expect.any(Object),
         mask: expect.any(Object),
         storageState: expect.any(Object),
@@ -217,6 +225,19 @@ describe('MCP server tools', () => {
 
       const compareTool = result.tools.find((t) => t.name === 'compare_urls');
       expect(compareTool?.inputSchema.required).toEqual(['baseUrl', 'headUrl']);
+
+      const compareGitRefTool = result.tools.find((t) => t.name === 'compare_git_ref');
+      expect(compareGitRefTool?.inputSchema.required).toEqual(['serveCmd']);
+      expect(compareGitRefTool?.inputSchema.properties).toMatchObject({
+        baseRef: expect.any(Object),
+        serveCmd: expect.any(Object),
+        baseSetupCmd: expect.any(Object),
+        readyPath: expect.any(Object),
+        readyTimeout: expect.any(Object),
+        crawl: expect.any(Object),
+        maxRoutes: expect.any(Object),
+        cwd: expect.any(Object),
+      });
 
       const visualTool = result.tools.find((t) => t.name === 'get_visual_diff');
       expect(visualTool?.inputSchema.required).toEqual(['route', 'viewport', 'kind']);
@@ -506,7 +527,106 @@ describe('MCP server tools', () => {
 
       // Server remains alive after errors.
       const toolsAfterError = await client.listTools();
-      expect(toolsAfterError.tools).toHaveLength(3);
+      expect(toolsAfterError.tools).toHaveLength(4);
+    } finally {
+      await close();
+    }
+  });
+
+  it('runs compare_git_ref, writes report/PNGs, integrates with get_visual_diff, and surfaces SERVER_START_FAILED hints', async () => {
+    const dir = createTempDir();
+    const templatePath = writeViewerTemplate(dir);
+    const runReviewMock = vi.fn(async () => makeReviewReport());
+    let shouldFailStart = false;
+
+    const withWorktreeMock = vi.fn(async (options, cb) => {
+      if (shouldFailStart) {
+        throw new ServerStartError(
+          'base server exited before becoming ready',
+          'Check --serve-cmd or pass --base-setup-cmd.',
+        );
+      }
+      return cb({
+        baseUrl: 'http://127.0.0.1:43001',
+        headUrl: 'http://127.0.0.1:43002',
+        baseRef: options.baseRef,
+        baseCommit: 'abc123',
+        worktreeDir: path.join(dir, 'fake-wt'),
+      });
+    });
+
+    const { client, close } = await connectTestMcp({
+      cwd: dir,
+      templatePath,
+      runReviewFn: runReviewMock,
+      withGitWorktreeServersFn: withWorktreeMock,
+    });
+
+    try {
+      const result = await client.callTool({
+        name: 'compare_git_ref',
+        arguments: {
+          baseRef: 'main',
+          serveCmd: 'pnpm dev --port {port}',
+          crawl: true,
+          maxRoutes: 5,
+          viewports: ['mobile'],
+          out: 'git-ref-out',
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(withWorktreeMock).toHaveBeenCalledTimes(1);
+      expect(runReviewMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseUrl: 'http://127.0.0.1:43001',
+          headUrl: 'http://127.0.0.1:43002',
+          crawl: true,
+          maxRoutes: 5,
+        }),
+      );
+
+      const rawText = (result.content as Array<{ text: string }>)[0]!.text;
+      expect(rawText).not.toContain('data:image/png;base64');
+      const parsed = JSON.parse(rawText) as {
+        ok: boolean;
+        status: string;
+        baseRef: string;
+        reportHtmlPath: string;
+        reportJsonPath: string;
+        checks: Array<{ route: string; viewport: string }>;
+      };
+      expect(parsed.ok).toBe(false);
+      expect(parsed.status).toBe('fail');
+      expect(parsed.baseRef).toBe('main');
+      expect(existsSync(parsed.reportHtmlPath)).toBe(true);
+      expect(existsSync(parsed.reportJsonPath)).toBe(true);
+
+      const diffImage = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: '/pricing',
+          viewport: 'mobile',
+          kind: 'diff',
+          out: 'git-ref-out',
+        },
+      });
+      expect(diffImage.isError).toBeFalsy();
+
+      shouldFailStart = true;
+      const errResult = await client.callTool({
+        name: 'compare_git_ref',
+        arguments: {
+          serveCmd: 'broken-cmd',
+        },
+      });
+      expect(errResult.isError).toBe(true);
+      const errPayload = JSON.parse((errResult.content as Array<{ text: string }>)[0]!.text) as {
+        code: string;
+        hint: string;
+      };
+      expect(errPayload.code).toBe('SERVER_START_FAILED');
+      expect(errPayload.hint).toContain('--serve-cmd');
     } finally {
       await close();
     }

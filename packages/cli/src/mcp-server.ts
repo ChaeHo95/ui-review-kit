@@ -21,6 +21,11 @@ import {
 } from '@ui-review-kit/core';
 import { z } from 'zod';
 import type { FailOnMode } from './config.js';
+import {
+  DEFAULT_READY_PATH,
+  DEFAULT_READY_TIMEOUT_MS,
+  withGitWorktreeServers,
+} from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, classifyCliError } from './json-output.js';
 import { CliUsageError } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
@@ -37,6 +42,7 @@ export type McpServerDeps = {
   version?: string;
   runInspectFn?: typeof runInspect;
   runReviewFn?: typeof runReview;
+  withGitWorktreeServersFn?: typeof withGitWorktreeServers;
 };
 
 type VisualDiffKind = 'inspect' | 'base' | 'head' | 'diff';
@@ -275,6 +281,16 @@ export function resolveVisualDiffImagePath(options: {
 const inspectUrlInputSchema = {
   url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  crawl: z
+    .boolean()
+    .optional()
+    .describe('Automatically discover same-origin links starting from routes.'),
+  maxRoutes: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum number of routes to check when crawl is true (default: 10).'),
   viewports: z
     .array(z.string().min(1))
     .optional()
@@ -315,6 +331,16 @@ const compareUrlsInputSchema = {
   baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
   headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  crawl: z
+    .boolean()
+    .optional()
+    .describe('Automatically discover same-origin links starting from routes.'),
+  maxRoutes: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum number of routes to compare when crawl is true (default: 10).'),
   viewports: z
     .array(z.string().min(1))
     .optional()
@@ -357,6 +383,94 @@ const compareUrlsInputSchema = {
     ),
 };
 
+const compareGitRefInputSchema = {
+  baseRef: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Base git ref (branch, tag, or commit) to compare against working tree (default: "main").',
+    ),
+  serveCmd: z
+    .string()
+    .min(1)
+    .describe('Shell command to start base and head servers. Supports PORT env var and {port}.'),
+  baseSetupCmd: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional command run inside the temporary base worktree before starting the server.',
+    ),
+  readyPath: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('HTTP path polled until both local servers respond 2xx-4xx (default: "/").'),
+  readyTimeout: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Local server startup timeout in milliseconds (default: 30000).'),
+  routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  crawl: z
+    .boolean()
+    .optional()
+    .describe('Automatically discover same-origin links starting from routes.'),
+  maxRoutes: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum number of routes to compare when crawl is true (default: 10).'),
+  viewports: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Viewport presets (desktop, mobile) or custom WxH / name:WxH values.'),
+  failOn: z
+    .enum(['none', 'regressions', 'visual'])
+    .optional()
+    .describe('Failure policy for ok=false (default: "regressions").'),
+  mask: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('CSS selectors to mask during screenshot capture.'),
+  storageState: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Path to a Playwright storageState JSON file for authenticated pages.'),
+  headers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Extra HTTP headers sent on every request (never returned in outputs).'),
+  timeout: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Navigation timeout per route in milliseconds (default: 15000).'),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Maximum concurrent route/viewport checks (default: 2).'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Output directory for report.html, report.json, and images (default: ".ui-review-kit").',
+    ),
+  cwd: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Working directory inside the target git repository (default: server cwd).'),
+};
+
 const getVisualDiffInputSchema = {
   route: z.string().min(1).describe('Checked route path (for example "/" or "/pricing").'),
   viewport: z
@@ -378,6 +492,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   const version = deps.version ?? '0.2.0';
   const executeInspect = deps.runInspectFn ?? runInspect;
   const executeReview = deps.runReviewFn ?? runReview;
+  const executeWorktreeServers = deps.withGitWorktreeServersFn ?? withGitWorktreeServers;
 
   const server = new McpServer({
     name: 'ui-review-kit',
@@ -415,6 +530,8 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
           concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
           ...(routes !== undefined ? { routes } : {}),
+          ...(args.crawl ? { crawl: true } : {}),
+          ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
           ...(storageState !== undefined ? { storageState } : {}),
@@ -483,6 +600,8 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
           concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
           ...(routes !== undefined ? { routes } : {}),
+          ...(args.crawl ? { crawl: true } : {}),
+          ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
           ...(storageState !== undefined ? { storageState } : {}),
@@ -513,6 +632,107 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const responsePayload = {
           ok: summaryPayload.ok,
           status: report.summary.status,
+          summary: report.summary,
+          reportHtmlPath,
+          reportJsonPath,
+          checks: summaryPayload.checks,
+        };
+
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(responsePayload),
+            },
+          ],
+        };
+      } catch (error) {
+        return toMcpErrorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'compare_git_ref',
+    {
+      title: 'Compare git ref against working tree',
+      description:
+        'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree.',
+      inputSchema: compareGitRefInputSchema,
+    },
+    async (args) => {
+      try {
+        const targetCwd = args.cwd !== undefined ? path.resolve(cwd, args.cwd) : cwd;
+        const baseRef = (args.baseRef ?? 'main').trim();
+        if (baseRef.length === 0) {
+          throw new CliUsageError('"baseRef" must be a non-empty git ref.');
+        }
+        const serveCmd = args.serveCmd.trim();
+        if (serveCmd.length === 0) {
+          throw new CliUsageError('"serveCmd" must be a non-empty shell command.');
+        }
+
+        const routes = parseMcpRoutes(args.routes);
+        const viewports = parseMcpViewports(args.viewports);
+        const mask = validateMcpMask(args.mask);
+        const storageState = validateMcpStorageState(args.storageState, targetCwd);
+        const headers = validateMcpHeaders(args.headers);
+        const failOn: FailOnMode = args.failOn ?? 'regressions';
+        const outDir = path.resolve(targetCwd, args.out ?? DEFAULT_OUT_DIR);
+        const readyPath = normalizeRoute(args.readyPath ?? DEFAULT_READY_PATH);
+        const readyTimeoutMs = args.readyTimeout ?? DEFAULT_READY_TIMEOUT_MS;
+        const templateHtml = loadViewerTemplate(deps.templatePath);
+
+        const report = await executeWorktreeServers(
+          {
+            cwd: targetCwd,
+            baseRef,
+            serveCmd,
+            ...(args.baseSetupCmd !== undefined ? { baseSetupCmd: args.baseSetupCmd } : {}),
+            readyPath,
+            readyTimeoutMs,
+          },
+          ({ baseUrl, headUrl }) =>
+            executeReview({
+              baseUrl,
+              headUrl,
+              timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
+              concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
+              ...(routes !== undefined ? { routes } : {}),
+              ...(args.crawl ? { crawl: true } : {}),
+              ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
+              ...(viewports !== undefined ? { viewports } : {}),
+              ...(mask !== undefined ? { mask } : {}),
+              ...(storageState !== undefined ? { storageState } : {}),
+              ...(headers !== undefined ? { headers } : {}),
+            }),
+        );
+
+        mkdirSync(outDir, { recursive: true });
+        const imagePaths = writeReportImages(report, outDir);
+        const reportJsonPath = path.join(outDir, 'report.json');
+        const reportHtmlPath = path.join(outDir, 'report.html');
+
+        writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report), 'utf8');
+
+        const exitCode = determineReviewExitCode(
+          report.summary.status,
+          report.summary.visualChanges,
+          failOn,
+        );
+        const summaryPayload = buildAgentJsonSummary(
+          report,
+          reportJsonPath,
+          reportHtmlPath,
+          exitCode,
+          imagePaths,
+        );
+
+        const responsePayload = {
+          ok: summaryPayload.ok,
+          status: report.summary.status,
+          baseRef,
           summary: report.summary,
           reportHtmlPath,
           reportJsonPath,

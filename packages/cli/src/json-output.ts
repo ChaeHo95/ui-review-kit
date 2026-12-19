@@ -11,11 +11,17 @@ import {
   type ViewportName,
 } from '@ui-review-kit/core';
 import { ConfigError } from './config.js';
+import { ServerStartError } from './git-worktree.js';
 import { CliUsageError } from './parse-args.js';
 import type { CheckImagePaths } from './write-images.js';
 
 export type CliErrorCode =
-  'INVALID_ARGS' | 'CONFIG_ERROR' | 'BROWSER_MISSING' | 'NAVIGATION_FAILED' | 'RUNTIME_ERROR';
+  | 'INVALID_ARGS'
+  | 'CONFIG_ERROR'
+  | 'BROWSER_MISSING'
+  | 'NAVIGATION_FAILED'
+  | 'SERVER_START_FAILED'
+  | 'RUNTIME_ERROR';
 
 export type AgentJsonError = {
   ok: false;
@@ -373,6 +379,18 @@ export function classifyCliError(error: unknown): AgentJsonError {
         code: 'CONFIG_ERROR',
         message,
         hint: 'Check ui-review-kit.config.json syntax and allowed fields, or pass --no-config to ignore it.',
+      },
+    };
+  }
+
+  if (error instanceof ServerStartError) {
+    return {
+      ok: false,
+      exitCode: 2,
+      error: {
+        code: 'SERVER_START_FAILED',
+        message,
+        hint: error.hint,
       },
     };
   }

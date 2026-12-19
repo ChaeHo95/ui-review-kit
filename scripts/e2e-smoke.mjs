@@ -216,6 +216,18 @@ try {
     assert.equal(await page.locator('.overlay-stage--zoomable:focus').count(), 1);
     assert.ok(bodyText.includes('FAIL'), 'Missing FAIL badge in rendered HTML');
     assert.ok(bodyText.includes('/pricing'), 'Missing /pricing route in rendered HTML');
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.locator('.route-item').last().click();
+    await page.getByRole('tab', { name: /Issues/ }).click();
+    assert.equal(await page.locator('html').evaluate((el) => el.scrollWidth), 320);
+    assert.ok(await page.locator('.sidebar').evaluate((el) => el.clientHeight < 360));
+    await page.locator('.detail-header h2').evaluate((el) => el.prepend('/' + 'a'.repeat(120)));
+    assert.equal(await page.locator('html').evaluate((el) => el.scrollWidth), 320);
+    await page.keyboard.press('End');
+    assert.equal(
+      await page.getByRole('tab', { name: /Network/ }).getAttribute('aria-selected'),
+      'true',
+    );
   } finally {
     await browser.close();
   }

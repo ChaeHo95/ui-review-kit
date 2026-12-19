@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
   DEFAULT_TIMEOUT_MS,
   VIEWPORT_PRESETS,
@@ -6,8 +7,9 @@ import {
   type ViewportName,
   type ViewportPreset,
 } from '@ui-review-kit/core';
+import { resolveConfig, type FailOnMode } from './config.js';
 
-export type FailOnMode = 'none' | 'regressions' | 'visual';
+export type { FailOnMode } from './config.js';
 
 export type ParsedRunArgs = {
   kind: 'run';
@@ -27,6 +29,7 @@ export type ParsedCliArgs = { kind: 'help' } | { kind: 'version' } | ParsedRunAr
 export type ParseArgsEnv = {
   isCI?: boolean;
   isTTY?: boolean;
+  cwd?: string;
 };
 
 export class CliUsageError extends Error {
@@ -118,15 +121,18 @@ function parseTimeout(raw: string): number {
 export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliArgs {
   const isCI = env.isCI ?? process.env.CI === 'true';
   const isTTY = env.isTTY ?? Boolean(process.stdout.isTTY);
+  const cwd = env.cwd ?? process.cwd();
 
   let rawBase: string | undefined;
   let rawHead: string | undefined;
-  let rawRoutes = '/';
-  let rawViewports = 'desktop,mobile';
-  let outDir = '.ui-review-kit';
-  let failOn: FailOnMode = 'regressions';
-  let open: boolean = !isCI && isTTY;
-  let timeoutMs = DEFAULT_TIMEOUT_MS;
+  let cliRoutes: string[] | undefined;
+  let cliViewports: ViewportPreset[] | undefined;
+  let cliOutDir: string | undefined;
+  let cliFailOn: FailOnMode | undefined;
+  let cliOpen: boolean | undefined;
+  let cliTimeoutMs: number | undefined;
+  let cliConfigPath: string | undefined;
+  let noConfig = false;
   let json = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -166,31 +172,46 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
         rawHead = readValue();
         break;
       case '--routes':
-        rawRoutes = readValue();
+        cliRoutes = parseRoutes(readValue());
         break;
       case '--viewports':
-        rawViewports = readValue();
+        cliViewports = parseViewports(readValue());
         break;
       case '--out':
-        outDir = readValue();
+        cliOutDir = readValue();
         break;
       case '--fail-on':
-        failOn = parseFailOn(readValue());
+        cliFailOn = parseFailOn(readValue());
         break;
       case '--timeout':
-        timeoutMs = parseTimeout(readValue());
+        cliTimeoutMs = parseTimeout(readValue());
+        break;
+      case '--config':
+      case '-c': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError(`Flag "${flag}" requires a non-empty file path.`);
+        }
+        cliConfigPath = value;
+        break;
+      }
+      case '--no-config':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-config" does not accept a value.');
+        }
+        noConfig = true;
         break;
       case '--open':
         if (inlineValue !== undefined) {
           throw new CliUsageError('Flag "--open" does not accept a value.');
         }
-        open = true;
+        cliOpen = true;
         break;
       case '--no-open':
         if (inlineValue !== undefined) {
           throw new CliUsageError('Flag "--no-open" does not accept a value.');
         }
-        open = false;
+        cliOpen = false;
         break;
       case '--json':
         if (inlineValue !== undefined) {
@@ -203,34 +224,59 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     }
   }
 
-  if (!rawBase) {
-    throw new CliUsageError('Missing required flag "--base <url>".');
-  }
-  if (!rawHead) {
-    throw new CliUsageError('Missing required flag "--head <url>".');
+  if (cliConfigPath !== undefined && noConfig) {
+    throw new CliUsageError('Flags "--config" and "--no-config" cannot be used together.');
   }
 
-  let baseUrl: string;
-  let headUrl: string;
+  const loadedConfig = resolveConfig({
+    cwd,
+    ...(cliConfigPath !== undefined ? { configPath: cliConfigPath } : {}),
+    noConfig,
+  });
+
+  let cliBaseUrl: string | undefined;
+  let cliHeadUrl: string | undefined;
   try {
-    baseUrl = validateTargetUrl(rawBase, 'base');
-    headUrl = validateTargetUrl(rawHead, 'head');
+    if (rawBase !== undefined) {
+      cliBaseUrl = validateTargetUrl(rawBase, 'base');
+    }
+    if (rawHead !== undefined) {
+      cliHeadUrl = validateTargetUrl(rawHead, 'head');
+    }
   } catch (error) {
     throw new CliUsageError(error instanceof Error ? error.message : String(error), {
       cause: error,
     });
   }
 
+  const baseUrl = cliBaseUrl ?? loadedConfig?.config.base;
+  const headUrl = cliHeadUrl ?? loadedConfig?.config.head;
+
+  if (!baseUrl) {
+    throw new CliUsageError('Missing required flag "--base <url>".');
+  }
+  if (!headUrl) {
+    throw new CliUsageError('Missing required flag "--head <url>".');
+  }
+
+  const outDir =
+    cliOutDir !== undefined
+      ? cliOutDir
+      : loadedConfig?.config.out !== undefined
+        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.out)
+        : '.ui-review-kit';
+
   return {
     kind: 'run',
     baseUrl,
     headUrl,
-    routes: parseRoutes(rawRoutes),
-    viewports: parseViewports(rawViewports),
+    routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    viewports: cliViewports ??
+      loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
     outDir,
-    failOn,
-    open,
-    timeoutMs,
+    failOn: cliFailOn ?? loadedConfig?.config.failOn ?? 'regressions',
+    open: cliOpen ?? loadedConfig?.config.open ?? (!isCI && isTTY),
+    timeoutMs: cliTimeoutMs ?? loadedConfig?.config.timeout ?? DEFAULT_TIMEOUT_MS,
     json,
   };
 }

@@ -23,8 +23,8 @@ export function formatHelp(): string {
     'Alias: urk --base <url> --head <url> [options]',
     '',
     'Options:',
-    '  --base <url>         Base environment URL (http:// or https://, required)',
-    '  --head <url>         Head environment URL (http:// or https://, required)',
+    '  --base <url>         Base environment URL (http:// or https://, required unless set in config)',
+    '  --head <url>         Head environment URL (http:// or https://, required unless set in config)',
     '  --routes <list>      Comma-separated routes (default: /)',
     '  --viewports <list>   Comma-separated viewports: desktop,mobile (default: desktop,mobile)',
     '  --out <dir>          Output directory for report.json and report.html (default: .ui-review-kit)',
@@ -32,9 +32,15 @@ export function formatHelp(): string {
     '  --open               Open report.html in the default browser',
     '  --no-open            Do not open report.html automatically',
     '  --timeout <ms>       Navigation timeout per route in ms (default: 15000)',
+    '  --config, -c <path>  Path to JSON config file (default: ui-review-kit.config.json if present)',
+    '  --no-config          Ignore ui-review-kit.config.json in the current directory',
     '  --json               Print compact JSON summary to stdout',
     '  --help, -h           Show this help message',
     '  --version, -v        Show CLI version',
+    '',
+    'Config file:',
+    '  Automatically loads ./ui-review-kit.config.json when present unless --no-config is set.',
+    '  Precedence: CLI flags > config file > built-in defaults.',
   ].join('\n');
 }
 
@@ -180,7 +186,8 @@ export async function runCli(
       timeoutMs: parsed.timeoutMs,
     });
 
-    const outDir = path.resolve(parsed.outDir);
+    const cwd = io.env?.cwd ?? process.cwd();
+    const outDir = path.resolve(cwd, parsed.outDir);
     mkdirSync(outDir, { recursive: true });
 
     const reportJsonPath = path.join(outDir, 'report.json');

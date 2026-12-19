@@ -1,9 +1,17 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { ScreenshotComparison } from '@ui-review-kit/core/types';
 import { formatDiffPercent } from '../report-status';
 
 type VisualMode = 'slider' | 'side-by-side' | 'pixel-diff';
 type DiffBackground = 'head' | 'base' | 'mask';
+
+type LightboxView = {
+  title: string;
+  baseSrc?: string;
+  overlaySrc?: string;
+  overlayOpacity?: number;
+  maskOnly?: boolean;
+};
 
 type VisualTabProps = {
   screenshots: ScreenshotComparison;
@@ -11,6 +19,8 @@ type VisualTabProps = {
   viewport: string;
   viewportWidth?: number;
 };
+
+const SLIDER_PRESETS = [0, 50, 100] as const;
 
 function clampPosition(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -37,16 +47,42 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
   const [diffBg, setDiffBg] = useState<DiffBackground>('head');
   const [diffOpacity, setDiffOpacity] = useState<number>(40);
   const [sideBySideHighlight, setSideBySideHighlight] = useState<boolean>(false);
+  const [lightbox, setLightbox] = useState<LightboxView | null>(null);
 
   const draggingRef = useRef(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (!lightbox) {
+      return;
+    }
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLightbox(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [lightbox]);
+
   const expectedWidth = viewportWidth ?? (viewport === 'mobile' ? 375 : 1440);
-  const overflowPx =
-    viewport === 'mobile' && screenshots.width > expectedWidth
-      ? screenshots.width - expectedWidth
-      : 0;
+  const overflowPx = screenshots.width > expectedWidth ? screenshots.width - expectedWidth : 0;
   const naturalMaxWidthStyle = { maxWidth: `min(100%, ${screenshots.width}px)` };
+
+  const hasDimensionChange =
+    screenshots.baseWidth !== undefined &&
+    screenshots.baseHeight !== undefined &&
+    screenshots.headWidth !== undefined &&
+    screenshots.headHeight !== undefined &&
+    (screenshots.baseWidth !== screenshots.headWidth ||
+      screenshots.baseHeight !== screenshots.headHeight);
+
+  const paddingSharePercent =
+    screenshots.paddingDiffPixels !== undefined && screenshots.diffPixels > 0
+      ? ((screenshots.paddingDiffPixels / screenshots.diffPixels) * 100).toFixed(1)
+      : '0.0';
 
   const updatePositionFromClientX = (clientX: number) => {
     const stage = stageRef.current;
@@ -63,6 +99,13 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     draggingRef.current = true;
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore pointer capture errors for synthetic test events.
+      }
+    }
     updatePositionFromClientX(event.clientX);
   };
 
@@ -73,8 +116,17 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     updatePositionFromClientX(event.clientX);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerRelease = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) {
+      return;
+    }
     draggingRef.current = false;
+    if (
+      typeof event.currentTarget.hasPointerCapture === 'function' &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   };
 
   const handleSliderKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -91,6 +143,16 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     } else if (event.key === 'End') {
       event.preventDefault();
       setPosition(100);
+    }
+  };
+
+  const handleLightboxTriggerKeyDown = (
+    event: KeyboardEvent<HTMLDivElement>,
+    view: LightboxView,
+  ) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setLightbox(view);
     }
   };
 
@@ -125,7 +187,24 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
         </div>
 
         <div className="visual-stats">
-          {mode === 'slider' && <span className="split-readout">Split: {position}%</span>}
+          {mode === 'slider' && (
+            <>
+              <span className="split-readout">Split: {position}%</span>
+              <div className="slider-presets" role="group" aria-label="Slider split presets">
+                {SLIDER_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`preset-button ${position === preset ? 'preset-button--active' : ''}`}
+                    aria-pressed={position === preset}
+                    onClick={() => setPosition(preset)}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {overflowPx > 0 && <span className="overflow-badge">Overflow: +{overflowPx}px</span>}
           <span>Pixel diff: {formatDiffPercent(screenshots.diffRatio)}</span>
           <span>Changed pixels: {screenshots.diffPixels.toLocaleString()}</span>
@@ -135,6 +214,28 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
         </div>
       </div>
 
+      {hasDimensionChange && (
+        <div className="dimension-summary-bar" aria-label="Dimension and overlap diff summary">
+          <span>
+            Size: {screenshots.baseWidth}x{screenshots.baseHeight} -&gt; {screenshots.headWidth}x
+            {screenshots.headHeight}
+          </span>
+          {screenshots.overlapDiffRatio !== undefined &&
+            screenshots.overlapDiffPixels !== undefined && (
+              <span>
+                Overlap diff: {formatDiffPercent(screenshots.overlapDiffRatio)} (
+                {screenshots.overlapDiffPixels.toLocaleString()} px)
+              </span>
+            )}
+          {screenshots.paddingDiffPixels !== undefined && (
+            <span>
+              Padding share: {paddingSharePercent}% (
+              {screenshots.paddingDiffPixels.toLocaleString()} px)
+            </span>
+          )}
+        </div>
+      )}
+
       {mode === 'slider' && (
         <div className="visual-stage-frame">
           <div
@@ -143,8 +244,8 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
             style={naturalMaxWidthStyle}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
+            onPointerUp={handlePointerRelease}
+            onPointerCancel={handlePointerRelease}
           >
             <img
               className="slider-image"
@@ -179,8 +280,12 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                 ↔
               </span>
             </div>
-            <span className="slider-tag slider-tag--base">Base</span>
-            <span className="slider-tag slider-tag--head">Head</span>
+            <div className="slider-labels-layer" aria-hidden="true">
+              <div className="slider-sticky-labels">
+                <span className="slider-tag">Base</span>
+                <span className="slider-tag">Head</span>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -196,6 +301,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
             >
               Highlight diff
             </button>
+            <span className="zoom-hint">Click any image to inspect at 1:1</span>
             {sideBySideHighlight && (
               <span className="diff-legend">
                 <span className="diff-swatch" aria-hidden="true" />
@@ -208,7 +314,29 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
             <figure className="screenshot-figure">
               <figcaption>Base</figcaption>
               <div className="visual-stage-frame visual-stage-frame--compact">
-                <div className="overlay-stage" style={naturalMaxWidthStyle}>
+                <div
+                  className="overlay-stage overlay-stage--zoomable"
+                  style={naturalMaxWidthStyle}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Inspect Base screenshot for ${route} (${viewport}) at 1:1`}
+                  onClick={() =>
+                    setLightbox({
+                      title: `Base: ${route} (${viewport})`,
+                      baseSrc: screenshots.baseDataUrl,
+                      overlaySrc: sideBySideHighlight ? screenshots.diffDataUrl : undefined,
+                      overlayOpacity: 0.4,
+                    })
+                  }
+                  onKeyDown={(event) =>
+                    handleLightboxTriggerKeyDown(event, {
+                      title: `Base: ${route} (${viewport})`,
+                      baseSrc: screenshots.baseDataUrl,
+                      overlaySrc: sideBySideHighlight ? screenshots.diffDataUrl : undefined,
+                      overlayOpacity: 0.4,
+                    })
+                  }
+                >
                   <img
                     className="stage-image"
                     src={screenshots.baseDataUrl}
@@ -233,7 +361,29 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
             <figure className="screenshot-figure">
               <figcaption>Head</figcaption>
               <div className="visual-stage-frame visual-stage-frame--compact">
-                <div className="overlay-stage" style={naturalMaxWidthStyle}>
+                <div
+                  className="overlay-stage overlay-stage--zoomable"
+                  style={naturalMaxWidthStyle}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Inspect Head screenshot for ${route} (${viewport}) at 1:1`}
+                  onClick={() =>
+                    setLightbox({
+                      title: `Head: ${route} (${viewport})`,
+                      baseSrc: screenshots.headDataUrl,
+                      overlaySrc: sideBySideHighlight ? screenshots.diffDataUrl : undefined,
+                      overlayOpacity: 0.4,
+                    })
+                  }
+                  onKeyDown={(event) =>
+                    handleLightboxTriggerKeyDown(event, {
+                      title: `Head: ${route} (${viewport})`,
+                      baseSrc: screenshots.headDataUrl,
+                      overlaySrc: sideBySideHighlight ? screenshots.diffDataUrl : undefined,
+                      overlayOpacity: 0.4,
+                    })
+                  }
+                >
                   <img
                     className="stage-image"
                     src={screenshots.headDataUrl}
@@ -309,8 +459,39 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
 
           <div className="visual-stage-frame">
             <div
-              className={`overlay-stage ${diffBg === 'mask' ? 'overlay-stage--mask-only' : ''}`}
+              className={`overlay-stage overlay-stage--zoomable ${diffBg === 'mask' ? 'overlay-stage--mask-only' : ''}`}
               style={naturalMaxWidthStyle}
+              role="button"
+              tabIndex={0}
+              aria-label={`Inspect Pixel diff for ${route} (${viewport}) at 1:1`}
+              onClick={() =>
+                setLightbox({
+                  title: `Pixel diff (${diffBg}): ${route} (${viewport})`,
+                  baseSrc:
+                    diffBg === 'head'
+                      ? screenshots.headDataUrl
+                      : diffBg === 'base'
+                        ? screenshots.baseDataUrl
+                        : undefined,
+                  overlaySrc: screenshots.diffDataUrl,
+                  overlayOpacity: diffBg === 'mask' ? 1 : diffOpacity / 100,
+                  maskOnly: diffBg === 'mask',
+                })
+              }
+              onKeyDown={(event) =>
+                handleLightboxTriggerKeyDown(event, {
+                  title: `Pixel diff (${diffBg}): ${route} (${viewport})`,
+                  baseSrc:
+                    diffBg === 'head'
+                      ? screenshots.headDataUrl
+                      : diffBg === 'base'
+                        ? screenshots.baseDataUrl
+                        : undefined,
+                  overlaySrc: screenshots.diffDataUrl,
+                  overlayOpacity: diffBg === 'mask' ? 1 : diffOpacity / 100,
+                  maskOnly: diffBg === 'mask',
+                })
+              }
             >
               {diffBg === 'head' && (
                 <img
@@ -338,6 +519,57 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
             </div>
           </div>
         </>
+      )}
+
+      {lightbox && (
+        <div
+          className="lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.title}
+          onClick={() => setLightbox(null)}
+        >
+          <div className="lightbox-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="lightbox-header">
+              <div className="lightbox-title-group">
+                <strong>{lightbox.title}</strong>
+                <span className="viewport-tag">
+                  1:1 ({screenshots.width} x {screenshots.height})
+                </span>
+              </div>
+              <button
+                type="button"
+                className="mode-button"
+                aria-label="Close zoom modal"
+                onClick={() => setLightbox(null)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="lightbox-body">
+              <div
+                className={`lightbox-canvas ${lightbox.maskOnly ? 'overlay-stage--mask-only' : ''}`}
+                style={{ width: `${screenshots.width}px` }}
+              >
+                {lightbox.baseSrc && (
+                  <img className="lightbox-image" src={lightbox.baseSrc} alt={lightbox.title} />
+                )}
+                {lightbox.overlaySrc && (
+                  <img
+                    className={lightbox.maskOnly ? 'lightbox-image' : 'diff-mask-overlay'}
+                    src={lightbox.overlaySrc}
+                    alt={lightbox.maskOnly ? lightbox.title : ''}
+                    aria-hidden={lightbox.maskOnly ? undefined : true}
+                    style={{ opacity: lightbox.overlayOpacity ?? 1 }}
+                  />
+                )}
+                {overflowPx > 0 && (
+                  <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

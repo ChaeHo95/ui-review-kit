@@ -50,6 +50,13 @@ export type ScreenshotComparison = {
   height: number;
   diffPixels: number;
   diffRatio: number;
+  baseWidth?: number;
+  baseHeight?: number;
+  headWidth?: number;
+  headHeight?: number;
+  overlapDiffPixels?: number;
+  overlapDiffRatio?: number;
+  paddingDiffPixels?: number;
 };
 
 export type RouteDiffResult = {

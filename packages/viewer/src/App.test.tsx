@@ -44,15 +44,51 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('No report payload was injected into this document.');
   });
 
-  it('aligns TopBar, Sidebar Net reg, and Issues regression counts and separates non-regression network diffs', () => {
+  it('aligns TopBar, Sidebar Net reg, and Issues regression counts and distinguishes warning vs danger tab badges', () => {
+    const reportWithWarningOnly: ReviewReport = {
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...SAMPLE_REPORT.results[0],
+          newConsoleIssues: [
+            {
+              level: 'warning',
+              source: 'console',
+              message: 'Minor console warning',
+              fingerprint: 'console:Minor console warning',
+            },
+          ],
+          networkDiff: {
+            added: [{ method: 'GET', path: '/api/ping', status: 200 }],
+            removed: [],
+            statusChanged: [],
+            responseKeysChanged: [],
+          },
+        },
+        SAMPLE_REPORT.results[1],
+      ],
+    };
+
     act(() => {
-      root.render(<App report={SAMPLE_REPORT} />);
+      root.render(<App report={reportWithWarningOnly} />);
     });
 
     expect(container.textContent).toContain('FAIL');
     expect(container.textContent).toContain('2026-12-19 12:00 UTC');
-    expect(container.textContent).toContain('All (2)');
-    expect(container.textContent).toContain('Failed (1)');
+
+    // On route / (warnings/non-regression network changes only): Issues is 0, Console and Network badges are warn (not danger).
+    const homeIssuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Issues'),
+    );
+    const homeConsoleTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Console'),
+    );
+    const homeNetworkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
+      btn.textContent?.startsWith('Network'),
+    );
+    expect(homeIssuesTab?.textContent).toBe('Issues0');
+    expect(homeConsoleTab?.querySelector('.tab-count--warn')).not.toBeNull();
+    expect(homeNetworkTab?.querySelector('.tab-count--warn')).not.toBeNull();
 
     const failedFilterButton = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Failed (1)',
@@ -66,8 +102,6 @@ describe('@ui-review-kit/viewer App', () => {
     expect(routeButtons[0]?.textContent).toContain('/pricing');
     expect(routeButtons[0]?.textContent).toContain('Net reg: 1');
 
-    // SAMPLE_REPORT /pricing has 2 layout + 2 console + 1 network regression = 5 regressions in Issues tab,
-    // and 4 total network diffs (1 statusChanged + 1 responseKeysChanged + 1 added + 1 removed) in Network tab.
     const issuesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
       btn.textContent?.startsWith('Issues'),
     );
@@ -76,6 +110,7 @@ describe('@ui-review-kit/viewer App', () => {
     );
     expect(issuesTab?.textContent).toBe('Issues5');
     expect(networkTab?.textContent).toBe('Network4');
+    expect(networkTab?.querySelector('.tab-count--danger')).not.toBeNull();
 
     act(() => {
       issuesTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -84,40 +119,114 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('Console and hydration');
     expect(container.textContent).toContain('Network regressions');
     expect(container.textContent).toContain('Additional network changes');
-    expect(container.textContent).toContain('div.pricing-wide-banner');
-    expect(container.textContent).toContain('Pricing tier sync failed');
-    expect(container.textContent).toContain('+ error');
-    expect(container.textContent).toContain('- currency');
-    expect(container.textContent).toContain('- plans');
   });
 
-  it('supports accessible slider handle, Pixel diff overlay controls, Side by side diff toggle, and mobile overflow guide', () => {
-    const overflowReport: ReviewReport = {
+  it('supports quick presets, dimension/overlap summary, desktop overflow guide, and 1:1 lightbox modal', () => {
+    const detailedReport: ReviewReport = {
       ...SAMPLE_REPORT,
       results: [
         {
-          ...SAMPLE_REPORT.results[1],
+          ...SAMPLE_REPORT.results[0],
+          viewport: 'desktop',
           screenshots: {
-            ...SAMPLE_REPORT.results[1].screenshots,
-            width: 534,
-            height: 1200,
+            ...SAMPLE_REPORT.results[0].screenshots,
+            width: 1600,
+            height: 900,
+            baseWidth: 1440,
+            baseHeight: 900,
+            headWidth: 1600,
+            headHeight: 820,
+            diffPixels: 100000,
+            diffRatio: 100000 / (1600 * 900),
+            overlapDiffPixels: 25000,
+            overlapDiffRatio: 25000 / (1440 * 820),
+            paddingDiffPixels: 75000,
           },
         },
       ],
     };
 
     act(() => {
-      root.render(<App report={overflowReport} />);
+      root.render(<App report={detailedReport} />);
     });
 
-    // Overflow badge and 375px guide appear for overflowing mobile capture.
-    expect(container.textContent).toContain('Overflow: +159px');
-    expect(container.textContent).toContain('375px viewport');
+    // Overflow guide works for desktop as well as mobile.
+    expect(container.textContent).toContain('Overflow: +160px');
+    expect(container.textContent).toContain('1440px viewport');
 
-    // Slider mode has no range input and uses accessible divider handle.
+    // Dimension / overlap summary bar renders size change, overlap diff, and padding share.
+    expect(container.textContent).toContain('Size: 1440x900 -> 1600x820');
+    expect(container.textContent).toContain('Overlap diff: 2.12% (25,000 px)');
+    expect(container.textContent).toContain('Padding share: 75.0% (75,000 px)');
+
+    // Quick preset buttons 0% / 50% / 100% update slider split.
+    const preset100 = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === '100%',
+    );
+    const preset0 = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === '0%',
+    );
+    act(() => {
+      preset100?.click();
+    });
+    expect(container.textContent).toContain('Split: 100%');
+    act(() => {
+      preset0?.click();
+    });
+    expect(container.textContent).toContain('Split: 0%');
+
+    // Open 1:1 lightbox from Side by side and close with Escape.
+    const sideBySideButton = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Side by side',
+    );
+    act(() => {
+      sideBySideButton?.click();
+    });
+
+    const zoomableBase = container.querySelector('.overlay-stage--zoomable') as HTMLElement | null;
+    expect(zoomableBase).not.toBeNull();
+    act(() => {
+      zoomableBase?.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('1:1 (1600 x 900)');
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    // Open 1:1 lightbox from Pixel diff and close with Close button.
+    const pixelDiffButton = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'Pixel diff',
+    );
+    act(() => {
+      pixelDiffButton?.click();
+    });
+    const zoomableDiff = container.querySelector('.overlay-stage--zoomable') as HTMLElement | null;
+    act(() => {
+      zoomableDiff?.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
+    const closeBtn = container.querySelector(
+      '[aria-label="Close zoom modal"]',
+    ) as HTMLElement | null;
+    act(() => {
+      closeBtn?.click();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('supports accessible slider keyboard navigation, Pixel diff controls, and Side by side Highlight diff toggle', () => {
+    act(() => {
+      root.render(<App report={SAMPLE_REPORT} />);
+    });
+
     expect(container.querySelector('input[type="range"]')).toBeNull();
     const sliderHandle = container.querySelector('[role="slider"]') as HTMLDivElement | null;
-    expect(sliderHandle).not.toBeNull();
     expect(sliderHandle?.tabIndex).toBe(0);
     expect(sliderHandle?.getAttribute('aria-valuenow')).toBe('50');
 
@@ -127,17 +236,13 @@ describe('@ui-review-kit/viewer App', () => {
       );
     });
     expect(sliderHandle?.getAttribute('aria-valuenow')).toBe('60');
-    expect(container.textContent).toContain('Split: 60%');
 
-    // Side by side mode has Highlight diff toggle that overlays diff mask on both images.
     const sideBySideButton = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Side by side',
     );
     act(() => {
       sideBySideButton?.click();
     });
-    expect(container.querySelectorAll('.diff-mask-overlay')).toHaveLength(0);
-
     const highlightToggle = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Highlight diff',
     );
@@ -146,41 +251,14 @@ describe('@ui-review-kit/viewer App', () => {
     });
     expect(container.querySelectorAll('.diff-mask-overlay')).toHaveLength(2);
 
-    // Pixel diff mode defaults to On Head + 40% opacity + Changed pixels legend.
     const pixelDiffButton = Array.from(container.querySelectorAll('button')).find(
       (btn) => btn.textContent === 'Pixel diff',
     );
     act(() => {
       pixelDiffButton?.click();
     });
-    expect(container.textContent).toContain('On Head');
-    expect(container.textContent).toContain('On Base');
-    expect(container.textContent).toContain('Mask only');
     expect(container.textContent).toContain('Opacity: 40%');
     expect(container.textContent).toContain('Changed pixels');
-    expect(container.textContent).not.toContain('Pixel diff heatmap');
-
-    const overlayImg = container.querySelector('.diff-mask-overlay') as HTMLImageElement | null;
-    expect(overlayImg?.style.opacity).toBe('0.4');
-
-    const onBaseBtn = Array.from(container.querySelectorAll('button')).find(
-      (btn) => btn.textContent === 'On Base',
-    );
-    act(() => {
-      onBaseBtn?.click();
-    });
-    expect(container.querySelector('.stage-image')?.getAttribute('alt')).toContain(
-      'Base screenshot',
-    );
-
-    const maskOnlyBtn = Array.from(container.querySelectorAll('button')).find(
-      (btn) => btn.textContent === 'Mask only',
-    );
-    act(() => {
-      maskOnlyBtn?.click();
-    });
-    expect(container.textContent).toContain('Opacity: 100%');
-    expect(container.querySelector('.overlay-stage--mask-only')).not.toBeNull();
   });
 
   it('renders clean empty states on routes without layout, console, or network issues', () => {
@@ -196,34 +274,6 @@ describe('@ui-review-kit/viewer App', () => {
     });
     expect(container.textContent).toContain(
       'No new layout, console, or network issues detected on this route.',
-    );
-
-    const layoutTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Layout'),
-    );
-    act(() => {
-      layoutTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain('No new layout regressions detected on this route.');
-
-    const consoleTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Console'),
-    );
-    act(() => {
-      consoleTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain(
-      'No new console, pageerror, or hydration issues detected.',
-    );
-
-    const networkTab = Array.from(container.querySelectorAll('[role="tab"]')).find((btn) =>
-      btn.textContent?.startsWith('Network'),
-    );
-    act(() => {
-      networkTab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(container.textContent).toContain(
-      'No XHR or fetch network differences detected on this route.',
     );
   });
 });

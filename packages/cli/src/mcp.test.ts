@@ -7,7 +7,8 @@ import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatHelp } from './index.js';
 import { ServerStartError } from './git-worktree.js';
-import { createMcpServer, type McpServerDeps } from './mcp-server.js';
+import { writeInspectImages } from './write-images.js';
+import { resolveVisualDiffImagePath, createMcpServer, type McpServerDeps } from './mcp-server.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 const tempDirs: string[] = [];
@@ -244,6 +245,32 @@ describe('MCP server tools', () => {
     } finally {
       await close();
     }
+  });
+
+  it.each([
+    ['/About', '/about'],
+    ['/' + 'a'.repeat(300) + 'x', '/' + 'a'.repeat(300) + 'y'],
+  ])('retrieves distinct images for %s and %s', (first, second) => {
+    const cwd = createTempDir();
+    const report = makeInspectReport();
+    const routes = [first, second];
+    report.results = routes.map((route, index) => ({
+      ...report.results[0],
+      route,
+      screenshot: makePngBuffer(index + 1),
+    }));
+    const paths = writeInspectImages(report, cwd);
+    expect(new Set(paths.map((p) => p.toLowerCase())).size).toBe(2);
+    routes.forEach((route, index) => {
+      const { filePath } = resolveVisualDiffImagePath({
+        cwd,
+        outDir: '.',
+        route,
+        viewport: 'desktop',
+        kind: 'inspect',
+      });
+      expect(readFileSync(filePath)).toEqual(makePngBuffer(index + 1));
+    });
   });
 
   it('runs inspect_url, writes PNG screenshots, returns base64-free evidence, and hides secret headers', async () => {

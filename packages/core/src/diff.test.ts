@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeRoute, resolveRouteUrl, validateTargetUrl } from './collect.js';
+import {
+  classifyConsoleSource,
+  computeSummary,
+  diffConsoleIssues,
+  diffLayoutIssues,
+  diffNetworkRequests,
+  normalizeConsoleFingerprint,
+} from './diff.js';
+import type { RouteDiffResult } from './types.js';
+
+function makeRouteResult(overrides: Partial<RouteDiffResult> = {}): RouteDiffResult {
+  return {
+    route: '/',
+    viewport: 'desktop',
+    baseUrl: 'http://127.0.0.1:4101/',
+    headUrl: 'http://127.0.0.1:4102/',
+    screenshots: {
+      baseDataUrl: 'data:image/png;base64,AAAA',
+      headDataUrl: 'data:image/png;base64,AAAA',
+      diffDataUrl: 'data:image/png;base64,AAAA',
+      width: 100,
+      height: 100,
+      diffPixels: 0,
+      diffRatio: 0,
+    },
+    newLayoutIssues: [],
+    existingLayoutIssues: [],
+    newConsoleIssues: [],
+    existingConsoleIssues: [],
+    networkDiff: {
+      added: [],
+      removed: [],
+      statusChanged: [],
+      responseKeysChanged: [],
+    },
+    ...overrides,
+  };
+}
+
+describe('URL validation and route normalization', () => {
+  it('accepts http and https URLs and rejects unsupported protocols', () => {
+    expect(validateTargetUrl('http://localhost:3000', 'base')).toBe('http://localhost:3000/');
+    expect(validateTargetUrl('https://example.com/app', 'head')).toBe('https://example.com/app');
+    expect(() => validateTargetUrl('file:///etc/passwd', 'base')).toThrow(/Unsupported protocol/);
+    expect(() => validateTargetUrl('javascript:alert(1)', 'head')).toThrow(/Unsupported protocol/);
+    expect(() => validateTargetUrl('not-a-url', 'base')).toThrow(/Invalid base URL/);
+  });
+
+  it('normalizes routes to always start with a slash', () => {
+    expect(normalizeRoute('')).toBe('/');
+    expect(normalizeRoute('pricing')).toBe('/pricing');
+    expect(normalizeRoute('/pricing')).toBe('/pricing');
+    expect(resolveRouteUrl('http://localhost:3000', 'pricing')).toBe(
+      'http://localhost:3000/pricing',
+    );
+  });
+});
+
+describe('console classification and fingerprinting', () => {
+  it('classifies hydration warnings and normalizes origins, query strings, and line numbers', () => {
+    const hydrationMessage =
+      'Hydration failed because the server-rendered HTML did not match at http://localhost:4101/assets/app.js?t=123:45:12';
+    const source = classifyConsoleSource('console', hydrationMessage);
+    expect(source).toBe('hydration');
+
+    const baseFp = normalizeConsoleFingerprint(source, hydrationMessage);
+    const headFp = normalizeConsoleFingerprint(
+      source,
+      'Hydration failed because the server-rendered HTML did not match at http://localhost:4102/assets/app.js?t=999:88:4',
+    );
+    expect(baseFp).toBe(headFp);
+  });
+
+  it('separates new console issues from pre-existing base noise', () => {
+    const baseIssues = [
+      {
+        level: 'warning' as const,
+        source: 'console' as const,
+        message: 'Deprecated API at http://localhost:4101/main.js:10:2',
+        fingerprint: normalizeConsoleFingerprint(
+          'console',
+          'Deprecated API at http://localhost:4101/main.js:10:2',
+        ),
+      },
+    ];
+    const headIssues = [
+      {
+        level: 'warning' as const,
+        source: 'console' as const,
+        message: 'Deprecated API at http://localhost:4102/main.js:10:2',
+        fingerprint: normalizeConsoleFingerprint(
+          'console',
+          'Deprecated API at http://localhost:4102/main.js:10:2',
+        ),
+      },
+      {
+        level: 'error' as const,
+        source: 'console' as const,
+        message: 'Pricing tier sync failed',
+        fingerprint: normalizeConsoleFingerprint('console', 'Pricing tier sync failed'),
+      },
+    ];
+
+    const diff = diffConsoleIssues(baseIssues, headIssues);
+    expect(diff.existingConsoleIssues).toHaveLength(1);
+    expect(diff.newConsoleIssues).toHaveLength(1);
+    expect(diff.newConsoleIssues[0]?.message).toBe('Pricing tier sync failed');
+  });
+});
+
+describe('layout deduplication', () => {
+  it('deduplicates layout issues by type and selector', () => {
+    const base = [
+      { type: 'horizontal-overflow' as const, selector: 'div.legacy', detail: 'old overflow' },
+    ];
+    const head = [
+      { type: 'horizontal-overflow' as const, selector: 'div.legacy', detail: 'old overflow' },
+      { type: 'horizontal-overflow' as const, selector: 'div.pricing-wide', detail: '520px' },
+      { type: 'broken-image' as const, selector: 'img.badge', detail: '/missing-badge.png' },
+      { type: 'broken-image' as const, selector: 'img.badge', detail: '/missing-badge.png' },
+    ];
+
+    const diff = diffLayoutIssues(base, head);
+    expect(diff.existingLayoutIssues).toHaveLength(1);
+    expect(diff.newLayoutIssues).toHaveLength(2);
+  });
+});
+
+describe('network diffing', () => {
+  it('detects added, removed, status regressions, and response key changes', () => {
+    const base = [
+      {
+        method: 'get',
+        path: '/api/plans',
+        status: 200,
+        contentType: 'application/json',
+        responseKeys: ['plans', 'currency'],
+      },
+      {
+        method: 'get',
+        path: '/api/legacy',
+        status: 200,
+      },
+    ];
+    const head = [
+      {
+        method: 'GET',
+        path: '/api/plans',
+        status: 500,
+        contentType: 'application/json',
+        responseKeys: ['error'],
+      },
+      {
+        method: 'POST',
+        path: '/api/telemetry',
+        status: 201,
+      },
+    ];
+
+    const diff = diffNetworkRequests(base, head);
+    expect(diff.added).toHaveLength(1);
+    expect(diff.added[0]?.path).toBe('/api/telemetry');
+    expect(diff.removed).toHaveLength(1);
+    expect(diff.removed[0]?.path).toBe('/api/legacy');
+    expect(diff.statusChanged).toEqual([
+      {
+        method: 'GET',
+        path: '/api/plans',
+        baseStatus: 200,
+        headStatus: 500,
+        isRegression: true,
+      },
+    ]);
+    expect(diff.responseKeysChanged).toEqual([
+      {
+        method: 'GET',
+        path: '/api/plans',
+        addedKeys: ['error'],
+        removedKeys: ['currency', 'plans'],
+      },
+    ]);
+  });
+});
+
+describe('summary status scoring', () => {
+  it('returns pass when no visual, console, layout, or network changes occur', () => {
+    const summary = computeSummary([makeRouteResult()]);
+    expect(summary).toEqual({
+      totalChecks: 1,
+      visualChanges: 0,
+      newConsoleErrors: 0,
+      newLayoutIssues: 0,
+      networkRegressions: 0,
+      status: 'pass',
+    });
+  });
+
+  it('returns warn when only visual or non-regression network changes occur', () => {
+    const visualOnly = computeSummary([
+      makeRouteResult({
+        screenshots: {
+          ...makeRouteResult().screenshots,
+          diffPixels: 25,
+          diffRatio: 0.0025,
+        },
+      }),
+    ]);
+    expect(visualOnly.status).toBe('warn');
+    expect(visualOnly.visualChanges).toBe(1);
+
+    const networkAddedOnly = computeSummary([
+      makeRouteResult({
+        networkDiff: {
+          added: [{ method: 'GET', path: '/api/new', status: 200 }],
+          removed: [],
+          statusChanged: [],
+          responseKeysChanged: [],
+        },
+      }),
+    ]);
+    expect(networkAddedOnly.status).toBe('warn');
+  });
+
+  it('returns fail on console error, hydration warning, layout issue, or network regression', () => {
+    const hydrationFail = computeSummary([
+      makeRouteResult({
+        newConsoleIssues: [
+          {
+            level: 'warning',
+            source: 'hydration',
+            message: 'Hydration warning',
+            fingerprint: 'hydration:Hydration warning',
+          },
+        ],
+      }),
+    ]);
+    expect(hydrationFail.status).toBe('fail');
+    expect(hydrationFail.newConsoleErrors).toBe(1);
+
+    const warningOnly = computeSummary([
+      makeRouteResult({
+        newConsoleIssues: [
+          {
+            level: 'warning',
+            source: 'console',
+            message: 'Minor warning',
+            fingerprint: 'console:Minor warning',
+          },
+        ],
+      }),
+    ]);
+    expect(warningOnly.status).toBe('pass');
+    expect(warningOnly.newConsoleErrors).toBe(0);
+  });
+});

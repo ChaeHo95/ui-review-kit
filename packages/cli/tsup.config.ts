@@ -6,6 +6,7 @@ export default defineConfig({
   target: 'node20',
   clean: true,
   noExternal: ['@ui-review-kit/core'],
+  external: ['playwright', 'pixelmatch', 'pngjs'],
   banner: {
     js: '#!/usr/bin/env node',
   },

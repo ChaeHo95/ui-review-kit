@@ -14,6 +14,31 @@ export type {
   ViewportPreset,
 } from './types.js';
 
+export {
+  collectPageSnapshot,
+  launchReviewBrowser,
+  normalizeRoute,
+  resolveRouteUrl,
+  validateTargetUrl,
+  type CollectedPageData,
+} from './collect.js';
+export {
+  classifyConsoleSource,
+  computeSummary,
+  diffConsoleIssues,
+  diffLayoutIssues,
+  diffNetworkRequests,
+  isCountedConsoleError,
+  normalizeConsoleFingerprint,
+} from './diff.js';
+export {
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_VISUAL_THRESHOLD,
+  runReview,
+  type RunReviewOptions,
+} from './run-review.js';
+export { compareScreenshots, padPng } from './visual-diff.js';
+
 export const SCHEMA_VERSION = '0.1' as const;
 
 export const VIEWPORT_PRESETS: Record<ViewportName, ViewportPreset> = {

@@ -4,7 +4,9 @@ import {
   normalizeRoute,
   resolveRouteUrl,
   validateTargetUrl,
+  type CollectPageOptions,
 } from './collect.js';
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
 import {
   computeSummary,
   diffConsoleIssues,
@@ -12,6 +14,7 @@ import {
   diffNetworkRequests,
 } from './diff.js';
 import type { ReviewReport, RouteDiffResult, ViewportPreset } from './types.js';
+import { DEFAULT_VIEWPORTS } from './viewports.js';
 import { compareScreenshots } from './visual-diff.js';
 
 export const DEFAULT_TIMEOUT_MS = 15000;
@@ -24,6 +27,17 @@ export type RunReviewOptions = {
   viewports?: ViewportPreset[];
   timeoutMs?: number;
   visualThreshold?: number;
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+  concurrency?: number;
+};
+
+type ReviewTask = {
+  route: string;
+  viewport: ViewportPreset;
+  routeBaseUrl: string;
+  routeHeadUrl: string;
 };
 
 export async function runReview(options: RunReviewOptions): Promise<ReviewReport> {
@@ -34,55 +48,73 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     normalizeRoute,
   );
   const viewports: ViewportPreset[] =
-    options.viewports && options.viewports.length > 0
-      ? options.viewports
-      : [
-          { name: 'desktop', width: 1440, height: 900 },
-          { name: 'mobile', width: 375, height: 812 },
-        ];
+    options.viewports && options.viewports.length > 0 ? options.viewports : DEFAULT_VIEWPORTS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
+  const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
+
+  const collectOptions: CollectPageOptions = {
+    ...(options.mask !== undefined ? { mask: options.mask } : {}),
+    ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
+    ...(options.headers !== undefined ? { headers: options.headers } : {}),
+  };
+
+  const tasks: ReviewTask[] = [];
+  for (const route of routes) {
+    const routeBaseUrl = resolveRouteUrl(validatedBaseUrl, route);
+    const routeHeadUrl = resolveRouteUrl(validatedHeadUrl, route);
+    for (const viewport of viewports) {
+      tasks.push({ route, viewport, routeBaseUrl, routeHeadUrl });
+    }
+  }
 
   const browser = await launchReviewBrowser();
-  const results: RouteDiffResult[] = [];
+  let results: RouteDiffResult[];
 
   try {
-    for (const route of routes) {
-      const routeBaseUrl = resolveRouteUrl(validatedBaseUrl, route);
-      const routeHeadUrl = resolveRouteUrl(validatedHeadUrl, route);
+    results = await mapWithConcurrency(tasks, concurrency, async (task) => {
+      const baseSnapshot = await collectPageSnapshot(
+        browser,
+        task.routeBaseUrl,
+        task.viewport,
+        timeoutMs,
+        collectOptions,
+      );
+      const headSnapshot = await collectPageSnapshot(
+        browser,
+        task.routeHeadUrl,
+        task.viewport,
+        timeoutMs,
+        collectOptions,
+      );
 
-      for (const viewport of viewports) {
-        const baseSnapshot = await collectPageSnapshot(browser, routeBaseUrl, viewport, timeoutMs);
-        const headSnapshot = await collectPageSnapshot(browser, routeHeadUrl, viewport, timeoutMs);
+      const screenshots = compareScreenshots(baseSnapshot.screenshot, headSnapshot.screenshot);
+      const { newLayoutIssues, existingLayoutIssues } = diffLayoutIssues(
+        baseSnapshot.layoutIssues,
+        headSnapshot.layoutIssues,
+      );
+      const { newConsoleIssues, existingConsoleIssues } = diffConsoleIssues(
+        baseSnapshot.consoleIssues,
+        headSnapshot.consoleIssues,
+      );
+      const networkDiff = diffNetworkRequests(
+        baseSnapshot.networkRequests,
+        headSnapshot.networkRequests,
+      );
 
-        const screenshots = compareScreenshots(baseSnapshot.screenshot, headSnapshot.screenshot);
-        const { newLayoutIssues, existingLayoutIssues } = diffLayoutIssues(
-          baseSnapshot.layoutIssues,
-          headSnapshot.layoutIssues,
-        );
-        const { newConsoleIssues, existingConsoleIssues } = diffConsoleIssues(
-          baseSnapshot.consoleIssues,
-          headSnapshot.consoleIssues,
-        );
-        const networkDiff = diffNetworkRequests(
-          baseSnapshot.networkRequests,
-          headSnapshot.networkRequests,
-        );
-
-        results.push({
-          route,
-          viewport: viewport.name,
-          baseUrl: routeBaseUrl,
-          headUrl: routeHeadUrl,
-          screenshots,
-          newLayoutIssues,
-          existingLayoutIssues,
-          newConsoleIssues,
-          existingConsoleIssues,
-          networkDiff,
-        });
-      }
-    }
+      return {
+        route: task.route,
+        viewport: task.viewport.name,
+        baseUrl: task.routeBaseUrl,
+        headUrl: task.routeHeadUrl,
+        screenshots,
+        newLayoutIssues,
+        existingLayoutIssues,
+        newConsoleIssues,
+        existingConsoleIssues,
+        networkDiff,
+      };
+    });
   } finally {
     await browser.close();
   }

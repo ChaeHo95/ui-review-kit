@@ -1,15 +1,17 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_CONCURRENCY,
   DEFAULT_TIMEOUT_MS,
   VIEWPORT_PRESETS,
   normalizeRoute,
+  parseViewportSpec,
   validateTargetUrl,
-  type ViewportName,
   type ViewportPreset,
 } from '@ui-review-kit/core';
-import { resolveConfig, type FailOnMode } from './config.js';
+import { resolveConfig, type FailOnMode, type InspectFailOnMode } from './config.js';
 
-export type { FailOnMode } from './config.js';
+export type { FailOnMode, InspectFailOnMode } from './config.js';
 
 export type ParsedRunArgs = {
   kind: 'run';
@@ -23,9 +25,29 @@ export type ParsedRunArgs = {
   open: boolean;
   timeoutMs: number;
   json: boolean;
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+  concurrency?: number;
 };
 
-export type ParsedCliArgs = { kind: 'help' } | { kind: 'version' } | ParsedRunArgs;
+export type ParsedInspectArgs = {
+  kind: 'inspect';
+  url: string;
+  routes: string[];
+  viewports: ViewportPreset[];
+  outDir: string;
+  failOn: InspectFailOnMode;
+  timeoutMs: number;
+  json: boolean;
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+  concurrency: number;
+};
+
+export type ParsedCliArgs =
+  { kind: 'help' } | { kind: 'version' } | ParsedRunArgs | ParsedInspectArgs;
 
 export type ParseArgsEnv = {
   isCI?: boolean;
@@ -41,7 +63,7 @@ export class CliUsageError extends Error {
 }
 
 const VALID_FAIL_ON = new Set<FailOnMode>(['none', 'regressions', 'visual']);
-const VALID_VIEWPORTS = new Set<ViewportName>(['desktop', 'mobile']);
+const VALID_INSPECT_FAIL_ON = new Set<InspectFailOnMode>(['none', 'regressions']);
 
 function requireValue(
   argv: string[],
@@ -69,28 +91,31 @@ function parseRoutes(raw: string): string[] {
 function parseViewports(raw: string): ViewportPreset[] {
   const parts = raw
     .split(',')
-    .map((item) => item.trim().toLowerCase())
+    .map((item) => item.trim())
     .filter((item) => item.length > 0);
 
   if (parts.length === 0) {
     throw new CliUsageError(
-      'Flag "--viewports" must include at least one preset (desktop, mobile).',
+      'Flag "--viewports" must include at least one preset (desktop, mobile, WxH, or name:WxH).',
     );
   }
 
   const presets: ViewportPreset[] = [];
-  const seen = new Set<ViewportName>();
+  const seen = new Set<string>();
 
   for (const part of parts) {
-    if (!VALID_VIEWPORTS.has(part as ViewportName)) {
-      throw new CliUsageError(
-        `Invalid viewport "${part}". Allowed values are "desktop" and "mobile".`,
-      );
+    let preset: ViewportPreset;
+    try {
+      preset = parseViewportSpec(part);
+    } catch (error) {
+      throw new CliUsageError(error instanceof Error ? error.message : String(error), {
+        cause: error,
+      });
     }
-    const name = part as ViewportName;
-    if (!seen.has(name)) {
-      seen.add(name);
-      presets.push(VIEWPORT_PRESETS[name]);
+
+    if (!seen.has(preset.name)) {
+      seen.add(preset.name);
+      presets.push(preset);
     }
   }
 
@@ -107,22 +132,282 @@ function parseFailOn(raw: string): FailOnMode {
   return normalized as FailOnMode;
 }
 
-function parseTimeout(raw: string): number {
+function parseInspectFailOn(raw: string): InspectFailOnMode {
+  const normalized = raw.trim().toLowerCase();
+  if (!VALID_INSPECT_FAIL_ON.has(normalized as InspectFailOnMode)) {
+    throw new CliUsageError(
+      `Invalid --fail-on mode "${raw}" for inspect. Allowed values are "none" or "regressions".`,
+    );
+  }
+  return normalized as InspectFailOnMode;
+}
+
+function parsePositiveInt(raw: string, flag: '--timeout' | '--concurrency'): number {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) {
-    throw new CliUsageError(`Invalid --timeout value "${raw}". Provide a positive integer in ms.`);
+    const unit = flag === '--timeout' ? ' in ms' : '';
+    throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
   }
   const parsed = Number.parseInt(trimmed, 10);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new CliUsageError(`Invalid --timeout value "${raw}". Provide a positive integer in ms.`);
+    const unit = flag === '--timeout' ? ' in ms' : '';
+    throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
   }
   return parsed;
+}
+
+function parseMaskSelectors(raw: string): string[] {
+  const parts = raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  if (parts.length === 0) {
+    throw new CliUsageError('Flag "--mask" must include at least one CSS selector.');
+  }
+  return parts;
+}
+
+function parseHeaderEntry(raw: string): { name: string; value: string } {
+  if (/[\r\n]/.test(raw)) {
+    throw new CliUsageError('Flag "--header" must not contain newline characters.');
+  }
+  const colonIndex = raw.indexOf(':');
+  if (colonIndex <= 0) {
+    throw new CliUsageError('Invalid --header format. Use "Name:Value".');
+  }
+  const name = raw.slice(0, colonIndex).trim();
+  const value = raw.slice(colonIndex + 1).trim();
+  if (name.length === 0) {
+    throw new CliUsageError('Invalid --header format. Header name must not be empty.');
+  }
+  return { name, value };
+}
+
+function resolveCliStorageState(rawPath: string, cwd: string): string {
+  const resolved = path.resolve(cwd, rawPath);
+  let stats;
+  try {
+    stats = statSync(resolved);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      throw new CliUsageError(`Storage state file not found: "${resolved}".`, { cause: error });
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliUsageError(`Failed to access storage state file "${resolved}": ${detail}`, {
+      cause: error,
+    });
+  }
+
+  if (!stats.isFile()) {
+    throw new CliUsageError(`Storage state path is not a file: "${resolved}".`);
+  }
+  return resolved;
+}
+
+function mergeHeaders(
+  configHeaders?: Record<string, string>,
+  cliHeaders?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (!configHeaders && !cliHeaders) {
+    return undefined;
+  }
+  return {
+    ...(configHeaders ?? {}),
+    ...(cliHeaders ?? {}),
+  };
+}
+
+function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
+  let rawUrl: string | undefined;
+  let cliRoutes: string[] | undefined;
+  let cliViewports: ViewportPreset[] | undefined;
+  let cliOutDir: string | undefined;
+  let cliFailOn: InspectFailOnMode | undefined;
+  let cliTimeoutMs: number | undefined;
+  let cliMask: string[] | undefined;
+  let cliStorageState: string | undefined;
+  let cliHeaders: Record<string, string> | undefined;
+  let cliConcurrency: number | undefined;
+  let cliConfigPath: string | undefined;
+  let noConfig = false;
+  let json = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === undefined) {
+      continue;
+    }
+
+    if (token === '--help' || token === '-h') {
+      return { kind: 'help' };
+    }
+    if (token === '--version' || token === '-v') {
+      return { kind: 'version' };
+    }
+
+    if (!token.startsWith('-')) {
+      if (rawUrl !== undefined) {
+        throw new CliUsageError(`Unexpected positional argument "${token}" for inspect.`);
+      }
+      rawUrl = token;
+      continue;
+    }
+
+    const eqIndex = token.indexOf('=');
+    const flag = eqIndex >= 0 ? token.slice(0, eqIndex) : token;
+    const inlineValue = eqIndex >= 0 ? token.slice(eqIndex + 1) : undefined;
+
+    const readValue = (): string => {
+      if (inlineValue !== undefined) {
+        if (inlineValue.length === 0) {
+          throw new CliUsageError(`Flag "${flag}" requires a non-empty value.`);
+        }
+        return inlineValue;
+      }
+      const result = requireValue(argv, i, flag);
+      i = result.nextIndex;
+      return result.value;
+    };
+
+    switch (flag) {
+      case '--url':
+        rawUrl = readValue();
+        break;
+      case '--routes':
+        cliRoutes = parseRoutes(readValue());
+        break;
+      case '--viewports':
+        cliViewports = parseViewports(readValue());
+        break;
+      case '--out':
+        cliOutDir = readValue();
+        break;
+      case '--fail-on':
+        cliFailOn = parseInspectFailOn(readValue());
+        break;
+      case '--timeout':
+        cliTimeoutMs = parsePositiveInt(readValue(), '--timeout');
+        break;
+      case '--mask': {
+        const selectors = parseMaskSelectors(readValue());
+        cliMask = [...new Set([...(cliMask ?? []), ...selectors])];
+        break;
+      }
+      case '--storage-state': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--storage-state" requires a non-empty file path.');
+        }
+        cliStorageState = value;
+        break;
+      }
+      case '--header': {
+        const { name, value } = parseHeaderEntry(readValue());
+        cliHeaders = { ...(cliHeaders ?? {}), [name]: value };
+        break;
+      }
+      case '--concurrency':
+        cliConcurrency = parsePositiveInt(readValue(), '--concurrency');
+        break;
+      case '--config':
+      case '-c': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError(`Flag "${flag}" requires a non-empty file path.`);
+        }
+        cliConfigPath = value;
+        break;
+      }
+      case '--no-config':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-config" does not accept a value.');
+        }
+        noConfig = true;
+        break;
+      case '--json':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--json" does not accept a value.');
+        }
+        json = true;
+        break;
+      default:
+        throw new CliUsageError(
+          `Unknown argument "${token}" for inspect. Run with --help to see valid flags.`,
+        );
+    }
+  }
+
+  if (cliConfigPath !== undefined && noConfig) {
+    throw new CliUsageError('Flags "--config" and "--no-config" cannot be used together.');
+  }
+
+  const loadedConfig = resolveConfig({
+    cwd,
+    ...(cliConfigPath !== undefined ? { configPath: cliConfigPath } : {}),
+    noConfig,
+  });
+
+  if (!rawUrl) {
+    throw new CliUsageError(
+      'Missing target URL for "inspect". Provide "ui-review-kit inspect <url>" or "--url <url>".',
+    );
+  }
+
+  let validatedUrl: string;
+  try {
+    validatedUrl = validateTargetUrl(rawUrl, 'target');
+  } catch (error) {
+    throw new CliUsageError(error instanceof Error ? error.message : String(error), {
+      cause: error,
+    });
+  }
+
+  const storageState =
+    cliStorageState !== undefined
+      ? resolveCliStorageState(cliStorageState, cwd)
+      : loadedConfig?.config.storageState;
+
+  const outDir =
+    cliOutDir !== undefined
+      ? cliOutDir
+      : loadedConfig?.config.out !== undefined
+        ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.out)
+        : '.ui-review-kit';
+
+  const configInspectFailOn: InspectFailOnMode | undefined =
+    loadedConfig?.config.failOn === 'none' || loadedConfig?.config.failOn === 'regressions'
+      ? loadedConfig.config.failOn
+      : undefined;
+
+  const mask = cliMask ?? loadedConfig?.config.mask;
+  const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
+
+  return {
+    kind: 'inspect',
+    url: validatedUrl,
+    routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    viewports: cliViewports ??
+      loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
+    outDir,
+    failOn: cliFailOn ?? configInspectFailOn ?? 'regressions',
+    timeoutMs: cliTimeoutMs ?? loadedConfig?.config.timeout ?? DEFAULT_TIMEOUT_MS,
+    json,
+    ...(mask !== undefined ? { mask } : {}),
+    ...(storageState !== undefined ? { storageState } : {}),
+    ...(headers !== undefined ? { headers } : {}),
+    concurrency: cliConcurrency ?? loadedConfig?.config.concurrency ?? DEFAULT_CONCURRENCY,
+  };
 }
 
 export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliArgs {
   const isCI = env.isCI ?? process.env.CI === 'true';
   const isTTY = env.isTTY ?? Boolean(process.stdout.isTTY);
   const cwd = env.cwd ?? process.cwd();
+
+  if (argv[0] === 'inspect') {
+    return parseInspectArgs(argv.slice(1), cwd);
+  }
 
   let rawBase: string | undefined;
   let rawHead: string | undefined;
@@ -133,6 +418,10 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   let cliFailOn: FailOnMode | undefined;
   let cliOpen: boolean | undefined;
   let cliTimeoutMs: number | undefined;
+  let cliMask: string[] | undefined;
+  let cliStorageState: string | undefined;
+  let cliHeaders: Record<string, string> | undefined;
+  let cliConcurrency: number | undefined;
   let cliConfigPath: string | undefined;
   let noConfig = false;
   let json = false;
@@ -194,7 +483,28 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
         cliFailOn = parseFailOn(readValue());
         break;
       case '--timeout':
-        cliTimeoutMs = parseTimeout(readValue());
+        cliTimeoutMs = parsePositiveInt(readValue(), '--timeout');
+        break;
+      case '--mask': {
+        const selectors = parseMaskSelectors(readValue());
+        cliMask = [...new Set([...(cliMask ?? []), ...selectors])];
+        break;
+      }
+      case '--storage-state': {
+        const value = readValue();
+        if (value.trim().length === 0) {
+          throw new CliUsageError('Flag "--storage-state" requires a non-empty file path.');
+        }
+        cliStorageState = value;
+        break;
+      }
+      case '--header': {
+        const { name, value } = parseHeaderEntry(readValue());
+        cliHeaders = { ...(cliHeaders ?? {}), [name]: value };
+        break;
+      }
+      case '--concurrency':
+        cliConcurrency = parsePositiveInt(readValue(), '--concurrency');
         break;
       case '--config':
       case '-c': {
@@ -269,6 +579,11 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     throw new CliUsageError('Missing required flag "--head <url>".');
   }
 
+  const storageState =
+    cliStorageState !== undefined
+      ? resolveCliStorageState(cliStorageState, cwd)
+      : loadedConfig?.config.storageState;
+
   const outDir =
     cliOutDir !== undefined
       ? cliOutDir
@@ -283,6 +598,10 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
         ? path.resolve(path.dirname(loadedConfig.filePath), loadedConfig.config.markdownOut)
         : undefined;
 
+  const mask = cliMask ?? loadedConfig?.config.mask;
+  const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
+  const concurrency = cliConcurrency ?? loadedConfig?.config.concurrency;
+
   return {
     kind: 'run',
     baseUrl,
@@ -296,5 +615,9 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     open: cliOpen ?? loadedConfig?.config.open ?? (!isCI && isTTY),
     timeoutMs: cliTimeoutMs ?? loadedConfig?.config.timeout ?? DEFAULT_TIMEOUT_MS,
     json,
+    ...(mask !== undefined ? { mask } : {}),
+    ...(storageState !== undefined ? { storageState } : {}),
+    ...(headers !== undefined ? { headers } : {}),
+    ...(concurrency !== undefined ? { concurrency } : {}),
   };
 }

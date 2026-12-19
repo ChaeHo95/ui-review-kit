@@ -275,7 +275,7 @@ describe('config file loading and CLI merging', () => {
       /"viewports" must not be empty/,
     );
     expect(writeAndLoad('bad-viewport.json', JSON.stringify({ viewports: ['tablet'] }))).toThrow(
-      /"viewports\[0\]" must be "desktop" or "mobile"/,
+      /"viewports\[0\]": Invalid viewport "tablet"/,
     );
     expect(writeAndLoad('bad-fail-on.json', JSON.stringify({ failOn: 'strict' }))).toThrow(
       /"failOn" must be/,
@@ -346,5 +346,108 @@ describe('config file loading and CLI merging', () => {
     expect(schema.type).toBe('object');
     expect(schema.additionalProperties).toBe(false);
     expect(Object.keys(schema.properties).sort()).toEqual([...ALLOWED_CONFIG_KEYS].sort());
+  });
+
+  it('supports mask, storageState, headers, custom viewports, and concurrency in config and CLI overrides', () => {
+    const dir = createTempDir();
+    const configDir = path.join(dir, 'configs');
+    mkdirSync(configDir, { recursive: true });
+    const configStoragePath = path.join(configDir, 'auth.json');
+    const cliStoragePath = path.join(dir, 'cli-auth.json');
+    writeFileSync(configStoragePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
+    writeFileSync(cliStoragePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
+
+    writeFileSync(
+      path.join(configDir, 'review.json'),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        viewports: ['desktop', '1280x800', 'tablet:768x1024'],
+        mask: ['.clock', '.live-ad'],
+        storageState: './auth.json',
+        headers: {
+          Authorization: 'Bearer config-secret',
+          'x-preview-bypass': 'token-1',
+        },
+        concurrency: 4,
+      }),
+      'utf8',
+    );
+
+    const fromConfig = parseCliArgs(['--config', 'configs/review.json'], {
+      cwd: dir,
+      isCI: true,
+      isTTY: false,
+    });
+    expect(fromConfig.kind).toBe('run');
+    if (fromConfig.kind === 'run') {
+      expect(fromConfig.viewports).toEqual([
+        { name: 'desktop', width: 1440, height: 900 },
+        { name: '1280x800', width: 1280, height: 800 },
+        { name: 'tablet', width: 768, height: 1024 },
+      ]);
+      expect(fromConfig.mask).toEqual(['.clock', '.live-ad']);
+      expect(fromConfig.storageState).toBe(configStoragePath);
+      expect(fromConfig.headers).toEqual({
+        Authorization: 'Bearer config-secret',
+        'x-preview-bypass': 'token-1',
+      });
+      expect(fromConfig.concurrency).toBe(4);
+    }
+
+    const withCliOverrides = parseCliArgs(
+      [
+        '--config',
+        'configs/review.json',
+        '--mask',
+        '.timer,.ticker',
+        '--storage-state',
+        'cli-auth.json',
+        '--header',
+        'Authorization: Bearer cli-secret',
+        '--header',
+        'x-extra: yes',
+        '--concurrency',
+        '3',
+      ],
+      { cwd: dir, isCI: true, isTTY: false },
+    );
+    expect(withCliOverrides.kind).toBe('run');
+    if (withCliOverrides.kind === 'run') {
+      expect(withCliOverrides.mask).toEqual(['.timer', '.ticker']);
+      expect(withCliOverrides.storageState).toBe(cliStoragePath);
+      expect(withCliOverrides.headers).toEqual({
+        Authorization: 'Bearer cli-secret',
+        'x-preview-bypass': 'token-1',
+        'x-extra': 'yes',
+      });
+      expect(withCliOverrides.concurrency).toBe(3);
+    }
+
+    writeFileSync(
+      path.join(dir, 'missing-storage.json'),
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        storageState: './does-not-exist.json',
+      }),
+      'utf8',
+    );
+    expect(() => loadConfigFile(path.join(dir, 'missing-storage.json'))).toThrow(
+      /Storage state file not found/,
+    );
+    expect(() =>
+      parseCliArgs(
+        [
+          '--base',
+          'http://127.0.0.1:4173',
+          '--head',
+          'http://127.0.0.1:4174',
+          '--storage-state',
+          'missing-cli-auth.json',
+        ],
+        { cwd: dir },
+      ),
+    ).toThrow(CliUsageError);
   });
 });

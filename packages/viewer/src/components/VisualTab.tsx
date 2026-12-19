@@ -41,6 +41,24 @@ function OverflowGuide({
   );
 }
 
+function resolveFallbackViewportWidth(viewport: string): number | undefined {
+  const normalized = viewport.trim().toLowerCase();
+  if (normalized === 'mobile') {
+    return 375;
+  }
+  if (normalized === 'desktop') {
+    return 1440;
+  }
+  const match = /(?:^|:)(\d+)x\d+$/i.exec(normalized);
+  if (match) {
+    const parsed = Number.parseInt(match[1] ?? '', 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
 export function VisualTab({ screenshots, route, viewport, viewportWidth }: VisualTabProps) {
   const [mode, setMode] = useState<VisualMode>('slider');
   const [position, setPosition] = useState<number>(50);
@@ -67,8 +85,11 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     };
   }, [lightbox]);
 
-  const expectedWidth = viewportWidth ?? (viewport === 'mobile' ? 375 : 1440);
-  const overflowPx = screenshots.width > expectedWidth ? screenshots.width - expectedWidth : 0;
+  const expectedWidth = viewportWidth ?? resolveFallbackViewportWidth(viewport);
+  const overflowPx =
+    expectedWidth !== undefined && screenshots.width > expectedWidth
+      ? screenshots.width - expectedWidth
+      : 0;
   const naturalMaxWidthStyle = { maxWidth: `min(100%, ${screenshots.width}px)` };
 
   const hasDimensionChange =
@@ -261,7 +282,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                 draggable={false}
               />
             </div>
-            {overflowPx > 0 && (
+            {overflowPx > 0 && expectedWidth !== undefined && (
               <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
             )}
             <div
@@ -351,7 +372,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                       style={{ opacity: 0.4 }}
                     />
                   )}
-                  {overflowPx > 0 && (
+                  {overflowPx > 0 && expectedWidth !== undefined && (
                     <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
                   )}
                 </div>
@@ -398,7 +419,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                       style={{ opacity: 0.4 }}
                     />
                   )}
-                  {overflowPx > 0 && (
+                  {overflowPx > 0 && expectedWidth !== undefined && (
                     <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
                   )}
                 </div>
@@ -513,7 +534,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                 alt={`Changed pixels mask for ${route} (${viewport})`}
                 style={{ opacity: diffBg === 'mask' ? 1 : diffOpacity / 100 }}
               />
-              {overflowPx > 0 && (
+              {overflowPx > 0 && expectedWidth !== undefined && (
                 <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
               )}
             </div>
@@ -563,7 +584,7 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
                     style={{ opacity: lightbox.overlayOpacity ?? 1 }}
                   />
                 )}
-                {overflowPx > 0 && (
+                {overflowPx > 0 && expectedWidth !== undefined && (
                   <OverflowGuide expectedWidth={expectedWidth} actualWidth={screenshots.width} />
                 )}
               </div>

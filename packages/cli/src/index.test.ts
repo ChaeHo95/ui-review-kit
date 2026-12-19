@@ -1,11 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ReviewReport, ReviewSummary } from '@ui-review-kit/core';
+import type { InspectReport, ReviewReport, ReviewSummary } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG_FILENAME } from './config.js';
 import { CLI_VERSION, determineExitCode, formatVersion, runCli } from './index.js';
-import type { AgentJsonError, AgentJsonSummary } from './json-output.js';
+import type { AgentInspectJsonSummary, AgentJsonError, AgentJsonSummary } from './json-output.js';
 import { buildCheckImageSlug } from './write-images.js';
 
 const tempDirs: string[] = [];
@@ -501,5 +501,288 @@ describe('ui-review-kit CLI', () => {
     expect(runtimeErr.code).toBe(2);
     expect(runtimeErr.payload.error.code).toBe('RUNTIME_ERROR');
     expect(runtimeErr.payload.error.message).toContain('Unexpected disk write failure');
+  });
+
+  it('forwards sensitive headers and storageState to core without leaking them into outputs', async () => {
+    const dir = createTempDir();
+    const templatePath = path.join(dir, 'template.html');
+    const storagePath = path.join(dir, 'auth.json');
+    writeFileSync(templatePath, '<!--__UI_REVIEW_KIT_REPORT__-->', 'utf8');
+    writeFileSync(storagePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
+
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const tinyDataUrl = `data:image/png;base64,${tinyPngBase64}`;
+
+    let capturedHeaders: Record<string, string> | undefined;
+    let capturedStorageState: string | undefined;
+    let capturedMask: string[] | undefined;
+    let capturedConcurrency: number | undefined;
+
+    const out: string[] = [];
+    const outDir = path.join(dir, 'secret-check-out');
+    const code = await runCli(
+      [
+        '--base',
+        'http://127.0.0.1:4173',
+        '--head',
+        'http://127.0.0.1:4174',
+        '--header',
+        'Authorization: Bearer super-secret-token',
+        '--header',
+        'Cookie: session=top-secret-cookie',
+        '--storage-state',
+        'auth.json',
+        '--mask',
+        '.clock,.ad',
+        '--concurrency',
+        '3',
+        '--out',
+        outDir,
+        '--no-open',
+        '--json',
+      ],
+      {
+        stdout: (msg) => out.push(msg),
+        stderr: () => undefined,
+        env: { cwd: dir },
+        templatePath,
+        runReviewFn: async (opts) => {
+          capturedHeaders = opts.headers;
+          capturedStorageState = opts.storageState;
+          capturedMask = opts.mask;
+          capturedConcurrency = opts.concurrency;
+          return {
+            schemaVersion: '0.1',
+            createdAt: '2026-12-19T00:00:00.000Z',
+            baseUrl: opts.baseUrl,
+            headUrl: opts.headUrl,
+            routes: ['/'],
+            viewports: [{ name: 'desktop', width: 1440, height: 900 }],
+            summary: makeSummary({ totalChecks: 1, status: 'pass' }),
+            results: [
+              {
+                route: '/',
+                viewport: 'desktop',
+                baseUrl: opts.baseUrl,
+                headUrl: opts.headUrl,
+                screenshots: {
+                  baseDataUrl: tinyDataUrl,
+                  headDataUrl: tinyDataUrl,
+                  diffDataUrl: tinyDataUrl,
+                  width: 1440,
+                  height: 900,
+                  diffPixels: 0,
+                  diffRatio: 0,
+                },
+                newLayoutIssues: [],
+                existingLayoutIssues: [],
+                newConsoleIssues: [],
+                existingConsoleIssues: [],
+                networkDiff: {
+                  added: [],
+                  removed: [],
+                  statusChanged: [],
+                  responseKeysChanged: [],
+                },
+              },
+            ],
+          };
+        },
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(capturedHeaders).toEqual({
+      Authorization: 'Bearer super-secret-token',
+      Cookie: 'session=top-secret-cookie',
+    });
+    expect(capturedStorageState).toBe(storagePath);
+    expect(capturedMask).toEqual(['.clock', '.ad']);
+    expect(capturedConcurrency).toBe(3);
+
+    const stdoutJson = out.join('\n');
+    const reportJson = readFileSync(path.join(outDir, 'report.json'), 'utf8');
+    const reportHtml = readFileSync(path.join(outDir, 'report.html'), 'utf8');
+
+    for (const content of [stdoutJson, reportJson, reportHtml]) {
+      expect(content).not.toContain('super-secret-token');
+      expect(content).not.toContain('top-secret-cookie');
+    }
+  });
+
+  it('runs the inspect subcommand with exit codes 0, 1, and 2, JSON output, and PNG screenshots', async () => {
+    const dir = createTempDir();
+    const tinyPngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    );
+
+    const makeInspectReport = (status: 'pass' | 'fail'): InspectReport => ({
+      schemaVersion: '0.1',
+      createdAt: '2026-12-19T00:00:00.000Z',
+      url: 'http://127.0.0.1:4174/',
+      routes: ['/pricing'],
+      viewports: [{ name: 'tablet', width: 768, height: 1024 }],
+      summary:
+        status === 'fail'
+          ? {
+              totalChecks: 1,
+              layoutIssues: 2,
+              consoleErrors: 1,
+              networkErrors: 1,
+              status: 'fail',
+            }
+          : {
+              totalChecks: 1,
+              layoutIssues: 0,
+              consoleErrors: 0,
+              networkErrors: 0,
+              status: 'pass',
+            },
+      results: [
+        {
+          route: '/pricing',
+          viewport: 'tablet',
+          url: 'http://127.0.0.1:4174/pricing',
+          screenshot: tinyPngBytes,
+          layoutIssues:
+            status === 'fail'
+              ? [
+                  {
+                    type: 'horizontal-overflow',
+                    selector: 'div.wide',
+                    detail:
+                      'Element right edge (920px) exceeds viewport width (768px; scrollWidth=920px)',
+                  },
+                  {
+                    type: 'broken-image',
+                    selector: 'img.missing',
+                    detail: 'Broken image: /404.png',
+                  },
+                ]
+              : [],
+          consoleIssues:
+            status === 'fail'
+              ? [
+                  {
+                    level: 'error',
+                    source: 'pageerror',
+                    message: 'ReferenceError: missingFn',
+                    fingerprint: 'pageerror:ReferenceError: missingFn',
+                  },
+                ]
+              : [],
+          failedRequests:
+            status === 'fail' ? [{ method: 'GET', path: '/api/plans', status: 500 }] : [],
+          status,
+        },
+      ],
+    });
+
+    const passOut: string[] = [];
+    const passDir = path.join(dir, 'inspect-pass');
+    const passCode = await runCli(
+      [
+        'inspect',
+        'http://127.0.0.1:4174',
+        '--routes',
+        '/pricing',
+        '--viewports',
+        'tablet:768x1024',
+        '--out',
+        passDir,
+        '--json',
+      ],
+      {
+        stdout: (msg) => passOut.push(msg),
+        stderr: () => undefined,
+        env: { cwd: dir },
+        runInspectFn: async () => makeInspectReport('pass'),
+      },
+    );
+    expect(passCode).toBe(0);
+    const passJsonRaw = passOut.join('\n');
+    expect(passJsonRaw).not.toContain('data:image/png;base64');
+    const passPayload = JSON.parse(passJsonRaw) as AgentInspectJsonSummary;
+    expect(passPayload.ok).toBe(true);
+    expect(passPayload.exitCode).toBe(0);
+    expect(passPayload.mode).toBe('inspect');
+    expect(passPayload.checks[0]?.screenshotPath).toBe(
+      path.join(passDir, 'images', 'pricing-tablet-inspect.png'),
+    );
+    expect(existsSync(passPayload.checks[0]?.screenshotPath ?? '')).toBe(true);
+
+    const failOut: string[] = [];
+    const failDir = path.join(dir, 'inspect-fail');
+    const failCode = await runCli(
+      ['inspect', '--url', 'http://127.0.0.1:4174', '--out', failDir, '--json'],
+      {
+        stdout: (msg) => failOut.push(msg),
+        stderr: () => undefined,
+        env: { cwd: dir },
+        runInspectFn: async () => makeInspectReport('fail'),
+      },
+    );
+    expect(failCode).toBe(1);
+    const failPayload = JSON.parse(failOut.join('\n')) as AgentInspectJsonSummary;
+    expect(failPayload.ok).toBe(false);
+    expect(failPayload.exitCode).toBe(1);
+    expect(failPayload.mode).toBe('inspect');
+    expect(failPayload.checks[0]?.layout.horizontalOverflow).toEqual({
+      scrollWidth: 920,
+      innerWidth: 768,
+      offendingSelectors: ['div.wide'],
+    });
+    expect(failPayload.checks[0]?.layout.brokenImages).toEqual(['/404.png']);
+    expect(failPayload.checks[0]?.console).toEqual([
+      { source: 'pageerror', level: 'error', message: 'ReferenceError: missingFn' },
+    ]);
+    expect(failPayload.checks[0]?.network.failed).toEqual([
+      { method: 'GET', pathname: '/api/plans', status: 500 },
+    ]);
+
+    const noneOut: string[] = [];
+    const noneCode = await runCli(
+      [
+        'inspect',
+        'http://127.0.0.1:4174',
+        '--fail-on',
+        'none',
+        '--out',
+        path.join(dir, 'inspect-none'),
+        '--json',
+      ],
+      {
+        stdout: (msg) => noneOut.push(msg),
+        stderr: () => undefined,
+        env: { cwd: dir },
+        runInspectFn: async () => makeInspectReport('fail'),
+      },
+    );
+    expect(noneCode).toBe(0);
+
+    const errOut: string[] = [];
+    const errCode = await runCli(['inspect', '--json'], {
+      stdout: (msg) => errOut.push(msg),
+      stderr: () => undefined,
+      env: { cwd: dir },
+    });
+    expect(errCode).toBe(2);
+    const errPayload = JSON.parse(errOut.join('\n')) as AgentJsonError;
+    expect(errPayload.ok).toBe(false);
+    expect(errPayload.exitCode).toBe(2);
+    expect(errPayload.error.code).toBe('INVALID_ARGS');
+
+    const badFailOnOut: string[] = [];
+    const badFailOnCode = await runCli(
+      ['inspect', 'http://127.0.0.1:4174', '--fail-on', 'visual', '--json'],
+      {
+        stdout: (msg) => badFailOnOut.push(msg),
+        stderr: () => undefined,
+        env: { cwd: dir },
+      },
+    );
+    expect(badFailOnCode).toBe(2);
   });
 });

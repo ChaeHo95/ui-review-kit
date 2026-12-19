@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  VIEWPORT_PRESETS,
   normalizeRoute,
+  parseViewportSpec,
   validateTargetUrl,
-  type ViewportName,
   type ViewportPreset,
 } from '@ui-review-kit/core';
 
 export type FailOnMode = 'none' | 'regressions' | 'visual';
+export type InspectFailOnMode = 'none' | 'regressions';
 
 export const DEFAULT_CONFIG_FILENAME = 'ui-review-kit.config.json';
 
@@ -23,10 +23,13 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'failOn',
   'timeout',
   'open',
+  'mask',
+  'storageState',
+  'headers',
+  'concurrency',
 ]);
 
 const VALID_FAIL_ON = new Set<FailOnMode>(['none', 'regressions', 'visual']);
-const VALID_VIEWPORTS = new Set<ViewportName>(['desktop', 'mobile']);
 
 export type ReviewConfig = {
   base?: string;
@@ -38,6 +41,10 @@ export type ReviewConfig = {
   failOn?: FailOnMode;
   timeout?: number;
   open?: boolean;
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+  concurrency?: number;
 };
 
 export type LoadedConfig = {
@@ -105,7 +112,7 @@ function validateRoutesField(value: unknown, filePath: string): string[] {
 function validateViewportsField(value: unknown, filePath: string): ViewportPreset[] {
   if (!Array.isArray(value)) {
     throw new ConfigError(
-      `Invalid config file "${filePath}": "viewports" must be a non-empty array of viewport names ("desktop" or "mobile").`,
+      `Invalid config file "${filePath}": "viewports" must be a non-empty array of viewport specs.`,
     );
   }
 
@@ -114,19 +121,29 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
   }
 
   const presets: ViewportPreset[] = [];
-  const seen = new Set<ViewportName>();
+  const seen = new Set<string>();
 
   for (let i = 0; i < value.length; i += 1) {
     const item: unknown = value[i];
-    if (typeof item !== 'string' || !VALID_VIEWPORTS.has(item as ViewportName)) {
+    if (typeof item !== 'string' || item.trim().length === 0) {
       throw new ConfigError(
-        `Invalid config file "${filePath}": "viewports[${i}]" must be "desktop" or "mobile".`,
+        `Invalid config file "${filePath}": "viewports[${i}]" must be a non-empty viewport string.`,
       );
     }
-    const name = item as ViewportName;
-    if (!seen.has(name)) {
-      seen.add(name);
-      presets.push(VIEWPORT_PRESETS[name]);
+
+    let preset: ViewportPreset;
+    try {
+      preset = parseViewportSpec(item);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ConfigError(`Invalid config file "${filePath}": "viewports[${i}]": ${detail}`, {
+        cause: error,
+      });
+    }
+
+    if (!seen.has(preset.name)) {
+      seen.add(preset.name);
+      presets.push(preset);
     }
   }
 
@@ -135,7 +152,7 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
 
 function validateNonEmptyStringField(
   value: unknown,
-  field: 'out' | 'markdownOut',
+  field: 'out' | 'markdownOut' | 'storageState',
   filePath: string,
 ): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -155,10 +172,15 @@ function validateFailOnField(value: unknown, filePath: string): FailOnMode {
   return value as FailOnMode;
 }
 
-function validateTimeoutField(value: unknown, filePath: string): number {
+function validatePositiveIntField(
+  value: unknown,
+  field: 'timeout' | 'concurrency',
+  filePath: string,
+): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    const suffix = field === 'timeout' ? ' in milliseconds' : '';
     throw new ConfigError(
-      `Invalid config file "${filePath}": "timeout" must be a positive integer in milliseconds.`,
+      `Invalid config file "${filePath}": "${field}" must be a positive integer${suffix}.`,
     );
   }
   return value;
@@ -171,6 +193,81 @@ function validateOpenField(value: unknown, filePath: string): boolean {
   return value;
 }
 
+function validateMaskField(value: unknown, filePath: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "mask" must be an array of non-empty CSS selector strings.`,
+    );
+  }
+
+  const selectors: string[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < value.length; i += 1) {
+    const item: unknown = value[i];
+    if (typeof item !== 'string' || item.trim().length === 0) {
+      throw new ConfigError(
+        `Invalid config file "${filePath}": "mask[${i}]" must be a non-empty CSS selector string.`,
+      );
+    }
+    const trimmed = item.trim();
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      selectors.push(trimmed);
+    }
+  }
+
+  return selectors;
+}
+
+function validateHeadersField(value: unknown, filePath: string): Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "headers" must be an object mapping header names to string values.`,
+    );
+  }
+
+  const record = value as Record<string, unknown>;
+  const headers: Record<string, string> = {};
+
+  for (const [key, rawVal] of Object.entries(record)) {
+    const name = key.trim();
+    if (name.length === 0 || /[\r\n:]/.test(name)) {
+      throw new ConfigError(
+        `Invalid config file "${filePath}": invalid header name "${key}" in "headers".`,
+      );
+    }
+    if (typeof rawVal !== 'string' || /[\r\n]/.test(rawVal)) {
+      throw new ConfigError(
+        `Invalid config file "${filePath}": "headers.${key}" must be a single-line string.`,
+      );
+    }
+    headers[name] = rawVal;
+  }
+
+  return headers;
+}
+
+function assertExistingFile(filePath: string, label: string): void {
+  let stats;
+  try {
+    stats = statSync(filePath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      throw new ConfigError(`${label} file not found: "${filePath}".`, { cause: error });
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`Failed to access ${label} file "${filePath}": ${detail}`, {
+      cause: error,
+    });
+  }
+
+  if (!stats.isFile()) {
+    throw new ConfigError(`${label} path is not a file: "${filePath}".`);
+  }
+}
+
 export function validateConfigObject(raw: unknown, filePath: string): ReviewConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new ConfigError(`Invalid config file "${filePath}": root value must be a JSON object.`);
@@ -180,7 +277,7 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   const unknownKeys = Object.keys(record).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
   if (unknownKeys.length > 0) {
     throw new ConfigError(
-      `Invalid config file "${filePath}": unknown option(s): ${unknownKeys.join(', ')}. Allowed options are: $schema, base, head, routes, viewports, out, markdownOut, failOn, timeout, open.`,
+      `Invalid config file "${filePath}": unknown option(s): ${unknownKeys.join(', ')}. Allowed options are: ${[...ALLOWED_CONFIG_KEYS].join(', ')}.`,
     );
   }
 
@@ -189,7 +286,6 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   if (hasOwn(record, '$schema') && typeof record.$schema !== 'string') {
     throw new ConfigError(`Invalid config file "${filePath}": "$schema" must be a string.`);
   }
-
   if (hasOwn(record, 'base')) {
     config.base = validateUrlField(record.base, 'base', filePath);
   }
@@ -212,33 +308,36 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
     config.failOn = validateFailOnField(record.failOn, filePath);
   }
   if (hasOwn(record, 'timeout')) {
-    config.timeout = validateTimeoutField(record.timeout, filePath);
+    config.timeout = validatePositiveIntField(record.timeout, 'timeout', filePath);
   }
   if (hasOwn(record, 'open')) {
     config.open = validateOpenField(record.open, filePath);
+  }
+  if (hasOwn(record, 'mask')) {
+    config.mask = validateMaskField(record.mask, filePath);
+  }
+  if (hasOwn(record, 'storageState')) {
+    const rawStorageState = validateNonEmptyStringField(
+      record.storageState,
+      'storageState',
+      filePath,
+    );
+    const resolvedStorageState = path.resolve(path.dirname(filePath), rawStorageState);
+    assertExistingFile(resolvedStorageState, 'Storage state');
+    config.storageState = resolvedStorageState;
+  }
+  if (hasOwn(record, 'headers')) {
+    config.headers = validateHeadersField(record.headers, filePath);
+  }
+  if (hasOwn(record, 'concurrency')) {
+    config.concurrency = validatePositiveIntField(record.concurrency, 'concurrency', filePath);
   }
 
   return config;
 }
 
 export function loadConfigFile(filePath: string): LoadedConfig {
-  let stats;
-  try {
-    stats = statSync(filePath);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      throw new ConfigError(`Config file not found: "${filePath}".`, { cause: error });
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ConfigError(`Failed to access config file "${filePath}": ${detail}`, {
-      cause: error,
-    });
-  }
-
-  if (!stats.isFile()) {
-    throw new ConfigError(`Config path is not a file: "${filePath}".`);
-  }
+  assertExistingFile(filePath, 'Config');
 
   let rawText: string;
   try {

@@ -1,4 +1,6 @@
-export type ViewportName = 'desktop' | 'mobile';
+export type BuiltInViewportName = 'desktop' | 'mobile';
+
+export type ViewportName = BuiltInViewportName | (string & {});
 
 export type ViewportPreset = {
   name: ViewportName;
@@ -95,4 +97,33 @@ export type ReviewReport = {
   viewports: ViewportPreset[];
   summary: ReviewSummary;
   results: RouteDiffResult[];
+};
+
+export type InspectCheckResult = {
+  route: string;
+  viewport: ViewportName;
+  url: string;
+  screenshot: Uint8Array;
+  layoutIssues: LayoutIssue[];
+  consoleIssues: ConsoleIssue[];
+  failedRequests: NetworkRequestSummary[];
+  status: 'pass' | 'fail';
+};
+
+export type InspectSummary = {
+  totalChecks: number;
+  layoutIssues: number;
+  consoleErrors: number;
+  networkErrors: number;
+  status: 'pass' | 'fail';
+};
+
+export type InspectReport = {
+  schemaVersion: '0.1';
+  createdAt: string;
+  url: string;
+  routes: string[];
+  viewports: ViewportPreset[];
+  summary: InspectSummary;
+  results: InspectCheckResult[];
 };

@@ -3,16 +3,27 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  DEFAULT_CONCURRENCY,
   SCHEMA_VERSION,
+  isCountedConsoleError,
+  runInspect,
   runReview,
+  type InspectReport,
+  type InspectSummary,
   type ReviewReport,
   type ReviewSummary,
 } from '@ui-review-kit/core';
-import { buildAgentJsonSummary, formatJsonError } from './json-output.js';
-import { CliUsageError, parseCliArgs, type FailOnMode, type ParseArgsEnv } from './parse-args.js';
+import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
+import {
+  CliUsageError,
+  parseCliArgs,
+  type FailOnMode,
+  type InspectFailOnMode,
+  type ParseArgsEnv,
+} from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
-import { writeReportImages, type CheckImagePaths } from './write-images.js';
+import { writeInspectImages, writeReportImages, type CheckImagePaths } from './write-images.js';
 
 export const CLI_VERSION = '0.2.0';
 
@@ -23,16 +34,22 @@ export function formatVersion(): string {
 export function formatHelp(): string {
   return [
     'Usage: ui-review-kit --base <url> --head <url> [options]',
-    'Alias: urk --base <url> --head <url> [options]',
+    '       ui-review-kit inspect <url> [options]',
+    'Alias: urk',
     '',
     'Options:',
     '  --base <url>             Base environment URL (http:// or https://, required unless set in config)',
     '  --head <url>             Head environment URL (http:// or https://, required unless set in config)',
+    '  --url <url>              Target URL for the inspect subcommand',
     '  --routes <list>          Comma-separated routes (default: /)',
-    '  --viewports <list>       Comma-separated viewports: desktop,mobile (default: desktop,mobile)',
-    '  --out <dir>              Output directory for report.json and report.html (default: .ui-review-kit)',
+    '  --viewports <list>       Comma-separated viewports: desktop, mobile, WxH, or name:WxH (default: desktop,mobile)',
+    '  --out <dir>              Output directory for reports and PNG screenshots (default: .ui-review-kit)',
     '  --markdown-out <path>    Write a Markdown summary file for pull request comments',
-    '  --fail-on <mode>         Exit 1 policy: none, regressions, visual (default: regressions)',
+    '  --fail-on <mode>         Exit 1 policy: none, regressions, visual (inspect: none, regressions)',
+    '  --mask <selectors>       Comma-separated CSS selectors to mask during screenshot capture',
+    '  --storage-state <path>   Path to Playwright storageState JSON file for authenticated pages',
+    '  --header <Name:Value>    Extra HTTP header sent on every request (repeatable)',
+    '  --concurrency <n>        Max concurrent route/viewport checks (default: 2)',
     '  --open                   Open report.html in the default browser',
     '  --no-open                Do not open report.html automatically',
     '  --timeout <ms>           Navigation timeout per route in ms (default: 15000)',
@@ -54,6 +71,16 @@ export function determineExitCode(summary: ReviewSummary, failOn: FailOnMode): 0
   }
   if (failOn === 'visual') {
     return summary.status === 'fail' || summary.visualChanges > 0 ? 1 : 0;
+  }
+  return summary.status === 'fail' ? 1 : 0;
+}
+
+export function determineInspectExitCode(
+  summary: InspectSummary,
+  failOn: InspectFailOnMode,
+): 0 | 1 {
+  if (failOn === 'none') {
+    return 0;
   }
   return summary.status === 'fail' ? 1 : 0;
 }
@@ -92,6 +119,34 @@ export function formatTerminalSummary(
   return lines.join('\n');
 }
 
+export function formatInspectTerminalSummary(
+  report: InspectReport,
+  screenshotPaths: string[],
+): string {
+  const { summary } = report;
+  const lines = [
+    `ui-review-kit inspect: ${summary.status.toUpperCase()}`,
+    `URL: ${report.url}`,
+    `Checks: ${summary.totalChecks} | Layout issues: ${summary.layoutIssues} | Console errors: ${summary.consoleErrors} | Network errors: ${summary.networkErrors}`,
+    '',
+    'Route checks:',
+  ];
+
+  for (let i = 0; i < report.results.length; i += 1) {
+    const result = report.results[i];
+    if (!result) {
+      continue;
+    }
+    const consoleErrors = result.consoleIssues.filter(isCountedConsoleError).length;
+    const screenshot = screenshotPaths[i] ?? '';
+    lines.push(
+      `  ${result.route} [${result.viewport}] status=${result.status} layout=${result.layoutIssues.length} console=${consoleErrors} netErr=${result.failedRequests.length} screenshot=${screenshot}`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
 export function formatJsonSummary(
   report: ReviewReport,
   reportJsonPath: string,
@@ -110,6 +165,14 @@ export function formatJsonSummary(
       markdownSummaryPath,
     ),
   );
+}
+
+export function formatInspectJsonSummary(
+  report: InspectReport,
+  exitCode: 0 | 1,
+  screenshotPaths: string[],
+): string {
+  return JSON.stringify(buildInspectJsonSummary(report, exitCode, screenshotPaths));
 }
 
 export function openReportInBrowser(reportHtmlPath: string): void {
@@ -146,6 +209,7 @@ export type CliIo = {
   env?: ParseArgsEnv;
   templatePath?: string;
   runReviewFn?: typeof runReview;
+  runInspectFn?: typeof runInspect;
 };
 
 export async function runCli(
@@ -184,6 +248,44 @@ export async function runCli(
     return 0;
   }
 
+  const cwd = io.env?.cwd ?? process.cwd();
+
+  if (parsed.kind === 'inspect') {
+    try {
+      const executeInspect = io.runInspectFn ?? runInspect;
+      const report = await executeInspect({
+        url: parsed.url,
+        routes: parsed.routes,
+        viewports: parsed.viewports,
+        timeoutMs: parsed.timeoutMs,
+        concurrency: parsed.concurrency,
+        ...(parsed.mask !== undefined ? { mask: parsed.mask } : {}),
+        ...(parsed.storageState !== undefined ? { storageState: parsed.storageState } : {}),
+        ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
+      });
+
+      const outDir = path.resolve(cwd, parsed.outDir);
+      mkdirSync(outDir, { recursive: true });
+      const screenshotPaths = writeInspectImages(report, outDir);
+      const exitCode = determineInspectExitCode(report.summary, parsed.failOn);
+
+      if (parsed.json) {
+        io.stdout(formatInspectJsonSummary(report, exitCode, screenshotPaths));
+      } else {
+        io.stdout(formatInspectTerminalSummary(report, screenshotPaths));
+      }
+
+      return exitCode;
+    } catch (error) {
+      if (parsed.json) {
+        io.stdout(formatJsonError(error));
+        return 2;
+      }
+      io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
+  }
+
   try {
     const templateHtml = loadViewerTemplate(io.templatePath);
     const executeReview = io.runReviewFn ?? runReview;
@@ -193,9 +295,12 @@ export async function runCli(
       routes: parsed.routes,
       viewports: parsed.viewports,
       timeoutMs: parsed.timeoutMs,
+      concurrency: parsed.concurrency ?? DEFAULT_CONCURRENCY,
+      ...(parsed.mask !== undefined ? { mask: parsed.mask } : {}),
+      ...(parsed.storageState !== undefined ? { storageState: parsed.storageState } : {}),
+      ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
     });
 
-    const cwd = io.env?.cwd ?? process.cwd();
     const outDir = path.resolve(cwd, parsed.outDir);
     mkdirSync(outDir, { recursive: true });
 

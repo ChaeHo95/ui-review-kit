@@ -14,6 +14,12 @@ const DISABLE_ANIMATIONS_CSS = `
 }
 `;
 
+export type CollectPageOptions = {
+  mask?: string[];
+  storageState?: string;
+  headers?: Record<string, string>;
+};
+
 export type CollectedPageData = {
   url: string;
   screenshot: Buffer;
@@ -96,9 +102,13 @@ export async function collectPageSnapshot(
   targetUrl: string,
   viewport: ViewportPreset,
   timeoutMs: number,
+  options: CollectPageOptions = {},
 ): Promise<CollectedPageData> {
+  const hasHeaders = options.headers !== undefined && Object.keys(options.headers).length > 0;
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
+    ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
+    ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
   });
 
   const consoleIssues: ConsoleIssue[] = [];
@@ -269,7 +279,16 @@ export async function collectPageSnapshot(
       return issues;
     });
 
-    const screenshot = await page.screenshot({ fullPage: true, type: 'png' });
+    const maskLocators = (options.mask ?? [])
+      .map((selector) => selector.trim())
+      .filter((selector) => selector.length > 0)
+      .map((selector) => page.locator(selector));
+
+    const screenshot = await page.screenshot({
+      fullPage: true,
+      type: 'png',
+      ...(maskLocators.length > 0 ? { mask: maskLocators } : {}),
+    });
     await Promise.allSettled(pendingNetworkTasks);
 
     return {

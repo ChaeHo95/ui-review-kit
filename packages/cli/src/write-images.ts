@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ReviewReport } from '@ui-review-kit/core';
+import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 
 export type CheckImagePaths = {
   base: string;
@@ -73,5 +73,18 @@ export function writeReportImages(report: ReviewReport, outDir: string): CheckIm
       head: headPath,
       diff: diffPath,
     };
+  });
+}
+
+export function writeInspectImages(report: InspectReport, outDir: string): string[] {
+  const imagesDir = path.join(outDir, 'images');
+  mkdirSync(imagesDir, { recursive: true });
+
+  const usedSlugs = new Set<string>();
+  return report.results.map((result) => {
+    const slug = buildCheckImageSlug(result.route, result.viewport, usedSlugs);
+    const screenshotPath = path.join(imagesDir, `${slug}-inspect.png`);
+    writeFileSync(screenshotPath, result.screenshot);
+    return screenshotPath;
   });
 }

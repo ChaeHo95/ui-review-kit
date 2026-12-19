@@ -1,4 +1,12 @@
+import { useState } from 'react';
 import type { ReviewReport } from '@ui-review-kit/core/types';
+import { ConsoleTab } from './components/ConsoleTab';
+import { LayoutTab } from './components/LayoutTab';
+import { NetworkTab } from './components/NetworkTab';
+import { Sidebar, type SidebarFilter } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { VisualTab } from './components/VisualTab';
+import { countNetworkRegressions, hasRouteRegression } from './report-status';
 
 declare global {
   interface Window {
@@ -6,11 +14,17 @@ declare global {
   }
 }
 
+type DetailTab = 'visual' | 'layout' | 'console' | 'network';
+
 export function getInjectedReport(): ReviewReport | undefined {
   return typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
 }
 
 export function App({ report }: { report?: ReviewReport }) {
+  const [filter, setFilter] = useState<SidebarFilter>('all');
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [activeTab, setActiveTab] = useState<DetailTab>('visual');
+
   if (!report) {
     return (
       <main className="viewer-empty">
@@ -20,12 +34,138 @@ export function App({ report }: { report?: ReviewReport }) {
     );
   }
 
+  const indexedResults = report.results.map((result, originalIndex) => ({
+    result,
+    originalIndex,
+  }));
+
+  const visibleItems =
+    filter === 'regressions'
+      ? indexedResults.filter(({ result }) => hasRouteRegression(result))
+      : indexedResults;
+
+  const activeEntry =
+    visibleItems.find((item) => item.originalIndex === selectedIndex) ?? visibleItems[0];
+  const activeResult = activeEntry?.result;
+
+  const handleFilterChange = (nextFilter: SidebarFilter) => {
+    setFilter(nextFilter);
+    const nextItems =
+      nextFilter === 'regressions'
+        ? indexedResults.filter(({ result }) => hasRouteRegression(result))
+        : indexedResults;
+    if (nextItems.length > 0 && !nextItems.some((item) => item.originalIndex === selectedIndex)) {
+      setSelectedIndex(nextItems[0].originalIndex);
+    }
+  };
+
+  const networkTotalCount = activeResult
+    ? activeResult.networkDiff.statusChanged.length +
+      activeResult.networkDiff.responseKeysChanged.length +
+      activeResult.networkDiff.added.length +
+      activeResult.networkDiff.removed.length
+    : 0;
+
   return (
-    <main className="viewer-root">
-      <h1>ui-review-kit report</h1>
-      <p>
-        Status: {report.summary.status} ({report.results.length} checks)
-      </p>
-    </main>
+    <div className="viewer-shell">
+      <TopBar report={report} />
+
+      <div className="workspace-layout">
+        <Sidebar
+          items={visibleItems}
+          selectedIndex={activeEntry?.originalIndex ?? -1}
+          filter={filter}
+          onFilterChange={handleFilterChange}
+          onSelect={(index) => setSelectedIndex(index)}
+        />
+
+        <main className="detail-pane">
+          {!activeResult ? (
+            <section className="panel">
+              <p className="empty-state">Select a route check to inspect its diff details.</p>
+            </section>
+          ) : (
+            <>
+              <div className="detail-header">
+                <div>
+                  <h2>
+                    {activeResult.route}{' '}
+                    <span className="viewport-tag">{activeResult.viewport}</span>
+                  </h2>
+                  <p className="detail-urls">
+                    <span>Base: {activeResult.baseUrl}</span>
+                    <span>Head: {activeResult.headUrl}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="tabs-bar" role="tablist" aria-label="Diff detail tabs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'visual'}
+                  className={`tab-button ${activeTab === 'visual' ? 'tab-button--active' : ''}`}
+                  onClick={() => setActiveTab('visual')}
+                >
+                  Visual
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'layout'}
+                  className={`tab-button ${activeTab === 'layout' ? 'tab-button--active' : ''}`}
+                  onClick={() => setActiveTab('layout')}
+                >
+                  Layout ({activeResult.newLayoutIssues.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'console'}
+                  className={`tab-button ${activeTab === 'console' ? 'tab-button--active' : ''}`}
+                  onClick={() => setActiveTab('console')}
+                >
+                  Console ({activeResult.newConsoleIssues.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'network'}
+                  className={`tab-button ${activeTab === 'network' ? 'tab-button--active' : ''}`}
+                  onClick={() => setActiveTab('network')}
+                >
+                  Network ({networkTotalCount}
+                  {countNetworkRegressions(activeResult) > 0
+                    ? `, ${countNetworkRegressions(activeResult)} reg`
+                    : ''}
+                  )
+                </button>
+              </div>
+
+              {activeTab === 'visual' && (
+                <VisualTab
+                  screenshots={activeResult.screenshots}
+                  route={activeResult.route}
+                  viewport={activeResult.viewport}
+                />
+              )}
+              {activeTab === 'layout' && (
+                <LayoutTab
+                  newLayoutIssues={activeResult.newLayoutIssues}
+                  existingLayoutIssues={activeResult.existingLayoutIssues}
+                />
+              )}
+              {activeTab === 'console' && (
+                <ConsoleTab
+                  newConsoleIssues={activeResult.newConsoleIssues}
+                  existingConsoleIssues={activeResult.existingConsoleIssues}
+                />
+              )}
+              {activeTab === 'network' && <NetworkTab networkDiff={activeResult.networkDiff} />}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }

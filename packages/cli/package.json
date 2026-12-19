@@ -16,7 +16,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ui-review-kit/core": "workspace:*"
+    "@ui-review-kit/core": "workspace:*",
+    "pixelmatch": "^8.0.0",
+    "playwright": "^1.66.1",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

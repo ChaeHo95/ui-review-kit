@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { CliUsageError, parseCliArgs } from './parse-args.js';
+
+describe('parseCliArgs', () => {
+  it('parses required URLs and applies defaults for CI and TTY environments', () => {
+    const ciParsed = parseCliArgs(
+      ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174'],
+      { isCI: true, isTTY: true },
+    );
+
+    expect(ciParsed).toEqual({
+      kind: 'run',
+      baseUrl: 'http://127.0.0.1:4173/',
+      headUrl: 'http://127.0.0.1:4174/',
+      routes: ['/'],
+      viewports: [
+        { name: 'desktop', width: 1440, height: 900 },
+        { name: 'mobile', width: 375, height: 812 },
+      ],
+      outDir: '.ui-review-kit',
+      failOn: 'regressions',
+      open: false,
+      timeoutMs: 15000,
+      json: false,
+    });
+
+    const localParsed = parseCliArgs(
+      ['--base=http://localhost:3000', '--head=http://localhost:3001'],
+      { isCI: false, isTTY: true },
+    );
+    expect(localParsed.kind).toBe('run');
+    if (localParsed.kind === 'run') {
+      expect(localParsed.open).toBe(true);
+    }
+  });
+
+  it('parses routes, viewports, out, fail-on, timeout, --no-open, and --json', () => {
+    const parsed = parseCliArgs(
+      [
+        '--base',
+        'https://base.example.com',
+        '--head',
+        'https://head.example.com',
+        '--routes',
+        '/,pricing,/pricing',
+        '--viewports',
+        'mobile',
+        '--out',
+        'artifacts/review',
+        '--fail-on',
+        'visual',
+        '--timeout',
+        '25000',
+        '--no-open',
+        '--json',
+      ],
+      { isCI: false, isTTY: true },
+    );
+
+    expect(parsed).toEqual({
+      kind: 'run',
+      baseUrl: 'https://base.example.com/',
+      headUrl: 'https://head.example.com/',
+      routes: ['/', '/pricing'],
+      viewports: [{ name: 'mobile', width: 375, height: 812 }],
+      outDir: 'artifacts/review',
+      failOn: 'visual',
+      open: false,
+      timeoutMs: 25000,
+      json: true,
+    });
+  });
+
+  it('handles --help and --version', () => {
+    expect(parseCliArgs(['--help'])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['-h'])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['--version'])).toEqual({ kind: 'version' });
+    expect(parseCliArgs(['-v'])).toEqual({ kind: 'version' });
+  });
+
+  it('rejects missing required flags, unsupported protocols, and invalid option values', () => {
+    expect(() => parseCliArgs([])).toThrow(CliUsageError);
+    expect(() => parseCliArgs(['--base', 'http://localhost:3000'])).toThrow(/--head/);
+    expect(() =>
+      parseCliArgs(['--base', 'file:///etc/passwd', '--head', 'http://localhost:3001']),
+    ).toThrow(/Unsupported protocol/);
+    expect(() =>
+      parseCliArgs([
+        '--base',
+        'http://localhost:3000',
+        '--head',
+        'http://localhost:3001',
+        '--viewports',
+        'tablet',
+      ]),
+    ).toThrow(/Invalid viewport/);
+    expect(() =>
+      parseCliArgs([
+        '--base',
+        'http://localhost:3000',
+        '--head',
+        'http://localhost:3001',
+        '--fail-on',
+        'strict',
+      ]),
+    ).toThrow(/Invalid --fail-on/);
+    expect(() =>
+      parseCliArgs([
+        '--base',
+        'http://localhost:3000',
+        '--head',
+        'http://localhost:3001',
+        '--timeout',
+        '0',
+      ]),
+    ).toThrow(/Invalid --timeout/);
+    expect(() =>
+      parseCliArgs([
+        '--base',
+        'http://localhost:3000',
+        '--head',
+        'http://localhost:3001',
+        '--unknown-flag',
+      ]),
+    ).toThrow(/Unknown argument/);
+  });
+});

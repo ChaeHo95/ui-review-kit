@@ -1,4 +1,12 @@
+import { chmodSync, copyFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
+
+const cliDir = path.dirname(fileURLToPath(import.meta.url));
+const viewerTemplateSource = path.resolve(cliDir, '../viewer/dist/index.html');
+const viewerTemplateDest = path.resolve(cliDir, 'dist/viewer-template.html');
+const cliEntryDest = path.resolve(cliDir, 'dist/index.js');
 
 export default defineConfig({
   entry: ['src/index.ts'],
@@ -9,5 +17,16 @@ export default defineConfig({
   external: ['playwright', 'pixelmatch', 'pngjs'],
   banner: {
     js: '#!/usr/bin/env node',
+  },
+  onSuccess: async () => {
+    if (!existsSync(viewerTemplateSource)) {
+      throw new Error(
+        `Missing built viewer template at ${viewerTemplateSource}. Build @ui-review-kit/viewer before ui-review-kit.`,
+      );
+    }
+    copyFileSync(viewerTemplateSource, viewerTemplateDest);
+    if (existsSync(cliEntryDest)) {
+      chmodSync(cliEntryDest, 0o755);
+    }
   },
 });

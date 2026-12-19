@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatHelp } from './index.js';
+import { CLI_VERSION, formatHelp } from './index.js';
 import { ServerStartError } from './git-worktree.js';
 import { writeInspectImages } from './write-images.js';
 import { resolveVisualDiffImagePath, createMcpServer, type McpServerDeps } from './mcp-server.js';
@@ -200,6 +200,7 @@ describe('MCP server tools', () => {
   it('lists inspect_url, compare_urls, compare_git_ref, and get_visual_diff with expected input schemas', async () => {
     const { client, close } = await connectTestMcp({});
     try {
+      expect(client.getServerVersion()?.version).toBe(CLI_VERSION);
       const result = await client.listTools();
       const toolNames = result.tools.map((tool) => tool.name);
       expect(toolNames).toEqual([

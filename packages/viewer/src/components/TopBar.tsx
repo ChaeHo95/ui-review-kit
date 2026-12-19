@@ -16,11 +16,19 @@ export function TopBar({ report }: TopBarProps) {
             {summary.status.toUpperCase()}
           </span>
           <div className="topbar-heading-block">
-            <h1>ui-review-kit report</h1>
+            <h1>
+              <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+                <rect x="1" y="3" width="24" height="20" rx="5" fill="currentColor" />
+                <path d="M13 3v20M5 13h5m6 0h5" stroke="#0b1520" strokeWidth="2" />
+              </svg>
+              ui-review-kit report
+            </h1>
             <p className="topbar-meta">
               <span>Base: {report.baseUrl}</span>
               <span>Head: {report.headUrl}</span>
-              <span>Generated: {formatUtcTimestamp(report.createdAt)}</span>
+              <span className="generated-at">
+                Generated: {formatUtcTimestamp(report.createdAt)}
+              </span>
             </p>
           </div>
         </div>

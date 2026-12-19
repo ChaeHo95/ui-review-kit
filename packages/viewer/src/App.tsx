@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import type { ReviewReport } from '@ui-review-kit/core/types';
 import { ConsoleTab } from './components/ConsoleTab';
 import { IssuesTab } from './components/IssuesTab';
@@ -69,6 +69,48 @@ export function App({ report }: { report?: ReviewReport }) {
   const networkTotalCount = activeResult ? countNetworkDiffTotal(activeResult) : 0;
   const networkRegressionsCount = activeResult ? countNetworkRegressions(activeResult) : 0;
 
+  const tabs: Array<{ id: DetailTab; label: string; count?: number; danger?: boolean }> = [
+    { id: 'visual', label: 'Visual' },
+    { id: 'issues', label: 'Issues', count: regressionsCount, danger: regressionsCount > 0 },
+    { id: 'layout', label: 'Layout', count: activeResult?.newLayoutIssues.length, danger: true },
+    {
+      id: 'console',
+      label: 'Console',
+      count: activeResult?.newConsoleIssues.length,
+      danger: consoleErrorsCount > 0,
+    },
+    {
+      id: 'network',
+      label: 'Network',
+      count: networkTotalCount,
+      danger: networkRegressionsCount > 0,
+    },
+  ];
+
+  function moveTab(event: KeyboardEvent<HTMLDivElement>) {
+    const index = tabs.findIndex((tab) => tab.id === activeTab);
+    let next;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = (index + 1) % tabs.length;
+        break;
+      case 'ArrowLeft':
+        next = (index + tabs.length - 1) % tabs.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setActiveTab(tabs[next].id);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next].focus();
+  }
+
   return (
     <div className="viewer-shell">
       <TopBar report={report} />
@@ -104,108 +146,65 @@ export function App({ report }: { report?: ReviewReport }) {
                 </div>
               </div>
 
-              <div className="tabs-bar" role="tablist" aria-label="Diff detail tabs">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'visual'}
-                  className={`tab-button ${activeTab === 'visual' ? 'tab-button--active' : ''}`}
-                  onClick={() => setActiveTab('visual')}
-                >
-                  <span>Visual</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'issues'}
-                  className={`tab-button ${activeTab === 'issues' ? 'tab-button--active' : ''}`}
-                  onClick={() => setActiveTab('issues')}
-                >
-                  <span>Issues</span>
-                  <span className={`tab-count ${regressionsCount > 0 ? 'tab-count--danger' : ''}`}>
-                    {regressionsCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'layout'}
-                  className={`tab-button ${activeTab === 'layout' ? 'tab-button--active' : ''}`}
-                  onClick={() => setActiveTab('layout')}
-                >
-                  <span>Layout</span>
-                  <span
-                    className={`tab-count ${
-                      activeResult.newLayoutIssues.length > 0 ? 'tab-count--danger' : ''
-                    }`}
+              <div
+                className="tabs-bar"
+                role="tablist"
+                aria-label="Diff detail tabs"
+                onKeyDown={moveTab}
+              >
+                {tabs.map(({ id, label, count, danger }) => (
+                  <button
+                    type="button"
+                    key={id}
+                    role="tab"
+                    id={`tab-${id}`}
+                    aria-controls="detail-panel"
+                    tabIndex={activeTab === id ? 0 : -1}
+                    aria-selected={activeTab === id}
+                    className={`tab-button ${activeTab === id ? 'tab-button--active' : ''}`}
+                    onClick={() => setActiveTab(id)}
                   >
-                    {activeResult.newLayoutIssues.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'console'}
-                  className={`tab-button ${activeTab === 'console' ? 'tab-button--active' : ''}`}
-                  onClick={() => setActiveTab('console')}
-                >
-                  <span>Console</span>
-                  <span
-                    className={`tab-count ${
-                      consoleErrorsCount > 0
-                        ? 'tab-count--danger'
-                        : activeResult.newConsoleIssues.length > 0
-                          ? 'tab-count--warn'
-                          : ''
-                    }`}
-                  >
-                    {activeResult.newConsoleIssues.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'network'}
-                  className={`tab-button ${activeTab === 'network' ? 'tab-button--active' : ''}`}
-                  onClick={() => setActiveTab('network')}
-                >
-                  <span>Network</span>
-                  <span
-                    className={`tab-count ${
-                      networkRegressionsCount > 0
-                        ? 'tab-count--danger'
-                        : networkTotalCount > 0
-                          ? 'tab-count--warn'
-                          : ''
-                    }`}
-                  >
-                    {networkTotalCount}
-                  </span>
-                </button>
+                    <span>{label}</span>
+                    {count !== undefined && (
+                      <span
+                        className={`tab-count ${count > 0 ? (danger ? 'tab-count--danger' : 'tab-count--warn') : ''}`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
 
-              {activeTab === 'visual' && (
-                <VisualTab
-                  screenshots={activeResult.screenshots}
-                  route={activeResult.route}
-                  viewport={activeResult.viewport}
-                  viewportWidth={activeViewportPreset?.width}
-                />
-              )}
-              {activeTab === 'issues' && <IssuesTab result={activeResult} />}
-              {activeTab === 'layout' && (
-                <LayoutTab
-                  newLayoutIssues={activeResult.newLayoutIssues}
-                  existingLayoutIssues={activeResult.existingLayoutIssues}
-                />
-              )}
-              {activeTab === 'console' && (
-                <ConsoleTab
-                  newConsoleIssues={activeResult.newConsoleIssues}
-                  existingConsoleIssues={activeResult.existingConsoleIssues}
-                />
-              )}
-              {activeTab === 'network' && <NetworkTab networkDiff={activeResult.networkDiff} />}
+              <div
+                id="detail-panel"
+                role="tabpanel"
+                aria-labelledby={`tab-${activeTab}`}
+                tabIndex={0}
+              >
+                {activeTab === 'visual' && (
+                  <VisualTab
+                    screenshots={activeResult.screenshots}
+                    route={activeResult.route}
+                    viewport={activeResult.viewport}
+                    viewportWidth={activeViewportPreset?.width}
+                  />
+                )}
+                {activeTab === 'issues' && <IssuesTab result={activeResult} />}
+                {activeTab === 'layout' && (
+                  <LayoutTab
+                    newLayoutIssues={activeResult.newLayoutIssues}
+                    existingLayoutIssues={activeResult.existingLayoutIssues}
+                  />
+                )}
+                {activeTab === 'console' && (
+                  <ConsoleTab
+                    newConsoleIssues={activeResult.newConsoleIssues}
+                    existingConsoleIssues={activeResult.existingConsoleIssues}
+                  />
+                )}
+                {activeTab === 'network' && <NetworkTab networkDiff={activeResult.networkDiff} />}
+              </div>
             </>
           )}
         </main>

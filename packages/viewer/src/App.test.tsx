@@ -52,6 +52,32 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.querySelector('.detail-header')?.textContent).toContain('/route-29');
   });
 
+  it('moves focus and selection together across the detail tabs', () => {
+    act(() => {
+      root.render(<App report={SAMPLE_REPORT} />);
+    });
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs[0].focus();
+    for (const [key, index] of [
+      ['ArrowLeft', 4],
+      ['ArrowRight', 0],
+      ['End', 4],
+      ['Home', 0],
+    ] as const) {
+      act(() => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(document.activeElement).toBe(tabs[index]);
+      expect(tabs[index].getAttribute('aria-selected')).toBe('true');
+      expect(container.querySelectorAll('[role="tab"][tabindex="0"]')).toHaveLength(1);
+      expect(container.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe(
+        tabs[index].id,
+      );
+    }
+  });
+
   it('formats ISO timestamps into readable UTC format', () => {
     expect(formatUtcTimestamp('2026-12-19T12:00:00.000Z')).toBe('2026-12-19 12:00 UTC');
     expect(formatUtcTimestamp('invalid-date')).toBe('invalid-date');

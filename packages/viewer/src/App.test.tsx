@@ -261,6 +261,62 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('Changed pixels');
   });
 
+  it('renders safely without NaN for legacy v0.1 reports lacking optional screenshot dimension fields', () => {
+    const legacyReport: ReviewReport = {
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...SAMPLE_REPORT.results[0],
+          screenshots: {
+            baseDataUrl: SAMPLE_REPORT.results[0].screenshots.baseDataUrl,
+            headDataUrl: SAMPLE_REPORT.results[0].screenshots.headDataUrl,
+            diffDataUrl: SAMPLE_REPORT.results[0].screenshots.diffDataUrl,
+            width: 1440,
+            height: 900,
+            diffPixels: 0,
+            diffRatio: 0,
+          },
+        },
+        {
+          ...SAMPLE_REPORT.results[1],
+          screenshots: {
+            baseDataUrl: SAMPLE_REPORT.results[1].screenshots.baseDataUrl,
+            headDataUrl: SAMPLE_REPORT.results[1].screenshots.headDataUrl,
+            diffDataUrl: SAMPLE_REPORT.results[1].screenshots.diffDataUrl,
+            width: 532,
+            height: 901,
+            diffPixels: 0,
+            diffRatio: 0,
+            baseWidth: 375,
+            baseHeight: 901,
+            headWidth: 532,
+            headHeight: 812,
+            paddingDiffPixels: 0,
+          },
+        },
+      ],
+    };
+
+    act(() => {
+      root.render(<App report={legacyReport} />);
+    });
+
+    expect(container.querySelector('.dimension-summary-bar')).toBeNull();
+    expect(container.textContent).not.toContain('NaN');
+    expect(container.textContent).toContain('Pixel diff: 0.00%');
+
+    // Switch to the second route with partial optional fields and diffPixels === 0.
+    const routeButtons = container.querySelectorAll('.route-item');
+    act(() => {
+      (routeButtons[1] as HTMLButtonElement | undefined)?.click();
+    });
+    expect(container.querySelector('.dimension-summary-bar')).not.toBeNull();
+    expect(container.textContent).toContain('Size: 375x901 -> 532x812');
+    expect(container.textContent).toContain('Padding share: 0.0% (0 px)');
+    expect(container.textContent).not.toContain('Overlap diff');
+    expect(container.textContent).not.toContain('NaN');
+  });
+
   it('renders clean empty states on routes without layout, console, or network issues', () => {
     act(() => {
       root.render(<App report={SAMPLE_REPORT} />);

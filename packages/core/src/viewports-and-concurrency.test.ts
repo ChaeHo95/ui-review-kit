@@ -50,6 +50,22 @@ describe('mapWithConcurrency', () => {
     expect(results).toEqual(['first', 'second', 'third', 'fourth', 'fifth']);
   });
 
+  it('drains active checks and preserves the first failure without starting queued work', async () => {
+    const started: number[] = [];
+    const first = new Error('first check failed');
+    let drained = false;
+    const result = mapWithConcurrency([0, 1, 2], 2, async (item) => {
+      started.push(item);
+      if (item === 0) throw first;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      drained = true;
+      throw new Error('second check failed');
+    });
+    await expect(result).rejects.toBe(first);
+    expect(drained).toBe(true);
+    expect(started).toEqual([0, 1]);
+  });
+
   it('handles empty inputs and rejects invalid concurrency values', async () => {
     expect(await mapWithConcurrency([], 2, async () => 1)).toEqual([]);
     await expect(mapWithConcurrency([1], 0, async (x) => x)).rejects.toThrow(/Invalid concurrency/);

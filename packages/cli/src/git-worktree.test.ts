@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -147,6 +147,38 @@ describe('git worktree local auto-compare runner', () => {
     await expect(fetch(`${observedBaseUrl}/`)).rejects.toThrow();
     await expect(fetch(`${observedHeadUrl}/`)).rejects.toThrow();
   });
+
+  it('links root and package dependencies from a detached checkout with spaces', async () => {
+    const root = createTempGitRepo();
+    const subdir = path.join('packages', 'web app');
+    const cwd = path.join(root, subdir);
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(path.join(cwd, 'index.html'), 'package base');
+    runGit(['add', subdir], root);
+    runGit(['commit', '-m', 'add package'], root);
+    runGit(['checkout', '--detach', 'HEAD'], root);
+    for (const dir of [root, cwd]) mkdirSync(path.join(dir, 'node_modules'));
+    writeFileSync(path.join(cwd, 'index.html'), 'package head');
+    await withGitWorktreeServers(
+      {
+        cwd,
+        baseRef: 'HEAD',
+        serveCmd: 'node ../../server.mjs {port}',
+        readyTimeoutMs: 10000,
+      },
+      async ({ worktreeDir, baseUrl, headUrl }) => {
+        for (const relative of ['node_modules', path.join(subdir, 'node_modules')]) {
+          expect(realpathSync(path.join(worktreeDir, relative))).toBe(
+            realpathSync(path.join(root, relative)),
+          );
+        }
+        expect(await (await fetch(baseUrl)).text()).toBe('package base');
+        expect(await (await fetch(headUrl)).text()).toBe('package head');
+      },
+    );
+    expect(countWorktrees(root)).toBe(1);
+    expect(existsSync(path.join(cwd, 'node_modules'))).toBe(true);
+  }, 20000);
 
   it('removes the worktree and signal listeners after setup fails', async () => {
     const cwd = createTempGitRepo();

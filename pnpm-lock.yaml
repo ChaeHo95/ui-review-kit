@@ -211,6 +211,15 @@ importers:
       '@ui-review-kit/core':
         specifier: workspace:*
         version: link:../core
+      pixelmatch:
+        specifier: ^8.0.0
+        version: 8.0.0
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

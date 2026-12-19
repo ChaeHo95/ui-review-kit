@@ -1,4 +1,15 @@
-import { SCHEMA_VERSION } from '@ui-review-kit/core';
+import { spawn } from 'node:child_process';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  SCHEMA_VERSION,
+  runReview,
+  type ReviewReport,
+  type ReviewSummary,
+} from '@ui-review-kit/core';
+import { CliUsageError, parseCliArgs, type FailOnMode, type ParseArgsEnv } from './parse-args.js';
+import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 
 export const CLI_VERSION = '0.1.0';
 
@@ -6,6 +17,212 @@ export function formatVersion(): string {
   return `ui-review-kit v${CLI_VERSION} (schema ${SCHEMA_VERSION})`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  console.log(formatVersion());
+export function formatHelp(): string {
+  return [
+    'Usage: ui-review-kit --base <url> --head <url> [options]',
+    'Alias: urk --base <url> --head <url> [options]',
+    '',
+    'Options:',
+    '  --base <url>         Base environment URL (http:// or https://, required)',
+    '  --head <url>         Head environment URL (http:// or https://, required)',
+    '  --routes <list>      Comma-separated routes (default: /)',
+    '  --viewports <list>   Comma-separated viewports: desktop,mobile (default: desktop,mobile)',
+    '  --out <dir>          Output directory for report.json and report.html (default: .ui-review-kit)',
+    '  --fail-on <mode>     Exit 1 policy: none, regressions, visual (default: regressions)',
+    '  --open               Open report.html in the default browser',
+    '  --no-open            Do not open report.html automatically',
+    '  --timeout <ms>       Navigation timeout per route in ms (default: 15000)',
+    '  --json               Print compact JSON summary to stdout',
+    '  --help, -h           Show this help message',
+    '  --version, -v        Show CLI version',
+  ].join('\n');
+}
+
+export function determineExitCode(summary: ReviewSummary, failOn: FailOnMode): 0 | 1 {
+  if (failOn === 'none') {
+    return 0;
+  }
+  if (failOn === 'visual') {
+    return summary.status === 'fail' || summary.visualChanges > 0 ? 1 : 0;
+  }
+  return summary.status === 'fail' ? 1 : 0;
+}
+
+export function formatTerminalSummary(
+  report: ReviewReport,
+  reportJsonPath: string,
+  reportHtmlPath: string,
+): string {
+  const { summary } = report;
+  const lines = [
+    `ui-review-kit summary: ${summary.status.toUpperCase()}`,
+    `Base: ${report.baseUrl}`,
+    `Head: ${report.headUrl}`,
+    `Checks: ${summary.totalChecks} | Visual changes: ${summary.visualChanges} | Console errors: ${summary.newConsoleErrors} | Layout issues: ${summary.newLayoutIssues} | Network regressions: ${summary.networkRegressions}`,
+    '',
+    'Route checks:',
+  ];
+
+  for (const result of report.results) {
+    const diffPct = `${(result.screenshots.diffRatio * 100).toFixed(2)}%`;
+    const netRegressions = result.networkDiff.statusChanged.filter((c) => c.isRegression).length;
+    lines.push(
+      `  ${result.route} [${result.viewport}] diff=${diffPct} layout=${result.newLayoutIssues.length} console=${result.newConsoleIssues.length} netReg=${netRegressions}`,
+    );
+  }
+
+  lines.push('');
+  lines.push(`JSON report: ${reportJsonPath}`);
+  lines.push(`HTML report: ${reportHtmlPath}`);
+
+  return lines.join('\n');
+}
+
+export function formatJsonSummary(
+  report: ReviewReport,
+  reportJsonPath: string,
+  reportHtmlPath: string,
+): string {
+  const payload = {
+    schemaVersion: report.schemaVersion,
+    createdAt: report.createdAt,
+    baseUrl: report.baseUrl,
+    headUrl: report.headUrl,
+    summary: report.summary,
+    reportJsonPath,
+    reportHtmlPath,
+    results: report.results.map((result) => ({
+      route: result.route,
+      viewport: result.viewport,
+      diffPixels: result.screenshots.diffPixels,
+      diffRatio: result.screenshots.diffRatio,
+      newLayoutIssues: result.newLayoutIssues.length,
+      newConsoleIssues: result.newConsoleIssues.length,
+      networkRegressions: result.networkDiff.statusChanged.filter((c) => c.isRegression).length,
+    })),
+  };
+
+  return JSON.stringify(payload);
+}
+
+export function openReportInBrowser(reportHtmlPath: string): void {
+  const absolutePath = path.resolve(reportHtmlPath);
+  let command: string;
+  let args: string[];
+
+  if (process.platform === 'darwin') {
+    command = 'open';
+    args = [absolutePath];
+  } else if (process.platform === 'win32') {
+    command = 'cmd';
+    args = ['/c', 'start', '', absolutePath];
+  } else {
+    command = 'xdg-open';
+    args = [absolutePath];
+  }
+
+  try {
+    const child = spawn(command, args, {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.on('error', () => undefined);
+    child.unref();
+  } catch {
+    // Ignore browser launch errors so report generation succeeds cleanly.
+  }
+}
+
+export type CliIo = {
+  stdout: (message: string) => void;
+  stderr: (message: string) => void;
+  env?: ParseArgsEnv;
+  templatePath?: string;
+};
+
+export async function runCli(
+  argv: string[],
+  io: CliIo = {
+    stdout: (msg) => console.log(msg),
+    stderr: (msg) => console.error(msg),
+  },
+): Promise<0 | 1 | 2> {
+  let parsed;
+  try {
+    parsed = parseCliArgs(argv, io.env);
+  } catch (error) {
+    if (error instanceof CliUsageError) {
+      io.stderr(`Error: ${error.message}`);
+      io.stderr('Run "ui-review-kit --help" for usage.');
+      return 2;
+    }
+    io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return 2;
+  }
+
+  if (parsed.kind === 'help') {
+    io.stdout(formatHelp());
+    return 0;
+  }
+
+  if (parsed.kind === 'version') {
+    io.stdout(formatVersion());
+    return 0;
+  }
+
+  try {
+    const templateHtml = loadViewerTemplate(io.templatePath);
+    const report = await runReview({
+      baseUrl: parsed.baseUrl,
+      headUrl: parsed.headUrl,
+      routes: parsed.routes,
+      viewports: parsed.viewports,
+      timeoutMs: parsed.timeoutMs,
+    });
+
+    const outDir = path.resolve(parsed.outDir);
+    mkdirSync(outDir, { recursive: true });
+
+    const reportJsonPath = path.join(outDir, 'report.json');
+    const reportHtmlPath = path.join(outDir, 'report.html');
+
+    writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    const renderedHtml = renderReportHtml(templateHtml, report);
+    writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
+
+    if (parsed.json) {
+      io.stdout(formatJsonSummary(report, reportJsonPath, reportHtmlPath));
+    } else {
+      io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath));
+    }
+
+    if (parsed.open) {
+      openReportInBrowser(reportHtmlPath);
+    }
+
+    return determineExitCode(report.summary, parsed.failOn);
+  } catch (error) {
+    io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return 2;
+  }
+}
+
+function isDirectExecution(): boolean {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  try {
+    const resolvedEntry = realpathSync(entry);
+    const resolvedModule = realpathSync(new URL(import.meta.url));
+    return pathToFileURL(resolvedEntry).href === pathToFileURL(resolvedModule).href;
+  } catch {
+    return import.meta.url === pathToFileURL(entry).href;
+  }
+}
+
+if (isDirectExecution()) {
+  void runCli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
 }

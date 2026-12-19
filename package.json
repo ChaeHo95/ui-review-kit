@@ -17,6 +17,7 @@
     "format:check": "prettier --check --ignore-path .gitignore --ignore-path .prettierignore .",
     "typecheck": "pnpm --filter @ui-review-kit/core build && pnpm -r run typecheck",
     "test:commit-rules": "node --test scripts/commit-rules.test.mjs",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "test": "pnpm run test:commit-rules && pnpm -r --if-present run test",
     "build": "pnpm --filter @ui-review-kit/core build && pnpm --filter @ui-review-kit/viewer build && pnpm --filter ui-review-kit build && pnpm --filter @ui-review-kit/demo-app build",
     "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test"

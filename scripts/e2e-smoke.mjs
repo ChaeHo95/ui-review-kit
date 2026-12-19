@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const demoAppDir = path.join(repoRoot, 'examples/demo-app');
+const viteBinPath = path.join(demoAppDir, 'node_modules/vite/bin/vite.js');
+const cliBinPath = path.join(repoRoot, 'packages/cli/dist/index.js');
+const viewerTemplatePath = path.join(repoRoot, 'packages/cli/dist/viewer-template.html');
+
+assert.ok(existsSync(cliBinPath), `Built CLI not found at ${cliBinPath}. Run "pnpm run build".`);
+assert.ok(
+  existsSync(viewerTemplatePath),
+  `Bundled viewer template not found at ${viewerTemplatePath}. Run "pnpm run build".`,
+);
+assert.ok(existsSync(viteBinPath), `Vite binary not found at ${viteBinPath}.`);
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Failed to allocate a free TCP port.')));
+        return;
+      }
+      const { port } = address;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForServer(url, getLogs, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        return;
+      }
+    } catch {
+      // Server not ready yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Timed out waiting for server at ${url}\nLogs:\n${getLogs()}`);
+}
+
+function startDemoServer(variant, port) {
+  const logs = [];
+  const child = spawn(
+    process.execPath,
+    [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    {
+      cwd: demoAppDir,
+      env: { ...process.env, VITE_DEMO_VARIANT: variant },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  child.stdout?.on('data', (chunk) => logs.push(String(chunk)));
+  child.stderr?.on('data', (chunk) => logs.push(String(chunk)));
+  return { child, getLogs: () => logs.join('') };
+}
+
+const [basePort, headPort] = await Promise.all([getFreePort(), getFreePort()]);
+const baseUrl = `http://127.0.0.1:${basePort}`;
+const headUrl = `http://127.0.0.1:${headPort}`;
+
+const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-e2e-'));
+const baseServer = startDemoServer('base', basePort);
+const headServer = startDemoServer('head', headPort);
+
+try {
+  await Promise.all([
+    waitForServer(`${baseUrl}/`, baseServer.getLogs),
+    waitForServer(`${headUrl}/`, headServer.getLogs),
+  ]);
+
+  const failOutDir = path.join(tempDir, 'base-vs-head');
+  const failRun = spawnSync(
+    process.execPath,
+    [
+      cliBinPath,
+      '--base',
+      baseUrl,
+      '--head',
+      headUrl,
+      '--routes',
+      '/,/pricing',
+      '--out',
+      failOutDir,
+      '--no-open',
+      '--json',
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+
+  assert.equal(
+    failRun.status,
+    1,
+    `Expected exit code 1 for base vs head regressions, got ${failRun.status}.\nstderr: ${failRun.stderr}\nstdout: ${failRun.stdout}`,
+  );
+
+  const jsonOutput = JSON.parse(failRun.stdout);
+  assert.equal(jsonOutput.summary.status, 'fail');
+  assert.ok(jsonOutput.summary.visualChanges > 0);
+  assert.ok(jsonOutput.summary.newConsoleErrors > 0);
+  assert.ok(jsonOutput.summary.newLayoutIssues > 0);
+  assert.ok(jsonOutput.summary.networkRegressions > 0);
+
+  const failJsonPath = path.join(failOutDir, 'report.json');
+  const failHtmlPath = path.join(failOutDir, 'report.html');
+  assert.ok(existsSync(failJsonPath), 'Missing fail report.json');
+  assert.ok(existsSync(failHtmlPath), 'Missing fail report.html');
+
+  const reportJson = JSON.parse(readFileSync(failJsonPath, 'utf8'));
+  assert.equal(reportJson.schemaVersion, '0.1');
+  assert.equal(reportJson.summary.status, 'fail');
+
+  const reportHtml = readFileSync(failHtmlPath, 'utf8');
+  assert.ok(reportHtml.includes('window.__UI_REVIEW_KIT_REPORT__='));
+  assert.ok(!reportHtml.includes('<!--__UI_REVIEW_KIT_REPORT__-->'));
+
+  const { chromium } = await import(
+    pathToFileURL(path.join(repoRoot, 'packages/cli/node_modules/playwright/index.mjs')).href
+  );
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    await page.goto(pathToFileURL(failHtmlPath).href, { waitUntil: 'load' });
+    const bodyText = await page.locator('body').innerText();
+    assert.equal(
+      pageErrors.length,
+      0,
+      `Unexpected page errors in report.html: ${pageErrors.join('; ')}`,
+    );
+    assert.ok(bodyText.includes('ui-review-kit report'), 'Missing report title in rendered HTML');
+    assert.ok(bodyText.includes('FAIL'), 'Missing FAIL badge in rendered HTML');
+    assert.ok(bodyText.includes('/pricing'), 'Missing /pricing route in rendered HTML');
+  } finally {
+    await browser.close();
+  }
+
+  const passOutDir = path.join(tempDir, 'base-vs-base');
+  const passRun = spawnSync(
+    process.execPath,
+    [
+      cliBinPath,
+      '--base',
+      baseUrl,
+      '--head',
+      baseUrl,
+      '--routes',
+      '/,/pricing',
+      '--out',
+      passOutDir,
+      '--no-open',
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+
+  assert.equal(
+    passRun.status,
+    0,
+    `Expected exit code 0 for base vs base, got ${passRun.status}.\nstderr: ${passRun.stderr}`,
+  );
+  assert.ok(passRun.stdout.includes('ui-review-kit summary: PASS'));
+  const passReportJson = JSON.parse(readFileSync(path.join(passOutDir, 'report.json'), 'utf8'));
+  assert.equal(passReportJson.summary.status, 'pass');
+  assert.ok(existsSync(path.join(passOutDir, 'report.html')));
+
+  const invalidRun = spawnSync(
+    process.execPath,
+    [cliBinPath, '--base', 'file:///etc/passwd', '--head', baseUrl],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(
+    invalidRun.status,
+    2,
+    `Expected exit code 2 for invalid URL, got ${invalidRun.status}`,
+  );
+
+  console.log(
+    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, standalone report.html verified.',
+  );
+} finally {
+  baseServer.child.kill('SIGTERM');
+  headServer.child.kill('SIGTERM');
+  rmSync(tempDir, { recursive: true, force: true });
+}

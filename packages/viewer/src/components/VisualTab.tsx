@@ -67,6 +67,8 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
   const [sideBySideHighlight, setSideBySideHighlight] = useState<boolean>(false);
   const [lightbox, setLightbox] = useState<LightboxView | null>(null);
 
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -74,14 +76,21 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
     if (!lightbox) {
       return;
     }
+    const previous = document.activeElement;
+    closeRef.current?.focus();
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        const target = document.activeElement === closeRef.current ? scrollRef : closeRef;
+        target.current?.focus();
+      } else if (event.key === 'Escape') {
         setLightbox(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      if (previous instanceof HTMLElement) previous.focus();
     };
   }, [lightbox]);
 
@@ -561,13 +570,14 @@ export function VisualTab({ screenshots, route, viewport, viewportWidth }: Visua
               <button
                 type="button"
                 className="mode-button"
+                ref={closeRef}
                 aria-label="Close zoom modal"
                 onClick={() => setLightbox(null)}
               >
                 Close
               </button>
             </div>
-            <div className="lightbox-body">
+            <div className="lightbox-body" ref={scrollRef} tabIndex={0}>
               <div
                 className={`lightbox-canvas ${lightbox.maskOnly ? 'overlay-stage--mask-only' : ''}`}
                 style={{ width: `${screenshots.width}px` }}

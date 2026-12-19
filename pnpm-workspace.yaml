@@ -1,4 +1,4 @@
 strictDepBuilds: true
 packages:
-  - "packages/*"
-  - "examples/*"
+  - 'packages/*'
+  - 'examples/*'

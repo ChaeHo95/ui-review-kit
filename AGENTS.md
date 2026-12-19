@@ -3,6 +3,7 @@
 Engineering, Git, commit, pull request, and documentation guidelines for `ui-review-kit`.
 
 ## 1. Work principles
+
 - Read `AGENTS.md` and check `git status` before changing files.
 - Keep confirmed facts, assumptions, and unverified items separate.
 - Scope each change strictly to the active task or pull request. Do not mix unrelated refactors, dependency swaps, or environment changes.
@@ -10,6 +11,7 @@ Engineering, Git, commit, pull request, and documentation guidelines for `ui-rev
 - Keep root documentation limited to `README.md` and `AGENTS.md`. Do not commit temporary analysis, report, or handoff markdown files.
 
 ## 2. Package manager and runtime
+
 - Use `pnpm` only and commit `pnpm-lock.yaml`. Never use `npm`, `yarn`, or `bun`.
 - Pin the Node major version in `.nvmrc` and match `package.json#engines`.
 - Pin the exact `pnpm` version in `package.json#packageManager`.
@@ -19,6 +21,7 @@ Engineering, Git, commit, pull request, and documentation guidelines for `ui-rev
 - Use `pnpm install --frozen-lockfile` in CI.
 
 ## 3. Monorepo structure and TypeScript standards
+
 - Root `package.json` must be private: `"name": "ui-review-kit-workspace"`, `"private": true`, `"license": "MIT"`, `"type": "module"`.
 - Publishable CLI package lives in `packages/cli` with `"name": "ui-review-kit"`.
 - Keep package boundaries strict:
@@ -38,6 +41,7 @@ Engineering, Git, commit, pull request, and documentation guidelines for `ui-rev
   - Keep `.editorconfig` and `.gitattributes` (`* text=auto eol=lf`).
 
 ## 4. Reliability, security, and hygiene
+
 - Never commit secrets, tokens, `.env` files, build outputs (`dist/`, `build/`), `.pnpm-store/`, or test artifacts.
 - Validate target URLs in `packages/core` and `packages/cli` to allow `http:` and `https:` protocols only.
 - Escape untrusted strings (console logs, selectors, URLs, API keys) when serializing `ReviewReport` JSON into `report.html`. Never leave unescaped `</script>`, `<!--`, `U+2028`, or `U+2029` inside inline script blocks.
@@ -45,6 +49,7 @@ Engineering, Git, commit, pull request, and documentation guidelines for `ui-rev
 - Do not swallow errors silently or report a failed check as passed.
 
 ## 5. Git and pull request workflow
+
 - After the initial bootstrap commit on `main`, never commit or push directly to `main`.
 - Develop every change on its own branch (`chore/<topic>`, `feat/<topic>`, `fix/<topic>`, `docs/<topic>`) and open a Pull Request following `.github/pull_request_template.md`.
 - Inspect `git status --short` and `git diff --staged` before every commit.
@@ -55,6 +60,7 @@ Engineering, Git, commit, pull request, and documentation guidelines for `ui-rev
 - In GitHub Actions workflows, use minimal `permissions` (`contents: read`) and pass untrusted metadata (such as commit SHAs or PR fields) through `env:` variables instead of direct shell interpolation.
 
 ## 6. Commit message rules
+
 Required format:
 
     type(scope): English summary
@@ -74,7 +80,9 @@ Required format:
 - Enforce these rules via `scripts/commit-rules.mjs`, `commitlint.config.mjs` (`defaultIgnores: false`), and unit tests in `scripts/commit-rules.test.mjs`.
 
 ## 7. Technical writing rules
+
 Apply these rules to commit messages, pull request descriptions, `README.md`, and code comments:
+
 - Write clear, direct English using straight quotes (`"`, `'`), Sentence case headings, and consistent American English spelling.
 - Put the main change or conclusion first, followed by concrete details supported by the diff.
 - State trade-offs, scope limits, and unverified paths directly.
@@ -82,6 +90,7 @@ Apply these rules to commit messages, pull request descriptions, `README.md`, an
 - Use imperative mood in commit headers (`add horizontal overflow detector`) and concrete subjects with active verbs in PR prose (`adds`, `splits`, `fixes`, `removes`).
 
 ## 8. Verification and completion rules
+
 - Run `pnpm run check` and `pnpm run build` (once package build scripts exist) before opening or updating any PR.
 - Add meaningful unit or integration tests for new logic. Never add placeholder scripts that pass without checking anything.
 - Distinguish unit tests, mocked tests, and real browser runs clearly in verification reports.

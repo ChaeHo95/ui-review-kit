@@ -9,7 +9,16 @@ It opens a `base` URL and a `head` URL in Playwright across desktop (`1440x900`)
 
 ## Quick start
 
-Install Node 22 and Chromium for Playwright, then compare two running `http://` or `https://` URLs:
+Install Node 20+ and Chromium for Playwright, then compare two running `http://` or `https://` URLs:
+
+```bash
+npx ui-review-kit \
+  --base http://127.0.0.1:4173 \
+  --head http://127.0.0.1:4174 \
+  --routes /,/pricing
+```
+
+With `pnpm`:
 
 ```bash
 pnpm dlx ui-review-kit \
@@ -21,7 +30,9 @@ pnpm dlx ui-review-kit \
 You can also invoke the short alias `urk`. If Playwright Chromium is not installed yet, run:
 
 ```bash
-pnpm exec playwright install chromium
+npx playwright install chromium
+# or with pnpm:
+pnpm dlx playwright install chromium
 ```
 
 To try the built-in fixture app from this repository:
@@ -58,11 +69,11 @@ pnpm run test:e2e
 
 ## Exit codes
 
-| Exit code | Meaning                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| `0`       | Review completed without breaching `--fail-on`.                                                               |
-| `1`       | Review breached `--fail-on` (`regressions`: `summary.status === 'fail'`; `visual`: `summary.status === 'fail' |     | summary.visualChanges > 0`). |
-| `2`       | Invalid CLI arguments, unsupported URL protocol, missing browser binary, or runtime failure.                  |
+| Exit code | Meaning                                                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Review completed without breaching `--fail-on`.                                                                                                 |
+| `1`       | Review breached `--fail-on` (`regressions`: `summary.status === 'fail'`; `visual`: `summary.status === 'fail'` or `summary.visualChanges > 0`). |
+| `2`       | Invalid CLI arguments, unsupported URL protocol, missing browser binary, or runtime failure.                                                    |
 
 ## Comparison
 

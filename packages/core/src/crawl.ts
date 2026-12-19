@@ -1,0 +1,218 @@
+import type { Browser } from 'playwright';
+import {
+  launchReviewBrowser,
+  normalizeRoute,
+  resolveRouteUrl,
+  validateTargetUrl,
+} from './collect.js';
+import { DEFAULT_TIMEOUT_MS } from './run-review.js';
+
+export const DEFAULT_MAX_ROUTES = 10;
+
+const STATIC_ASSET_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.ico',
+  '.pdf',
+  '.zip',
+  '.css',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.map',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.mp4',
+  '.webm',
+  '.mp3',
+  '.xml',
+  '.json',
+]);
+
+const SKIPPED_SCHEMES = /^(mailto|tel|javascript|data|blob):/i;
+
+export type DiscoverRoutesOptions = {
+  seedRoutes?: string[];
+  maxRoutes?: number;
+  timeoutMs?: number;
+  storageState?: string;
+  headers?: Record<string, string>;
+  browser?: Browser;
+};
+
+function hasStaticExtension(pathname: string): boolean {
+  const lastSegment = pathname.split('/').pop() ?? '';
+  const dotIndex = lastSegment.lastIndexOf('.');
+  if (dotIndex <= 0) {
+    return false;
+  }
+  const ext = lastSegment.slice(dotIndex).toLowerCase();
+  return STATIC_ASSET_EXTENSIONS.has(ext);
+}
+
+export function normalizeCrawledPathname(pathname: string): string {
+  const normalized = normalizeRoute(pathname);
+  if (normalized.length > 1) {
+    return normalized.replace(/\/+$/, '') || '/';
+  }
+  return normalized;
+}
+
+export function extractSameOriginRoutes(
+  pageUrl: string,
+  rawHrefs: string[],
+  options: { baseOrigin?: string; maxRoutes?: number } = {},
+): string[] {
+  const current = new URL(pageUrl);
+  const targetOrigin = options.baseOrigin ?? current.origin;
+  const maxRoutes = options.maxRoutes ?? Number.POSITIVE_INFINITY;
+
+  const routes: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawHref of rawHrefs) {
+    const trimmed = rawHref.trim();
+    if (trimmed.length === 0 || trimmed.startsWith('#') || SKIPPED_SCHEMES.test(trimmed)) {
+      continue;
+    }
+
+    let resolved: URL;
+    try {
+      resolved = new URL(trimmed, current);
+    } catch {
+      continue;
+    }
+
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+      continue;
+    }
+    if (resolved.origin !== targetOrigin) {
+      continue;
+    }
+
+    const pathname = normalizeCrawledPathname(resolved.pathname);
+    if (hasStaticExtension(pathname)) {
+      continue;
+    }
+
+    if (!seen.has(pathname)) {
+      seen.add(pathname);
+      routes.push(pathname);
+      if (routes.length >= maxRoutes) {
+        break;
+      }
+    }
+  }
+
+  return routes;
+}
+
+export function normalizeMaxRoutes(maxRoutes: number | undefined): number {
+  if (maxRoutes === undefined) {
+    return DEFAULT_MAX_ROUTES;
+  }
+  if (!Number.isSafeInteger(maxRoutes) || maxRoutes <= 0) {
+    throw new Error(`Invalid maxRoutes value "${String(maxRoutes)}". Provide a positive integer.`);
+  }
+  return maxRoutes;
+}
+
+export async function discoverRoutes(
+  baseUrl: string,
+  options: DiscoverRoutesOptions = {},
+): Promise<string[]> {
+  const validatedBaseUrl = validateTargetUrl(baseUrl, 'target');
+  const baseOrigin = new URL(validatedBaseUrl).origin;
+  const maxRoutes = normalizeMaxRoutes(options.maxRoutes);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  const rawSeeds = options.seedRoutes && options.seedRoutes.length > 0 ? options.seedRoutes : ['/'];
+  const discovered: string[] = [];
+  const seen = new Set<string>();
+  const queue: string[] = [];
+
+  for (const rawSeed of rawSeeds) {
+    const normalized = normalizeRoute(rawSeed);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      discovered.push(normalized);
+      queue.push(normalized);
+      if (discovered.length >= maxRoutes) {
+        return discovered;
+      }
+    }
+  }
+
+  const ownsBrowser = options.browser === undefined;
+  const browser = options.browser ?? (await launchReviewBrowser());
+  const hasHeaders = options.headers !== undefined && Object.keys(options.headers).length > 0;
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
+      ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
+    });
+
+    try {
+      const page = await context.newPage();
+
+      while (queue.length > 0 && discovered.length < maxRoutes) {
+        const currentRoute = queue.shift();
+        if (currentRoute === undefined) {
+          break;
+        }
+
+        const targetUrl = resolveRouteUrl(validatedBaseUrl, currentRoute);
+        try {
+          await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+        } catch (error) {
+          // Propagate navigation failure on the initial seed route; skip broken secondary links.
+          if (currentRoute === discovered[0]) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });
+          }
+          continue;
+        }
+
+        await page
+          .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 2000) })
+          .catch(() => undefined);
+
+        const rawHrefs = await page
+          .evaluate(() =>
+            Array.from(document.querySelectorAll('a[href]')).map(
+              (anchor) => anchor.getAttribute('href') ?? '',
+            ),
+          )
+          .catch(() => [] as string[]);
+
+        const foundRoutes = extractSameOriginRoutes(page.url(), rawHrefs, { baseOrigin });
+        for (const found of foundRoutes) {
+          if (!seen.has(found)) {
+            seen.add(found);
+            discovered.push(found);
+            queue.push(found);
+            if (discovered.length >= maxRoutes) {
+              break;
+            }
+          }
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (ownsBrowser) {
+      await browser.close();
+    }
+  }
+
+  return discovered;
+}

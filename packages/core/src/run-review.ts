@@ -7,6 +7,7 @@ import {
   type CollectPageOptions,
 } from './collect.js';
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
+import { discoverRoutes } from './crawl.js';
 import {
   computeSummary,
   diffConsoleIssues,
@@ -31,6 +32,8 @@ export type RunReviewOptions = {
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
+  crawl?: boolean;
+  maxRoutes?: number;
 };
 
 type ReviewTask = {
@@ -44,7 +47,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   const validatedBaseUrl = validateTargetUrl(options.baseUrl, 'base');
   const validatedHeadUrl = validateTargetUrl(options.headUrl, 'head');
 
-  const routes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
+  const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
     normalizeRoute,
   );
   const viewports: ViewportPreset[] =
@@ -59,19 +62,31 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
   };
 
-  const tasks: ReviewTask[] = [];
-  for (const route of routes) {
-    const routeBaseUrl = resolveRouteUrl(validatedBaseUrl, route);
-    const routeHeadUrl = resolveRouteUrl(validatedHeadUrl, route);
-    for (const viewport of viewports) {
-      tasks.push({ route, viewport, routeBaseUrl, routeHeadUrl });
-    }
-  }
-
   const browser = await launchReviewBrowser();
+  let routes = seedRoutes;
   let results: RouteDiffResult[];
 
   try {
+    if (options.crawl) {
+      routes = await discoverRoutes(validatedHeadUrl, {
+        browser,
+        seedRoutes,
+        timeoutMs,
+        ...(options.maxRoutes !== undefined ? { maxRoutes: options.maxRoutes } : {}),
+        ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
+        ...(options.headers !== undefined ? { headers: options.headers } : {}),
+      });
+    }
+
+    const tasks: ReviewTask[] = [];
+    for (const route of routes) {
+      const routeBaseUrl = resolveRouteUrl(validatedBaseUrl, route);
+      const routeHeadUrl = resolveRouteUrl(validatedHeadUrl, route);
+      for (const viewport of viewports) {
+        tasks.push({ route, viewport, routeBaseUrl, routeHeadUrl });
+      }
+    }
+
     results = await mapWithConcurrency(tasks, concurrency, async (task) => {
       const baseSnapshot = await collectPageSnapshot(
         browser,

@@ -1,0 +1,220 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ServerStartError, withGitWorktreeServers } from './git-worktree.js';
+import { classifyCliError } from './json-output.js';
+
+const tempDirs: string[] = [];
+
+function gitEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Test User',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test User',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+}
+
+function runGit(args: string[], cwd: string): string {
+  const result = spawnSync('git', args, {
+    cwd,
+    env: gitEnv(),
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr || result.stdout}`);
+  }
+  return (result.stdout ?? '').trim();
+}
+
+function createTempGitRepo(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'urk-git-wt-test-'));
+  tempDirs.push(dir);
+
+  runGit(['init', '-b', 'main'], dir);
+
+  // Tiny zero-dependency HTTP server that reads index.html from its cwd and accepts {port} or PORT.
+  writeFileSync(
+    path.join(dir, 'server.mjs'),
+    [
+      "import { readFileSync } from 'node:fs';",
+      "import { createServer } from 'node:http';",
+      "import path from 'node:path';",
+      'const port = Number(process.argv[2] || process.env.PORT);',
+      'const server = createServer((req, res) => {',
+      "  const target = req.url === '/marker' ? 'marker.txt' : 'index.html';",
+      "  try { const body = readFileSync(path.join(process.cwd(), target), 'utf8'); res.writeHead(200, { 'content-type': 'text/html' }); res.end(body); }",
+      "  catch { res.writeHead(404); res.end('not found'); }",
+      '});',
+      "server.listen(port, '127.0.0.1', () => { console.log('listening on ' + port); });",
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(path.join(dir, 'index.html'), '<h1>Base Version</h1>', 'utf8');
+
+  runGit(['add', '.'], dir);
+  runGit(['commit', '-m', 'initial'], dir);
+
+  // Modify working tree without committing so HEAD (main) differs from working tree.
+  writeFileSync(path.join(dir, 'index.html'), '<h1>Head Working Tree</h1>', 'utf8');
+
+  return dir;
+}
+
+function countWorktrees(repoDir: string): number {
+  const output = runGit(['worktree', 'list', '--porcelain'], repoDir);
+  return output.split('\n').filter((line) => line.startsWith('worktree ')).length;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('git worktree local auto-compare runner', () => {
+  it('starts base worktree and head servers, runs callback, and cleans up servers and worktree', async () => {
+    const repoDir = createTempGitRepo();
+    let observedBaseUrl = '';
+    let observedHeadUrl = '';
+    let observedWorktreeDir = '';
+
+    const result = await withGitWorktreeServers(
+      {
+        cwd: repoDir,
+        baseRef: 'main',
+        serveCmd: `"${process.execPath}" server.mjs {port}`,
+        readyPath: '/',
+        readyTimeoutMs: 10000,
+      },
+      async ({ baseUrl, headUrl, worktreeDir }) => {
+        observedBaseUrl = baseUrl;
+        observedHeadUrl = headUrl;
+        observedWorktreeDir = worktreeDir;
+
+        expect(existsSync(worktreeDir)).toBe(true);
+        expect(countWorktrees(repoDir)).toBe(2);
+
+        const baseHtml = await (await fetch(`${baseUrl}/`)).text();
+        const headHtml = await (await fetch(`${headUrl}/`)).text();
+        expect(baseHtml).toContain('Base Version');
+        expect(headHtml).toContain('Head Working Tree');
+        return 'ok';
+      },
+    );
+
+    expect(result).toBe('ok');
+    expect(existsSync(observedWorktreeDir)).toBe(false);
+    expect(countWorktrees(repoDir)).toBe(1);
+
+    await expect(fetch(`${observedBaseUrl}/`)).rejects.toThrow();
+    await expect(fetch(`${observedHeadUrl}/`)).rejects.toThrow();
+  });
+
+  it('cleans up servers and worktree even when the comparison callback throws', async () => {
+    const repoDir = createTempGitRepo();
+    let observedBaseUrl = '';
+    let observedHeadUrl = '';
+    let observedWorktreeDir = '';
+
+    await expect(
+      withGitWorktreeServers(
+        {
+          cwd: repoDir,
+          baseRef: 'main',
+          serveCmd: `"${process.execPath}" server.mjs`,
+          readyTimeoutMs: 10000,
+        },
+        async ({ baseUrl, headUrl, worktreeDir }) => {
+          observedBaseUrl = baseUrl;
+          observedHeadUrl = headUrl;
+          observedWorktreeDir = worktreeDir;
+          throw new Error('simulated comparison failure');
+        },
+      ),
+    ).rejects.toThrow('simulated comparison failure');
+
+    expect(existsSync(observedWorktreeDir)).toBe(false);
+    expect(countWorktrees(repoDir)).toBe(1);
+    await expect(fetch(`${observedBaseUrl}/`)).rejects.toThrow();
+    await expect(fetch(`${observedHeadUrl}/`)).rejects.toThrow();
+  });
+
+  it('runs optional baseSetupCmd inside the temporary base worktree before serving', async () => {
+    const repoDir = createTempGitRepo();
+
+    await withGitWorktreeServers(
+      {
+        cwd: repoDir,
+        baseRef: 'main',
+        baseSetupCmd: `"${process.execPath}" -e "require('node:fs').writeFileSync('marker.txt', 'setup-ran')"`,
+        serveCmd: `"${process.execPath}" server.mjs {port}`,
+        readyPath: '/marker',
+        readyTimeoutMs: 10000,
+      },
+      async ({ baseUrl }) => {
+        const marker = await (await fetch(`${baseUrl}/marker`)).text();
+        expect(marker).toBe('setup-ran');
+      },
+    );
+
+    expect(countWorktrees(repoDir)).toBe(1);
+  });
+
+  it('throws ServerStartError with hint for an invalid baseRef or crashing serveCmd and leaves zero worktrees', async () => {
+    const repoDir = createTempGitRepo();
+
+    let badRefError: unknown;
+    try {
+      await withGitWorktreeServers(
+        {
+          cwd: repoDir,
+          baseRef: 'does-not-exist-ref',
+          serveCmd: `"${process.execPath}" server.mjs {port}`,
+          readyTimeoutMs: 5000,
+        },
+        async () => undefined,
+      );
+    } catch (error) {
+      badRefError = error;
+    }
+
+    expect(badRefError).toBeInstanceOf(ServerStartError);
+    const classifiedBadRef = classifyCliError(badRefError);
+    expect(classifiedBadRef.exitCode).toBe(2);
+    expect(classifiedBadRef.error.code).toBe('SERVER_START_FAILED');
+    expect(classifiedBadRef.error.hint.length).toBeGreaterThan(0);
+    expect(countWorktrees(repoDir)).toBe(1);
+
+    let crashError: unknown;
+    try {
+      await withGitWorktreeServers(
+        {
+          cwd: repoDir,
+          baseRef: 'main',
+          serveCmd: `"${process.execPath}" -e "console.error('Cannot find module missing-dep'); process.exit(1)"`,
+          readyTimeoutMs: 5000,
+        },
+        async () => undefined,
+      );
+    } catch (error) {
+      crashError = error;
+    }
+
+    expect(crashError).toBeInstanceOf(ServerStartError);
+    const classifiedCrash = classifyCliError(crashError);
+    expect(classifiedCrash.exitCode).toBe(2);
+    expect(classifiedCrash.error.code).toBe('SERVER_START_FAILED');
+    expect(classifiedCrash.error.message).toContain('Cannot find module missing-dep');
+    expect(classifiedCrash.error.hint).toContain('--base-setup-cmd');
+    expect(countWorktrees(repoDir)).toBe(1);
+  });
+});

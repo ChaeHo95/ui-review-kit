@@ -27,6 +27,14 @@ export {
 } from './collect.js';
 export { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
 export {
+  DEFAULT_MAX_ROUTES,
+  discoverRoutes,
+  extractSameOriginRoutes,
+  normalizeCrawledPathname,
+  normalizeMaxRoutes,
+  type DiscoverRoutesOptions,
+} from './crawl.js';
+export {
   classifyConsoleSource,
   computeSummary,
   diffConsoleIssues,

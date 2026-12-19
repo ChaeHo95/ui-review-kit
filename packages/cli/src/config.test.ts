@@ -450,4 +450,46 @@ describe('config file loading and CLI merging', () => {
       ),
     ).toThrow(CliUsageError);
   });
+
+  it('supports crawl, maxRoutes, and baseRef worktree options in config and rejects baseRef + base/head conflict', () => {
+    const dir = createTempDir();
+    writeFileSync(
+      path.join(dir, DEFAULT_CONFIG_FILENAME),
+      JSON.stringify({
+        baseRef: 'main',
+        serveCmd: 'pnpm dev --port {port}',
+        baseSetupCmd: 'pnpm install --prefer-offline',
+        readyPath: '/health',
+        readyTimeout: 45000,
+        crawl: true,
+        maxRoutes: 6,
+        routes: ['/'],
+      }),
+      'utf8',
+    );
+
+    const parsed = parseCliArgs([], { cwd: dir, isCI: true, isTTY: false });
+    expect(parsed.kind).toBe('git-ref');
+    if (parsed.kind === 'git-ref') {
+      expect(parsed.baseRef).toBe('main');
+      expect(parsed.serveCmd).toBe('pnpm dev --port {port}');
+      expect(parsed.baseSetupCmd).toBe('pnpm install --prefer-offline');
+      expect(parsed.readyPath).toBe('/health');
+      expect(parsed.readyTimeoutMs).toBe(45000);
+      expect(parsed.crawl).toBe(true);
+      expect(parsed.maxRoutes).toBe(6);
+    }
+
+    const conflictPath = path.join(dir, 'conflict.json');
+    writeFileSync(
+      conflictPath,
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        baseRef: 'main',
+      }),
+      'utf8',
+    );
+    expect(() => loadConfigFile(conflictPath)).toThrow(ConfigError);
+  });
 });

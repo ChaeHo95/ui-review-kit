@@ -16,7 +16,14 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   '$schema',
   'base',
   'head',
+  'baseRef',
+  'serveCmd',
+  'baseSetupCmd',
+  'readyPath',
+  'readyTimeout',
   'routes',
+  'crawl',
+  'maxRoutes',
   'viewports',
   'out',
   'markdownOut',
@@ -34,7 +41,14 @@ const VALID_FAIL_ON = new Set<FailOnMode>(['none', 'regressions', 'visual']);
 export type ReviewConfig = {
   base?: string;
   head?: string;
+  baseRef?: string;
+  serveCmd?: string;
+  baseSetupCmd?: string;
+  readyPath?: string;
+  readyTimeout?: number;
   routes?: string[];
+  crawl?: boolean;
+  maxRoutes?: number;
   viewports?: ViewportPreset[];
   out?: string;
   markdownOut?: string;
@@ -152,7 +166,8 @@ function validateViewportsField(value: unknown, filePath: string): ViewportPrese
 
 function validateNonEmptyStringField(
   value: unknown,
-  field: 'out' | 'markdownOut' | 'storageState',
+  field:
+    'out' | 'markdownOut' | 'storageState' | 'baseRef' | 'serveCmd' | 'baseSetupCmd' | 'readyPath',
   filePath: string,
 ): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -174,11 +189,11 @@ function validateFailOnField(value: unknown, filePath: string): FailOnMode {
 
 function validatePositiveIntField(
   value: unknown,
-  field: 'timeout' | 'concurrency',
+  field: 'timeout' | 'concurrency' | 'maxRoutes' | 'readyTimeout',
   filePath: string,
 ): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
-    const suffix = field === 'timeout' ? ' in milliseconds' : '';
+    const suffix = field === 'timeout' || field === 'readyTimeout' ? ' in milliseconds' : '';
     throw new ConfigError(
       `Invalid config file "${filePath}": "${field}" must be a positive integer${suffix}.`,
     );
@@ -186,9 +201,9 @@ function validatePositiveIntField(
   return value;
 }
 
-function validateOpenField(value: unknown, filePath: string): boolean {
+function validateBooleanField(value: unknown, field: 'open' | 'crawl', filePath: string): boolean {
   if (typeof value !== 'boolean') {
-    throw new ConfigError(`Invalid config file "${filePath}": "open" must be a boolean.`);
+    throw new ConfigError(`Invalid config file "${filePath}": "${field}" must be a boolean.`);
   }
   return value;
 }
@@ -292,8 +307,40 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   if (hasOwn(record, 'head')) {
     config.head = validateUrlField(record.head, 'head', filePath);
   }
+  if (hasOwn(record, 'baseRef')) {
+    config.baseRef = validateNonEmptyStringField(record.baseRef, 'baseRef', filePath).trim();
+  }
+  if (hasOwn(record, 'serveCmd')) {
+    config.serveCmd = validateNonEmptyStringField(record.serveCmd, 'serveCmd', filePath);
+  }
+  if (hasOwn(record, 'baseSetupCmd')) {
+    config.baseSetupCmd = validateNonEmptyStringField(
+      record.baseSetupCmd,
+      'baseSetupCmd',
+      filePath,
+    );
+  }
+  if (hasOwn(record, 'readyPath')) {
+    config.readyPath = normalizeRoute(
+      validateNonEmptyStringField(record.readyPath, 'readyPath', filePath),
+    );
+  }
+  if (hasOwn(record, 'readyTimeout')) {
+    config.readyTimeout = validatePositiveIntField(record.readyTimeout, 'readyTimeout', filePath);
+  }
+  if (config.baseRef !== undefined && (config.base !== undefined || config.head !== undefined)) {
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "baseRef" cannot be used together with "base" or "head".`,
+    );
+  }
   if (hasOwn(record, 'routes')) {
     config.routes = validateRoutesField(record.routes, filePath);
+  }
+  if (hasOwn(record, 'crawl')) {
+    config.crawl = validateBooleanField(record.crawl, 'crawl', filePath);
+  }
+  if (hasOwn(record, 'maxRoutes')) {
+    config.maxRoutes = validatePositiveIntField(record.maxRoutes, 'maxRoutes', filePath);
   }
   if (hasOwn(record, 'viewports')) {
     config.viewports = validateViewportsField(record.viewports, filePath);
@@ -311,7 +358,7 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
     config.timeout = validatePositiveIntField(record.timeout, 'timeout', filePath);
   }
   if (hasOwn(record, 'open')) {
-    config.open = validateOpenField(record.open, filePath);
+    config.open = validateBooleanField(record.open, 'open', filePath);
   }
   if (hasOwn(record, 'mask')) {
     config.mask = validateMaskField(record.mask, filePath);

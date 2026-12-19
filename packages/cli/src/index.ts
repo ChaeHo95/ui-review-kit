@@ -13,6 +13,7 @@ import {
   type ReviewReport,
   type ReviewSummary,
 } from '@ui-review-kit/core';
+import { withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
 import {
@@ -21,6 +22,8 @@ import {
   type FailOnMode,
   type InspectFailOnMode,
   type ParseArgsEnv,
+  type ParsedGitRefArgs,
+  type ParsedRunArgs,
 } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
@@ -35,19 +38,27 @@ export function formatVersion(): string {
 export function formatHelp(): string {
   return [
     'Usage: ui-review-kit --base <url> --head <url> [options]',
+    '       ui-review-kit --base-ref <ref> --serve-cmd <cmd> [options]',
     '       ui-review-kit inspect <url> [options]',
     '       ui-review-kit mcp',
     'Alias: urk',
     '',
     'Subcommands:',
     '  inspect <url>            Inspect a single running URL without a base server',
-    '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, get_visual_diff)',
+    '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, compare_git_ref, get_visual_diff)',
     '',
     'Options:',
-    '  --base <url>             Base environment URL (http:// or https://, required unless set in config)',
-    '  --head <url>             Head environment URL (http:// or https://, required unless set in config)',
+    '  --base <url>             Base environment URL (http:// or https://, required unless set in config or --base-ref)',
+    '  --head <url>             Head environment URL (http:// or https://, required unless set in config or --base-ref)',
+    '  --base-ref <ref>         Base git ref to compare against the working tree via a temporary git worktree',
+    '  --serve-cmd <cmd>        Shell command to start base/head servers for --base-ref (supports PORT and {port})',
+    '  --base-setup-cmd <cmd>   Optional setup command run inside the temporary base worktree before serving',
+    '  --ready-path <path>      HTTP path polled until local servers respond 2xx-4xx (default: /)',
+    '  --ready-timeout <ms>     Local server startup timeout in ms (default: 30000)',
     '  --url <url>              Target URL for the inspect subcommand',
     '  --routes <list>          Comma-separated routes (default: /)',
+    '  --crawl                  Discover same-origin links automatically starting from --routes',
+    '  --max-routes <n>         Maximum routes to collect when --crawl is enabled (default: 10)',
     '  --viewports <list>       Comma-separated viewports: desktop, mobile, WxH, or name:WxH (default: desktop,mobile)',
     '  --out <dir>              Output directory for reports and PNG screenshots (default: .ui-review-kit)',
     '  --markdown-out <path>    Write a Markdown summary file for pull request comments',
@@ -278,6 +289,8 @@ export async function runCli(
       const report = await executeInspect({
         url: parsed.url,
         routes: parsed.routes,
+        ...(parsed.crawl ? { crawl: true } : {}),
+        ...(parsed.maxRoutes !== undefined ? { maxRoutes: parsed.maxRoutes } : {}),
         viewports: parsed.viewports,
         timeoutMs: parsed.timeoutMs,
         concurrency: parsed.concurrency,
@@ -308,22 +321,28 @@ export async function runCli(
     }
   }
 
-  try {
+  const runCompareWithUrls = async (
+    baseUrl: string,
+    headUrl: string,
+    compareArgs: ParsedRunArgs | ParsedGitRefArgs,
+  ): Promise<0 | 1> => {
     const templateHtml = loadViewerTemplate(io.templatePath);
     const executeReview = io.runReviewFn ?? runReview;
     const report = await executeReview({
-      baseUrl: parsed.baseUrl,
-      headUrl: parsed.headUrl,
-      routes: parsed.routes,
-      viewports: parsed.viewports,
-      timeoutMs: parsed.timeoutMs,
-      concurrency: parsed.concurrency ?? DEFAULT_CONCURRENCY,
-      ...(parsed.mask !== undefined ? { mask: parsed.mask } : {}),
-      ...(parsed.storageState !== undefined ? { storageState: parsed.storageState } : {}),
-      ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
+      baseUrl,
+      headUrl,
+      routes: compareArgs.routes,
+      ...(compareArgs.crawl ? { crawl: true } : {}),
+      ...(compareArgs.maxRoutes !== undefined ? { maxRoutes: compareArgs.maxRoutes } : {}),
+      viewports: compareArgs.viewports,
+      timeoutMs: compareArgs.timeoutMs,
+      concurrency: compareArgs.concurrency ?? DEFAULT_CONCURRENCY,
+      ...(compareArgs.mask !== undefined ? { mask: compareArgs.mask } : {}),
+      ...(compareArgs.storageState !== undefined ? { storageState: compareArgs.storageState } : {}),
+      ...(compareArgs.headers !== undefined ? { headers: compareArgs.headers } : {}),
     });
 
-    const outDir = path.resolve(cwd, parsed.outDir);
+    const outDir = path.resolve(cwd, compareArgs.outDir);
     mkdirSync(outDir, { recursive: true });
 
     const imagePaths = writeReportImages(report, outDir);
@@ -335,15 +354,15 @@ export async function runCli(
     writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
 
     let markdownSummaryPath: string | undefined;
-    if (parsed.markdownOut !== undefined) {
-      markdownSummaryPath = path.resolve(cwd, parsed.markdownOut);
+    if (compareArgs.markdownOut !== undefined) {
+      markdownSummaryPath = path.resolve(cwd, compareArgs.markdownOut);
       mkdirSync(path.dirname(markdownSummaryPath), { recursive: true });
       writeFileSync(markdownSummaryPath, renderMarkdownSummary(report), 'utf8');
     }
 
-    const exitCode = determineExitCode(report.summary, parsed.failOn);
+    const exitCode = determineExitCode(report.summary, compareArgs.failOn);
 
-    if (parsed.json) {
+    if (compareArgs.json) {
       io.stdout(
         formatJsonSummary(
           report,
@@ -358,11 +377,29 @@ export async function runCli(
       io.stdout(formatTerminalSummary(report, reportJsonPath, reportHtmlPath, markdownSummaryPath));
     }
 
-    if (parsed.open) {
+    if (compareArgs.open) {
       openReportInBrowser(reportHtmlPath);
     }
 
     return exitCode;
+  };
+
+  try {
+    if (parsed.kind === 'git-ref') {
+      return await withGitWorktreeServers(
+        {
+          cwd,
+          baseRef: parsed.baseRef,
+          serveCmd: parsed.serveCmd,
+          ...(parsed.baseSetupCmd !== undefined ? { baseSetupCmd: parsed.baseSetupCmd } : {}),
+          readyPath: parsed.readyPath,
+          readyTimeoutMs: parsed.readyTimeoutMs,
+        },
+        ({ baseUrl, headUrl }) => runCompareWithUrls(baseUrl, headUrl, parsed),
+      );
+    }
+
+    return await runCompareWithUrls(parsed.baseUrl, parsed.headUrl, parsed);
   } catch (error) {
     if (parsed.json) {
       io.stdout(formatJsonError(error));

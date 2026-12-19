@@ -22,6 +22,31 @@
       "pattern": "^https?://",
       "description": "Head environment URL using http: or https:."
     },
+    "baseRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base git ref (branch, tag, or commit) to compare against the current working tree using a temporary git worktree."
+    },
+    "serveCmd": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shell command used to start base and head servers for baseRef comparisons. Supports PORT env var and {port} placeholder."
+    },
+    "baseSetupCmd": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional setup command executed inside the temporary base worktree before starting the base server."
+    },
+    "readyPath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "HTTP path polled until both local servers respond with status 200-499 (default: \"/\")."
+    },
+    "readyTimeout": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum time in milliseconds to wait for local servers to become ready (default: 30000)."
+    },
     "routes": {
       "type": "array",
       "minItems": 1,
@@ -30,6 +55,15 @@
         "minLength": 1
       },
       "description": "Non-empty list of routes to compare."
+    },
+    "crawl": {
+      "type": "boolean",
+      "description": "Automatically discover same-origin routes by crawling links from the seed routes."
+    },
+    "maxRoutes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum number of routes to include when crawl is enabled (default: 10)."
     },
     "viewports": {
       "type": "array",

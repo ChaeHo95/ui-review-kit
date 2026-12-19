@@ -151,7 +151,13 @@ export function App({ report }: { report?: ReviewReport }) {
                 >
                   <span>Console</span>
                   <span
-                    className={`tab-count ${consoleErrorsCount > 0 ? 'tab-count--danger' : ''}`}
+                    className={`tab-count ${
+                      consoleErrorsCount > 0
+                        ? 'tab-count--danger'
+                        : activeResult.newConsoleIssues.length > 0
+                          ? 'tab-count--warn'
+                          : ''
+                    }`}
                   >
                     {activeResult.newConsoleIssues.length}
                   </span>

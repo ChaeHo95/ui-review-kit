@@ -46,8 +46,13 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
     throw new Error('Screenshot PNG dimensions must be positive.');
   }
 
-  const width = Math.max(basePng.width, headPng.width);
-  const height = Math.max(basePng.height, headPng.height);
+  const baseWidth = basePng.width;
+  const baseHeight = basePng.height;
+  const headWidth = headPng.width;
+  const headHeight = headPng.height;
+
+  const width = Math.max(baseWidth, headWidth);
+  const height = Math.max(baseHeight, headHeight);
 
   const paddedBase = padPng(basePng, width, height);
   const paddedHead = padPng(headPng, width, height);
@@ -61,8 +66,29 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
     diffColor: DIFF_MASK_COLOR,
   });
 
+  const overlapWidth = Math.min(baseWidth, headWidth);
+  const overlapHeight = Math.min(baseHeight, headHeight);
+  let overlapDiffPixels = 0;
+  let paddingDiffPixels = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const rowOffset = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const alpha = diffPng.data[((rowOffset + x) << 2) + 3];
+      if (alpha > 0) {
+        if (x < overlapWidth && y < overlapHeight) {
+          overlapDiffPixels += 1;
+        } else {
+          paddingDiffPixels += 1;
+        }
+      }
+    }
+  }
+
   const totalPixels = width * height;
   const diffRatio = totalPixels > 0 ? diffPixels / totalPixels : 0;
+  const overlapPixels = overlapWidth * overlapHeight;
+  const overlapDiffRatio = overlapPixels > 0 ? overlapDiffPixels / overlapPixels : 0;
 
   return {
     baseDataUrl: pngToDataUrl(paddedBase),
@@ -72,5 +98,12 @@ export function compareScreenshots(baseBuffer: Buffer, headBuffer: Buffer): Scre
     height,
     diffPixels,
     diffRatio,
+    baseWidth,
+    baseHeight,
+    headWidth,
+    headHeight,
+    overlapDiffPixels,
+    overlapDiffRatio,
+    paddingDiffPixels,
   };
 }

@@ -379,6 +379,50 @@ body {
   font-weight: 600;
 }
 
+.slider-presets {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: #020617;
+  border: 1px solid #1e293b;
+  gap: 2px;
+}
+
+.preset-button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.preset-button--active {
+  background: #1e293b;
+  color: #38bdf8;
+}
+
+.dimension-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.zoom-hint {
+  font-size: 0.76rem;
+  color: #94a3b8;
+}
+
 .overflow-badge {
   padding: 2px 8px;
   border-radius: 6px;
@@ -494,6 +538,18 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background-color: #0b1120;
+  background-image:
+    linear-gradient(45deg, #111827 25%, transparent 25%),
+    linear-gradient(-45deg, #111827 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #111827 75%),
+    linear-gradient(-45deg, transparent 75%, #111827 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
 }
 
 .slider-divider {
@@ -535,25 +591,28 @@ body {
   box-shadow: 0 4px 14px rgba(2, 6, 23, 0.55);
 }
 
-.slider-tag {
+.slider-labels-layer {
   position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.slider-sticky-labels {
+  position: sticky;
   top: 10px;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 10px 0;
+}
+
+.slider-tag {
   padding: 2px 8px;
   border-radius: 6px;
   font-size: 0.72rem;
   font-weight: 700;
   background: rgba(15, 23, 42, 0.85);
   color: #f8fafc;
-  pointer-events: none;
-  z-index: 4;
-}
-
-.slider-tag--base {
-  left: 10px;
-}
-
-.slider-tag--head {
-  right: 10px;
 }
 
 .overlay-stage {
@@ -563,6 +622,69 @@ body {
   border-radius: 8px;
   border: 1px solid #334155;
   background: #020617;
+}
+
+.overlay-stage--zoomable {
+  cursor: zoom-in;
+}
+
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.86);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.lightbox-modal {
+  width: min(96vw, 1520px);
+  max-height: 92vh;
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+}
+
+.lightbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #1e293b;
+  background: #0f172a;
+}
+
+.lightbox-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lightbox-body {
+  overflow: auto;
+  padding: 16px;
+  background: #020617;
+}
+
+.lightbox-canvas {
+  position: relative;
+  margin: 0 auto;
+  border: 1px solid #334155;
+}
+
+.lightbox-image {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
 }
 
 .overlay-stage--mask-only {

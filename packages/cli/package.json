@@ -33,7 +33,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "ui-review-kit.schema.json"
   ],
   "scripts": {
     "build": "tsup",

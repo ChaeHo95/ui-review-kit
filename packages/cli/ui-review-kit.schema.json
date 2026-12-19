@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/ChaeHo95/ui-review-kit/main/packages/cli/ui-review-kit.schema.json",
+  "title": "ui-review-kit configuration",
+  "description": "Configuration schema for ui-review-kit.config.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference URL."
+    },
+    "base": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^https?://",
+      "description": "Base environment URL using http: or https:."
+    },
+    "head": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^https?://",
+      "description": "Head environment URL using http: or https:."
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Non-empty list of routes to compare."
+    },
+    "viewports": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["desktop", "mobile"]
+      },
+      "description": "Viewport presets to capture."
+    },
+    "out": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Output directory for report.html, report.json, and PNG diffs, resolved relative to the config file."
+    },
+    "failOn": {
+      "type": "string",
+      "enum": ["none", "regressions", "visual"],
+      "description": "Failure policy for exit code 1."
+    },
+    "timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Navigation timeout per route in milliseconds."
+    },
+    "open": {
+      "type": "boolean",
+      "description": "Open report.html in the default browser after completion."
+    }
+  }
+}

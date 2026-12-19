@@ -258,8 +258,151 @@ try {
   assert.ok(inspectFailJson.summary.networkErrors > 0);
   assert.ok(existsSync(inspectFailJson.checks[0].screenshotPath));
 
+  const { Client } = await import(
+    pathToFileURL(
+      path.join(
+        repoRoot,
+        'packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js',
+      ),
+    ).href
+  );
+  const { StdioClientTransport } = await import(
+    pathToFileURL(
+      path.join(
+        repoRoot,
+        'packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js',
+      ),
+    ).href
+  );
+
+  const mcpStderr = [];
+  const mcpTransportErrors = [];
+  const mcpTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [cliBinPath, 'mcp'],
+    cwd: repoRoot,
+    stderr: 'pipe',
+  });
+  mcpTransport.stderr?.on('data', (chunk) => mcpStderr.push(String(chunk)));
+  mcpTransport.onerror = (err) => mcpTransportErrors.push(err);
+
+  const mcpClient = new Client({ name: 'e2e-smoke-client', version: '1.0.0' });
+  await mcpClient.connect(mcpTransport);
+  try {
+    const listed = await mcpClient.listTools();
+    const listedNames = listed.tools.map((tool) => tool.name);
+    assert.deepEqual(listedNames, ['inspect_url', 'compare_urls', 'get_visual_diff']);
+
+    const mcpInspectOut = path.join(tempDir, 'mcp-inspect');
+    const mcpInspectRes = await mcpClient.callTool({
+      name: 'inspect_url',
+      arguments: {
+        url: baseUrl,
+        routes: ['/'],
+        viewports: ['desktop'],
+        out: mcpInspectOut,
+      },
+    });
+    assert.ok(!mcpInspectRes.isError, `MCP inspect_url failed: ${JSON.stringify(mcpInspectRes)}`);
+    const mcpInspectRaw = mcpInspectRes.content[0].text;
+    assert.ok(!mcpInspectRaw.includes('data:image/png;base64'));
+    const mcpInspectJson = JSON.parse(mcpInspectRaw);
+    assert.equal(mcpInspectJson.ok, true);
+    assert.equal(mcpInspectJson.status, 'pass');
+    assert.equal(mcpInspectJson.checks.length, 1);
+    assert.ok(existsSync(mcpInspectJson.checks[0].screenshotPath));
+
+    const mcpCompareOut = path.join(tempDir, 'mcp-compare');
+    const mcpCompareRes = await mcpClient.callTool({
+      name: 'compare_urls',
+      arguments: {
+        baseUrl,
+        headUrl,
+        routes: ['/pricing'],
+        viewports: ['mobile'],
+        out: mcpCompareOut,
+      },
+    });
+    assert.ok(!mcpCompareRes.isError, `MCP compare_urls failed: ${JSON.stringify(mcpCompareRes)}`);
+    const mcpCompareRaw = mcpCompareRes.content[0].text;
+    assert.ok(!mcpCompareRaw.includes('data:image/png;base64'));
+    const mcpCompareJson = JSON.parse(mcpCompareRaw);
+    assert.equal(mcpCompareJson.ok, false);
+    assert.equal(mcpCompareJson.status, 'fail');
+    assert.ok(existsSync(mcpCompareJson.reportHtmlPath));
+    assert.ok(existsSync(mcpCompareJson.reportJsonPath));
+
+    const mcpDiffImgRes = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: {
+        route: '/pricing',
+        viewport: 'mobile',
+        kind: 'diff',
+        out: mcpCompareOut,
+      },
+    });
+    assert.ok(
+      !mcpDiffImgRes.isError,
+      `MCP get_visual_diff failed: ${JSON.stringify(mcpDiffImgRes)}`,
+    );
+    assert.equal(mcpDiffImgRes.content[0].type, 'image');
+    assert.equal(mcpDiffImgRes.content[0].mimeType, 'image/png');
+    const decodedPng = Buffer.from(mcpDiffImgRes.content[0].data, 'base64');
+    assert.deepEqual(decodedPng.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const imgMeta = JSON.parse(mcpDiffImgRes.content[1].text);
+    assert.equal(imgMeta.route, '/pricing');
+    assert.equal(imgMeta.viewport, 'mobile');
+    assert.equal(imgMeta.kind, 'diff');
+    assert.ok(imgMeta.width > 0 && imgMeta.height > 0);
+
+    const mcpTraversalRes = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: {
+        route: '../escape',
+        viewport: 'mobile',
+        kind: 'diff',
+        out: mcpCompareOut,
+      },
+    });
+    assert.equal(mcpTraversalRes.isError, true);
+
+    const mcpMissingRes = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: {
+        route: '/does-not-exist',
+        viewport: 'mobile',
+        kind: 'diff',
+        out: mcpCompareOut,
+      },
+    });
+    assert.equal(mcpMissingRes.isError, true);
+
+    const closedPort = await getFreePort();
+    const mcpUnreachableRes = await mcpClient.callTool({
+      name: 'inspect_url',
+      arguments: {
+        url: `http://127.0.0.1:${closedPort}`,
+        routes: ['/'],
+        viewports: ['desktop'],
+        timeout: 4000,
+      },
+    });
+    assert.equal(mcpUnreachableRes.isError, true);
+    const unreachableErr = JSON.parse(mcpUnreachableRes.content[0].text);
+    assert.equal(unreachableErr.code, 'NAVIGATION_FAILED');
+    assert.ok(typeof unreachableErr.hint === 'string' && unreachableErr.hint.length > 0);
+
+    assert.equal(
+      mcpTransportErrors.length,
+      0,
+      `Unexpected MCP STDIO transport errors (stdout noise?): ${mcpTransportErrors.map((e) => e.message).join('; ')}\nstderr:\n${mcpStderr.join('')}`,
+    );
+  } finally {
+    await mcpClient.close();
+  }
+
   console.log(
-    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1), standalone report.html verified.',
+    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1), mcp(stdio tools+image+errors), standalone report.html verified.',
   );
 } finally {
   baseServer.child.kill('SIGTERM');

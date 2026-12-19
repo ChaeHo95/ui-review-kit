@@ -11,7 +11,7 @@ export type CheckImagePaths = {
 
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
 
-function sanitizeRouteSlug(route: string): string {
+export function sanitizeRouteSlug(route: string): string {
   const trimmed = route.trim();
   if (trimmed === '' || trimmed === '/') {
     return 'root';
@@ -22,6 +22,12 @@ function sanitizeRouteSlug(route: string): string {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
   return normalized.length > 0 ? normalized : 'route';
+}
+
+export function buildHashedCheckImageSlug(route: string, viewport: string): string {
+  const baseSlug = `${sanitizeRouteSlug(route)}-${viewport}`;
+  const hash = createHash('sha256').update(`${route}::${viewport}`).digest('hex').slice(0, 8);
+  return `${baseSlug}-${hash}`;
 }
 
 export function buildCheckImageSlug(
@@ -35,11 +41,11 @@ export function buildCheckImageSlug(
     return baseSlug;
   }
 
-  const hash = createHash('sha256').update(`${route}::${viewport}`).digest('hex').slice(0, 8);
-  let candidate = `${baseSlug}-${hash}`;
+  const hashedBase = buildHashedCheckImageSlug(route, viewport);
+  let candidate = hashedBase;
   let suffix = 2;
   while (usedSlugs.has(candidate)) {
-    candidate = `${baseSlug}-${hash}-${suffix}`;
+    candidate = `${hashedBase}-${suffix}`;
     suffix += 1;
   }
   usedSlugs.add(candidate);

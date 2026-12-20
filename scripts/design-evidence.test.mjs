@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { collectEvidence } from './design-evidence.mjs';
 import ts from 'typescript';
 
-test('connects changed files to token definitions and imported JSX without exposing source values', (t) => {
+function fixture(t) {
   const root = mkdtempSync(path.resolve('node_modules/.design-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: root });
@@ -17,6 +17,11 @@ test('connects changed files to token definitions and imported JSX without expos
   write('shared/Button.tsx', 'export function Button(){return null}');
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixture');
+  return { root, write, git };
+}
+
+test('connects changed files to token definitions and imported JSX without exposing source values', (t) => {
+  const { root, write, git } = fixture(t);
   write(
     'page style.css',
     '/* var(--skip) */ .btn--active:hover {content: "var(--skip)"}\n.a{color:var(--accent);background:var(--missing)}',
@@ -55,4 +60,41 @@ test('connects changed files to token definitions and imported JSX without expos
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'change');
   assert.equal(collectEvidence(root, 'HEAD', ts).tokens.length, 0);
   assert.equal(collectEvidence(root, 'HEAD~1', ts).components.length, 1);
+});
+
+test('counts only JSX references bound to the import', (t) => {
+  const { root, write } = fixture(t);
+  write(
+    'Panel.tsx',
+    [
+      "import { Button as Action } from './ui';",
+      "import * as UI from './kit';",
+      'function Panel({Action}) { return <Action/> }',
+      'const nested = (UI) => <UI.Badge/>;',
+      'function Local(){ const Action=Other;return <Action/> }',
+      'const shared = <><Action/><UI.Badge/></>;',
+    ].join('\n'),
+  );
+  const result = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(
+    result.components.map((c) => [c.name, c.uses]),
+    [
+      ['Action', ['Panel.tsx:6']],
+      ['UI.Badge', ['Panel.tsx:6']],
+    ],
+  );
+  assert.equal(result.unverified.length, 3);
+});
+
+test('recognizes CSS functions regardless of case and preserves token case', (t) => {
+  const { root, write } = fixture(t);
+  write('Card.css', '.card { color: VAR(\n --Brand, VaR(--brand)); background: myvar(--skip); }');
+  const { tokens } = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(
+    tokens.map((token) => [token.name, token.uses]),
+    [
+      ['--Brand', ['Card.css:1']],
+      ['--brand', ['Card.css:2']],
+    ],
+  );
 });

@@ -1,3 +1,4 @@
+import { serveReport } from './report-http.js';
 import { runHistory } from './history.js';
 import { runScenario } from './scenario.js';
 import { spawn } from 'node:child_process';
@@ -44,10 +45,12 @@ export function formatHelp(): string {
     '       ui-review-kit inspect <url> [options]',
     '       ui-review-kit scenario FILE --out DIR',
     '       ui-review-kit history OLD.json NEW.json [MORE.json...]',
+    '       ui-review-kit mcp-http REPORT.json --port PORT',
     '       ui-review-kit mcp',
     'Alias: urk',
     '',
     'Subcommands:',
+    '  mcp-http FILE --port N   Share a saved report on loopback. Set UI_REVIEW_KIT_MCP_TOKEN.',
     '  history FILE FILE ...    Compare saved reports in argument order and print JSON trends.',
     '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
     '  inspect <url>            Inspect a single running URL without a base server',
@@ -267,6 +270,7 @@ export async function runCli(
     stderr: (msg) => console.error(msg),
   },
 ): Promise<0 | 1 | 2> {
+  if (argv[0] === 'mcp-http') return serveReport(argv, io, CLI_VERSION);
   if (argv[0] === 'history') return runHistory(argv.slice(1), io);
   if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
   const jsonRequested = argv.includes('--json');

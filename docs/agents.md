@@ -112,4 +112,16 @@ For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.1/SKILL.md) for the repair loop and error codes.
 
+## Share a read-only report
+
+Use the current source build until the next release. Choose a trusted comparison report and inspect the screenshots and route names before you share them. Set `UI_REVIEW_KIT_MCP_TOKEN` in the server environment with a fresh random secret from your secret manager. Use 32 to 256 printable ASCII characters without spaces. Keep it out of command arguments, source files, and chat.
+
+```bash
+pnpm exec urk mcp-http .ui-review-kit/report.json --port 8765
+```
+
+Connect a native [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) MCP client to `http://127.0.0.1:8765/mcp`. Configure bearer authentication in the client with the same secret. For another machine, use an authenticated private tunnel that forwards the same loopback address and port. Keep the endpoint off the public network. The server accepts POST requests without a browser Origin header.
+
+Call `get_review_summary` for counts and zero-based check indexes. Pass `{"index":0,"kind":"diff"}` to `get_visual_diff` for the first image. Choose `base`, `head`, or `diff`. The server holds one snapshot in memory. Restart it to load another report or rotate the token. Stop it with Ctrl+C. Use stdio for live comparisons and Git commands.
+
 [Back to the guides](../README.md#guides)

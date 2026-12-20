@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { CliIo } from './index.js';
 
 const count = z.number().int().nonnegative();
-const report = z.object({
+export const comparisonSchema = z.object({
   schemaVersion: z.literal('0.1'),
   createdAt: z.iso.datetime({ offset: true }),
   summary: z.object({
@@ -28,7 +28,7 @@ const report = z.object({
 });
 
 function snapshot(filename: string) {
-  const data = report.parse(JSON.parse(readFileSync(filename, 'utf8')));
+  const data = comparisonSchema.parse(JSON.parse(readFileSync(filename, 'utf8')));
   const keys = new Map<string, boolean>();
   for (const item of data.results) {
     const size = data.viewports.find((v) => v.name === item.viewport);

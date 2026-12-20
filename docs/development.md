@@ -1,0 +1,46 @@
+# Run the repository demo
+
+Use Node.js 22 and pnpm 12.11.2 to build the repository. Start in a directory where you keep your projects.
+
+```bash
+git clone https://github.com/chaeho95/ui-review-kit.git
+cd ui-review-kit
+pnpm install --frozen-lockfile
+pnpm --filter ui-review-kit exec playwright install chromium
+pnpm run build
+pnpm run test:e2e
+```
+
+The smoke test starts both demo variants and removes its temporary reports on exit. To keep a report, start the two servers in separate POSIX terminals at the repository root.
+
+```bash
+VITE_DEMO_VARIANT=base pnpm --filter @ui-review-kit/demo-app dev --host 127.0.0.1 --port 4173 --strictPort --bypass-lock
+```
+
+```bash
+VITE_DEMO_VARIANT=head pnpm --filter @ui-review-kit/demo-app dev --host 127.0.0.1 --port 4174 --strictPort --bypass-lock
+```
+
+Run this command in a third terminal. The demo intentionally fails the comparison on `/pricing`, so expect exit code 1 and four checks. Stop each server with Ctrl+C when you finish.
+
+```bash
+node packages/cli/dist/index.js --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 --routes /,/pricing --no-open
+```
+
+## Contribute
+
+Start with the [development guidelines](https://github.com/chaeho95/ui-review-kit/blob/main/AGENTS.md). Fork the repository, create a branch for one change and add a regression test for a bug fix. Use the [pull request template](https://github.com/chaeho95/ui-review-kit/blob/main/.github/pull_request_template.md) to explain what changed, how you tested it and which cases remain unverified.
+
+Run these checks from the repository root after you install dependencies and Chromium.
+
+```bash
+pnpm peers check
+pnpm run check
+pnpm run build
+pnpm run test:e2e
+pnpm --filter ui-review-kit pack --dry-run
+```
+
+To [report a bug](https://github.com/chaeho95/ui-review-kit/issues/new), include the CLI version, operating system, Node.js version, a minimal reproduction and the expected and actual results. Replace private URLs and account data with test values. Keep authentication files, headers and private screenshots out of public issues. Review reports before you attach them.
+
+[Back to the guides](../README.md#guides)

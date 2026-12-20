@@ -16,12 +16,12 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ChaeHo95/ui-review-kit.git",
+    "url": "git+https://github.com/chaeho95/ui-review-kit.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/ChaeHo95/ui-review-kit#readme",
+  "homepage": "https://github.com/chaeho95/ui-review-kit#readme",
   "bugs": {
-    "url": "https://github.com/ChaeHo95/ui-review-kit/issues"
+    "url": "https://github.com/chaeho95/ui-review-kit/issues"
   },
   "engines": {
     "node": ">=20"

@@ -14,7 +14,7 @@ const cliReadmeDest = path.resolve(cliDir, 'README.md');
 const cliLicenseDest = path.resolve(cliDir, 'LICENSE');
 
 const RAW_ASSETS_BASE_URL =
-  'https://raw.githubusercontent.com/ChaeHo95/ui-review-kit/main/docs/assets/';
+  'https://raw.githubusercontent.com/chaeho95/ui-review-kit/main/docs/assets/';
 
 export default defineConfig({
   entry: ['src/index.ts'],

@@ -273,6 +273,14 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
+In a trusted Git checkout, the agent can run the bundled helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
+
+```bash
+node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
+```
+
+The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Check aliases, wrappers and computed styles before you decide whether two controls share an implementation.
+
 > Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
 
 ## Connect an MCP client
@@ -296,8 +304,10 @@ In Antigravity CLI, check that `agy mcp list` shows `ui-review-kit` as enabled. 
 For Antigravity CLI and the desktop app, you can also install the [workspace skill](https://antigravity.google/docs/skills/). From the project root, copy the guide that ships with the package. Check for local edits before you replace an existing guide.
 
 ```bash
-mkdir -p .agents/skills/ui-review-kit
-cp -i node_modules/ui-review-kit/dist/skills/ui-review-kit/SKILL.md .agents/skills/ui-review-kit/SKILL.md
+mkdir -p .agents/skills/ui-review-kit/scripts
+guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
+cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
+cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
 ```
 
 The published 0.4.0 package lacks the bundled guide and the MCP fields `nextSteps`, `exitCode` and `out`. For that version, use the [repository guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md), set an explicit output directory and read `ok` and `checks`.

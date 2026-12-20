@@ -41,7 +41,12 @@ export default defineConfig({
     }
     copyFileSync(viewerTemplateSource, viewerTemplateDest);
     const skillDir = path.join(cliDir, 'dist/skills/ui-review-kit');
-    mkdirSync(skillDir, { recursive: true });
+    const scriptsDir = path.join(skillDir, 'scripts');
+    mkdirSync(scriptsDir, { recursive: true });
+    copyFileSync(
+      path.join(repoRoot, 'scripts/design-evidence.mjs'),
+      path.join(scriptsDir, 'design-evidence.mjs'),
+    );
     copyFileSync(path.join(repoRoot, 'SKILL.md'), path.join(skillDir, 'SKILL.md'));
     if (existsSync(rootReadmeSource)) {
       const readmeContent = readFileSync(rootReadmeSource, 'utf8');

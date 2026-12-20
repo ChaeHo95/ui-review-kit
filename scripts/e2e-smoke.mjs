@@ -33,6 +33,15 @@ assert.equal(
   'The packaged guide must match the repository guide.',
 );
 
+assert.equal(
+  readFileSync(
+    path.join(repoRoot, 'packages/cli/dist/skills/ui-review-kit/scripts/design-evidence.mjs'),
+    'utf8',
+  ),
+  readFileSync(path.join(repoRoot, 'scripts/design-evidence.mjs'), 'utf8'),
+  'The packaged design evidence script must match its source.',
+);
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const server = createServer();

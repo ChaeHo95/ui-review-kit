@@ -9,6 +9,8 @@ Check the edited route first. Use the same URL, viewport and login state after e
 
 For role-specific interactions, use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan. Check each role's result before you open the report.
 
+For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md#compare-report-history), run `pnpm exec urk history old/report.json new/report.json` with the current source build. Check coverage changes before you interpret the totals.
+
 ## Choose a check
 
 | Available inputs     | MCP tool          | Required input                                                                          |

@@ -1,3 +1,4 @@
+import { runHistory } from './history.js';
 import { runScenario } from './scenario.js';
 import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -42,10 +43,12 @@ export function formatHelp(): string {
     '       ui-review-kit --base-ref <ref> --serve-cmd <cmd> [options]',
     '       ui-review-kit inspect <url> [options]',
     '       ui-review-kit scenario FILE --out DIR',
+    '       ui-review-kit history OLD.json NEW.json [MORE.json...]',
     '       ui-review-kit mcp',
     'Alias: urk',
     '',
     'Subcommands:',
+    '  history FILE FILE ...    Compare saved reports in argument order and print JSON trends.',
     '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
     '  inspect <url>            Inspect a single running URL without a base server',
     '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, compare_git_ref, get_visual_diff)',
@@ -264,6 +267,7 @@ export async function runCli(
     stderr: (msg) => console.error(msg),
   },
 ): Promise<0 | 1 | 2> {
+  if (argv[0] === 'history') return runHistory(argv.slice(1), io);
   if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
   const jsonRequested = argv.includes('--json');
 

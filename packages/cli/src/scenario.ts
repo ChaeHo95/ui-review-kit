@@ -1,0 +1,108 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { runReview } from '@ui-review-kit/core';
+import type { CliIo, runCli } from './index.js';
+
+const url = z.url({ protocol: /^https?$/ }).refine((value) => {
+  const u = new URL(value);
+  return !u.username && !u.password;
+});
+const step = z.strictObject({
+  action: z.enum(['click', 'visible']),
+  selector: z.string().trim().min(1).max(512),
+});
+const role = z.strictObject({
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,47}$/)
+    .refine((value) => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(value)),
+  storageState: z.string().trim().min(1).optional(),
+  steps: z.array(step).max(20).default([]),
+});
+const scenario = z.strictObject({
+  base: url,
+  head: url,
+  route: z
+    .string()
+    .regex(/^\/(?!\/)[^,\\\s]*$/)
+    .default('/'),
+  viewport: z.enum(['desktop', 'mobile']).default('desktop'),
+  roles: z
+    .array(role)
+    .min(1)
+    .max(20)
+    .refine((list) => new Set(list.map((r) => r.name)).size === list.length),
+});
+
+export async function runScenario(
+  argv: string[],
+  io: CliIo,
+  execute: typeof runCli,
+): Promise<0 | 1 | 2> {
+  const cwd = io.env?.cwd ?? process.cwd();
+  const invalid = () => {
+    io.stdout(
+      JSON.stringify({
+        exitCode: 2,
+        error: 'Use scenario FILE --out DIR with a valid scenario and unique role names.',
+      }),
+    );
+    return 2 as const;
+  };
+  if (argv.length !== 4 || !argv[1] || argv[2] !== '--out' || !argv[3]?.trim()) return invalid();
+  const file = path.resolve(cwd, argv[1]);
+  let plan;
+  try {
+    plan = scenario.parse(JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    return invalid();
+  }
+  const results = [];
+  let exitCode: 0 | 1 | 2 = 0;
+  for (const role of plan.roles) {
+    const out = path.resolve(cwd, argv[3], role.name);
+    let message = '';
+    const code = await execute(
+      [
+        '--no-config',
+        '--base',
+        plan.base,
+        '--head',
+        plan.head,
+        '--routes',
+        plan.route,
+        '--viewports',
+        plan.viewport,
+        '--fail-on',
+        'visual',
+        '--no-open',
+        '--out',
+        out,
+        '--json',
+        ...(role.storageState
+          ? ['--storage-state', path.resolve(path.dirname(file), role.storageState)]
+          : []),
+      ],
+      {
+        ...io,
+        stdout: (value) => {
+          message = value;
+        },
+        stderr: () => {},
+        runReviewFn: (options) => (io.runReviewFn ?? runReview)({ ...options, steps: role.steps }),
+      },
+    );
+    results.push({
+      role: role.name,
+      exitCode: code,
+      ...(code === 2
+        ? { error: 'Check the state file, target page and ordered steps.' }
+        : { review: JSON.parse(message) }),
+    });
+    if (code === 2) exitCode = 2;
+    else if (code === 1 && exitCode === 0) exitCode = 1;
+  }
+  io.stdout(JSON.stringify({ exitCode, results }));
+  return exitCode;
+}

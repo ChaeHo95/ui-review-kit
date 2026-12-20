@@ -29,6 +29,7 @@ const SCROLL_PAUSE_MS = 100;
 const DRIFT_CHECK_GAP_MS = 250;
 
 export type CollectPageOptions = {
+  steps?: { action: 'click' | 'visible'; selector: string }[];
   mask?: string[];
   /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
   scrollPage?: boolean;
@@ -218,6 +219,17 @@ export async function collectPageSnapshot(
       throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });
     }
 
+    const deadline = Date.now() + timeoutMs;
+    for (const step of options.steps ?? []) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Scenario timed out.');
+      const element = page.locator('css=' + step.selector);
+      if (step.action === 'click') {
+        if (new URL(page.url()).origin !== new URL(targetUrl).origin)
+          throw new Error('Unexpected origin before scenario click.');
+        await element.click({ timeout: remaining });
+      } else await element.waitFor({ state: 'visible', timeout: remaining });
+    }
     await page
       .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
       .catch(() => undefined);

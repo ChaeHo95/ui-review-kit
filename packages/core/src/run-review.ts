@@ -27,6 +27,7 @@ export const DEFAULT_TIMEOUT_MS = 15000;
 export { DEFAULT_VISUAL_MIN_REGION_PIXELS, DEFAULT_VISUAL_THRESHOLD };
 
 export type RunReviewOptions = {
+  steps?: CollectPageOptions['steps'];
   baseUrl: string;
   headUrl: string;
   routes?: string[];
@@ -66,6 +67,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
 
   const collectOptions: CollectPageOptions = {
+    ...(options.steps?.length ? { steps: options.steps } : {}),
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
     ...(options.scrollPage ? { scrollPage: true } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),

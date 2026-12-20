@@ -1,3 +1,4 @@
+import { runScenario } from './scenario.js';
 import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -40,10 +41,12 @@ export function formatHelp(): string {
     'Usage: ui-review-kit --base <url> --head <url> [options]',
     '       ui-review-kit --base-ref <ref> --serve-cmd <cmd> [options]',
     '       ui-review-kit inspect <url> [options]',
+    '       ui-review-kit scenario FILE --out DIR',
     '       ui-review-kit mcp',
     'Alias: urk',
     '',
     'Subcommands:',
+    '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
     '  inspect <url>            Inspect a single running URL without a base server',
     '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, compare_git_ref, get_visual_diff)',
     '',
@@ -261,6 +264,7 @@ export async function runCli(
     stderr: (msg) => console.error(msg),
   },
 ): Promise<0 | 1 | 2> {
+  if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
   const jsonRequested = argv.includes('--json');
 
   let parsed;

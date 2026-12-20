@@ -102,4 +102,16 @@ The example shows three of the fields. The object also holds the summary counts,
 
 Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
+## Compare report history
+
+Use the current source build until the next release. Keep comparison reports in separate output directories. Pass two or more full `report.json` files in the order you want to compare.
+
+```bash
+pnpm exec urk history monday/report.json tuesday/report.json today/report.json
+```
+
+Read `history` in argument order. The first entry has a null `delta`. Each later entry compares with the previous one. A match requires the same route, viewport name, width, and height. Check `added` and `removed` first. A new screen size changes coverage. Only matched checks count toward `newVisualChanges` and `clearedVisualChanges`.
+
+The other deltas subtract previous totals from current totals across all checks. Use the same builds, roles, masks, and thresholds for meaningful trends. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input.
+
 [Back to the guides](../README.md#guides)

@@ -47,13 +47,13 @@ Open `.ui-review-kit/report.html` and select a route and viewport. The overlay h
 
 ## Guides
 
-| I want to                                                        | Read                                                                                                     |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Understand a visual change or failed check                       | [Reports and examples](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md)              |
-| Compare a Git branch, set routes, or reuse a configuration       | [CLI reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md)                         |
-| Review a page as a guest, member, or administrator               | [Sign-in states and roles](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md)             |
-| Understand pixel thresholds, layout checks, and network results  | [How checks work](https://github.com/chaeho95/ui-review-kit/blob/main/docs/checks.md)                    |
-| Connect an AI agent or trace design tokens and shared components | [Agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md)                     |
-| Set a failure policy or post a pull request summary              | [GitHub Actions and CI](https://github.com/chaeho95/ui-review-kit/blob/main/docs/ci.md)                  |
-| Update an existing installation                                  | [Upgrade guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/upgrading.md)                   |
-| Run the demo, test a change, or submit a fix                     | [Development and contributions](https://github.com/chaeho95/ui-review-kit/blob/main/docs/development.md) |
+| I want to                                                       | Read                                                                                                     |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Understand a visual change or failed check                      | [Reports and examples](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md)              |
+| Compare a Git branch, set routes, or reuse a configuration      | [CLI reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md)                         |
+| Review a page as a guest, member, or administrator              | [Sign-in states and roles](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md)             |
+| Understand pixel thresholds, layout checks, and network results | [How checks work](https://github.com/chaeho95/ui-review-kit/blob/main/docs/checks.md)                    |
+| Connect an AI agent or check design policies against the page   | [Agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md)                     |
+| Set a failure policy or post a pull request summary             | [GitHub Actions and CI](https://github.com/chaeho95/ui-review-kit/blob/main/docs/ci.md)                  |
+| Update an existing installation                                 | [Upgrade guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/upgrading.md)                   |
+| Run the demo, test a change, or submit a fix                    | [Development and contributions](https://github.com/chaeho95/ui-review-kit/blob/main/docs/development.md) |

@@ -41,6 +41,33 @@ The helper prints JSON to stdout and reads the project's installed TypeScript pa
 
 > Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
 
+### Check a design policy
+
+Use the current source build until the next release. Install the CLI and TypeScript in the target Git project and copy the matching guide. Save this file as `policy.json`.
+
+```json
+{
+  "url": "http://127.0.0.1:3000/settings",
+  "rules": [
+    {
+      "id": "save",
+      "source": "./ui",
+      "imported": "Button",
+      "property": "color",
+      "token": "--accent"
+    }
+  ]
+}
+```
+
+```bash
+node .agents/skills/ui-review-kit/scripts/design-evidence.mjs HEAD --policy policy.json
+```
+
+Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. Dynamic IDs, duplicate matches, and unresolved bindings require manual review.
+
+Read `checks[].locations` for source lines and `component` and `color` for separate verdicts. The command exits with 0 for agreement, 1 for a mismatch, or 2 for an incomplete check or execution error. An incomplete check takes precedence.
+
 ## Connect an MCP client
 
 Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.5.1` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.5.1`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.

@@ -111,3 +111,28 @@ test('prints evidence through a linked package directory', (t) => {
   assert.ok(output.trim(), 'Expected JSON from the linked entry point');
   assert.deepEqual(JSON.parse(output).tokens[0].uses, ['changed.css:1']);
 });
+
+test('links static JSX ids to rendered tokens and reports uncertain matches', async (t) => {
+  const { root, write, git } = fixture(t);
+  write(
+    'Controls.tsx',
+    'import { Button as Save } from \'./ui\';\nexport const a=<Save id="save"/>;\nexport const b=<button id="cancel"/>;',
+  );
+  git('add', 'Controls.tsx');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'controls');
+  const rules = ['save', 'cancel', 'absent'].map((id) => ({
+    id,
+    source: './ui',
+    imported: 'Button',
+    token: '--accent',
+    property: 'color',
+  }));
+  const evidence = collectEvidence(root, 'HEAD', ts, rules);
+  assert.deepEqual(
+    evidence.elements.map((e) => [e.id, e.at]),
+    [
+      ['save', 'Controls.tsx:2'],
+      ['cancel', 'Controls.tsx:3'],
+    ],
+  );
+});

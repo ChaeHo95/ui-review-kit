@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-function collectJsx(ts, file, text, report) {
+function collectJsx(ts, file, text, report, ids) {
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const at = (node) =>
     file + ':' + (tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
@@ -43,6 +43,24 @@ function collectJsx(ts, file, text, report) {
       while (ts.isPropertyAccessExpression(root)) root = root.expression;
       const symbol = checker.getSymbolAtLocation(root);
       const binding = symbol && bindings.get(symbol);
+      if (ids) {
+        for (const attr of node.attributes.properties) {
+          if (
+            !ts.isJsxAttribute(attr) ||
+            attr.name.getText(tree) !== 'id' ||
+            !attr.initializer ||
+            !ts.isStringLiteral(attr.initializer) ||
+            !ids.has(attr.initializer.text)
+          )
+            continue;
+          report.elements.push({
+            ...binding,
+            id: attr.initializer.text,
+            at: at(node),
+            kind: binding ? 'import' : /^[a-z]/.test(name) ? 'native' : undefined,
+          });
+        }
+      }
       if (binding) {
         if (!uses.has(name)) uses.set(name, { name, ...binding, uses: [] });
         uses.get(name).uses.push(at(node));
@@ -57,7 +75,7 @@ function collectJsx(ts, file, text, report) {
   report.components.push(...uses.values());
 }
 
-export function collectEvidence(root, base, ts) {
+export function collectEvidence(root, base, ts, rules) {
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   const files = (...args) =>
@@ -72,6 +90,11 @@ export function collectEvidence(root, base, ts) {
   const report = { revision, files: [], tokens: [], components: [], unverified: [] };
   const tokens = new Map();
   const candidates = new Set([...files('ls-files', '-z', '--', '*.css'), ...changed]);
+  const ids = rules && new Set(rules.map((rule) => rule.id));
+  if (ids) {
+    report.elements = [];
+    for (const file of files('ls-files', '-z', '--', '*.tsx', '*.jsx')) candidates.add(file);
+  }
   for (const file of candidates) {
     if (
       !/\.(css|[jt]sx?|vue|svelte|scss|less)$/.test(file) ||
@@ -106,7 +129,7 @@ export function collectEvidence(root, base, ts) {
         entry[match[1] ? 'definitions' : 'uses'].push(file + ':' + line);
       }
     } else if (/\.[jt]sx?$/.test(file)) {
-      if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report);
+      if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
       else report.unverified.push(file + ' needs the project TypeScript parser');
     } else report.unverified.push(file + ' needs manual source inspection');
   }
@@ -114,6 +137,108 @@ export function collectEvidence(root, base, ts) {
     if (touched) report.tokens.push({ name, definitions, uses });
   }
   return report;
+}
+
+async function evaluatePolicy(page, report, rules) {
+  const results = [];
+  for (const rule of rules) {
+    const matches = report.elements.filter((e) => e.id === rule.id);
+    const item = matches.length === 1 ? matches[0] : undefined;
+    const component = !item?.kind
+      ? 'unverified'
+      : item.source === rule.source && item.imported === rule.imported
+        ? 'pass'
+        : 'fail';
+    const element = page.locator('#' + rule.id);
+    let color = 'unverified';
+    if ((await element.count()) === 1 && (await element.isVisible())) {
+      color = await element.evaluate(
+        (el, { property, token }) => {
+          const win = el.ownerDocument.defaultView;
+          const computed = win.getComputedStyle(el);
+          const actual = computed.getPropertyValue(property);
+          const value = computed.getPropertyValue(token).trim();
+          if (!value || !win.CSS.supports('color', value)) return 'fail';
+          const probe = el.ownerDocument.createElement('span');
+          probe.style.setProperty('color', value, 'important');
+          el.appendChild(probe);
+          try {
+            return win.getComputedStyle(probe).color === actual ? 'pass' : 'fail';
+          } finally {
+            probe.remove();
+          }
+        },
+        { property: rule.property, token: rule.token },
+      );
+    }
+    const status =
+      color === 'unverified' || component === 'unverified'
+        ? 'unverified'
+        : component === 'pass' && color === 'pass'
+          ? 'pass'
+          : 'fail';
+    results.push({
+      id: rule.id,
+      locations: matches.map((m) => m.at),
+      property: rule.property,
+      token: rule.token,
+      component,
+      color,
+      status,
+    });
+  }
+  return results;
+}
+
+async function runPolicy(root, base, ts, load, file) {
+  const runtime = createRequire(load.resolve('ui-review-kit/package.json'));
+  const { z } = runtime('zod');
+  const name = z
+    .string()
+    .regex(/^[\w@./-]+$/)
+    .max(200);
+  const policy = z
+    .strictObject({
+      url: z.url({ protocol: /^https?$/ }).refine((value) => {
+        const url = new URL(value);
+        return !url.username && !url.password;
+      }),
+      rules: z
+        .array(
+          z.strictObject({
+            id: z.string().regex(/^[a-zA-Z_][\w-]*$/),
+            source: name,
+            imported: name,
+            token: z.string().regex(/^--[\w-]+$/),
+            property: z.enum(['color', 'background-color']),
+          }),
+        )
+        .min(1)
+        .max(100),
+    })
+    .parse(JSON.parse(readFileSync(file, 'utf8')));
+  const report = collectEvidence(root, base, ts, policy.rules);
+  const browser = await runtime('playwright').chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    const response = await page.goto(policy.url);
+    if (
+      !response?.ok() ||
+      new URL(page.url()).pathname !== new URL(policy.url).pathname ||
+      new URL(page.url()).origin !== new URL(policy.url).origin
+    )
+      throw Error('Unexpected destination');
+    const checks = await evaluatePolicy(page, report, policy.rules);
+    console.log(JSON.stringify({ revision: report.revision, checks }));
+    process.exitCode = checks.some((c) => c.status === 'unverified')
+      ? 2
+      : checks.some((c) => c.status === 'fail')
+        ? 1
+        : 0;
+  } finally {
+    await browser.close();
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
@@ -127,5 +252,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   } catch (error) {
     if (error.code !== 'MODULE_NOT_FOUND') throw error;
   }
-  console.log(JSON.stringify(collectEvidence(root, process.argv[2] ?? 'HEAD', ts), null, 2));
+  const [base = 'HEAD', option, file, ...extra] = process.argv.slice(2);
+  if (option === undefined) console.log(JSON.stringify(collectEvidence(root, base, ts), null, 2));
+  else if (option === '--policy' && file && !extra.length) {
+    try {
+      await runPolicy(root, base, ts, load, file);
+    } catch {
+      console.error(
+        'Design check failed. Check the policy, local CLI installation, Chromium, revision and target page.',
+      );
+      process.exitCode = 2;
+    }
+  } else {
+    console.error('Usage: design-evidence.mjs REVISION [--policy FILE]');
+    process.exitCode = 2;
+  }
 }

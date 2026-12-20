@@ -482,9 +482,12 @@ export function describeVisualChange(input: {
   return parts.join(' ');
 }
 
-// The mask holds flat colors, so PNG row filters cannot shrink it. Skipping the per-row filter
-// search keeps the file the same size or smaller and encodes several times faster.
-function encodeDiffMask(diffPng: PNG): Buffer {
+// Run-length encoding works well on mostly transparent masks. Repeated RGBA colors
+// compress better as sequences once they cover a sizeable part of the canvas.
+function encodeDiffMask(diffPng: PNG, diffPixels: number): Buffer {
+  if (diffPixels >= diffPng.width * diffPng.height * 0.05) {
+    return PNG.sync.write(diffPng, { filterType: 0, deflateStrategy: 0, deflateLevel: 1 });
+  }
   return PNG.sync.write(diffPng, { filterType: 0 });
 }
 
@@ -511,7 +514,6 @@ export function compareScreenshots(
   const overlapPixels = overlapWidth * overlapHeight;
 
   const diffPng = new PNG({ width, height, fill: true });
-  diffPng.data.fill(0);
 
   const ignoreMask = buildIgnoreMask(width, height, options.ignoreRects);
   const overlapIgnore = ignoreMask
@@ -628,7 +630,7 @@ export function compareScreenshots(
   return {
     baseDataUrl: pngToDataUrl(baseBuffer),
     headDataUrl: pngToDataUrl(headBuffer),
-    diffDataUrl: pngToDataUrl(encodeDiffMask(diffPng)),
+    diffDataUrl: pngToDataUrl(encodeDiffMask(diffPng, diffPixels)),
     width,
     height,
     diffPixels,

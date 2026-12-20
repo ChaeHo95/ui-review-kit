@@ -19,6 +19,7 @@ for (let i = 0; i < redSquare.data.length; i += 4) {
 const redSquareBytes = PNG.sync.write(redSquare);
 
 const PAGES = {
+  '/tall': '<style>body{margin:0;height:13000px}</style><body>finite</body>',
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
 
@@ -131,6 +132,20 @@ function pixelAt(buffer, x, y) {
 
 const browser = await launchReviewBrowser();
 try {
+  // A finite page can exceed the walk limit without adding content.
+  const longPage = await collectPageSnapshot(
+    browser,
+    origin + '/tall',
+    { name: 'mobile', width: 320, height: 200 },
+    20000,
+    { scrollPage: true },
+  );
+  assert.ok(longPage.captureWarnings.some((w) => w.includes('60 screens')));
+  assert.ok(
+    !longPage.captureWarnings.some((w) => w.includes('kept growing')),
+    longPage.captureWarnings.join(' '),
+  );
+
   const coverage = await collectPageSnapshot(browser, origin + '/coverage', viewport, 8000);
   const failedSecond = {
     newContext: async (settings) => {

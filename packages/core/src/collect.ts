@@ -504,7 +504,7 @@ export async function collectPageSnapshot(
 
     if (scrollStoppedEarly) {
       captureWarnings.push(
-        `Scrolling stopped after ${SCROLL_MAX_STEPS} screens because the page kept growing. Content below that point may be missing.`,
+        `Scrolling stopped after ${SCROLL_MAX_STEPS} screens before the bottom of the page. Content that loads on scroll below that point may be missing.`,
       );
     }
 

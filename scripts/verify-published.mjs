@@ -3,6 +3,7 @@ import { statSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { checkAgentReview } from './verify-agent-review.mjs';
 
 export function checkFiles(hasFile) {
   for (const file of [
@@ -43,8 +44,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         throwIfNoEntry: false,
       })?.isFile(),
     );
-    const cli = path.join(cwd, 'node_modules', '.bin', 'ui-review-kit');
-    checkCli(version, (flag) => execFileSync(cli, [flag], { cwd, encoding: 'utf8' }));
+    for (const name of ['ui-review-kit', 'urk']) {
+      const cli = path.join(cwd, 'node_modules', '.bin', name);
+      checkCli(version, (flag) => execFileSync(cli, [flag], { cwd, encoding: 'utf8' }));
+    }
+    if (process.argv.includes('--browser')) await checkAgentReview(cwd);
     console.log(`Verified ui-review-kit@${version} from the registry.`);
   } finally {
     rmSync(cwd, { recursive: true, force: true });

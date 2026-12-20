@@ -1,4 +1,11 @@
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
@@ -33,6 +40,9 @@ export default defineConfig({
       );
     }
     copyFileSync(viewerTemplateSource, viewerTemplateDest);
+    const skillDir = path.join(cliDir, 'dist/skills/ui-review-kit');
+    mkdirSync(skillDir, { recursive: true });
+    copyFileSync(path.join(repoRoot, 'SKILL.md'), path.join(skillDir, 'SKILL.md'));
     if (existsSync(rootReadmeSource)) {
       const readmeContent = readFileSync(rootReadmeSource, 'utf8');
       const npmReadme = readmeContent.replaceAll('docs/assets/', RAW_ASSETS_BASE_URL);

@@ -274,12 +274,27 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 For a project installation, run `pnpm add -D ui-review-kit` and install Chromium before the first check. From the project root, register one local stdio server in your chosen client.
 
 ```bash
+# Antigravity CLI
+agy mcp add ui-review-kit "$(node -p 'process.execPath')" "$(node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')")" mcp
+agy mcp list
+
 # Codex CLI
 codex mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
 
 # Claude Code
 claude mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
 ```
+
+In Antigravity CLI, check that `agy mcp list` shows `ui-review-kit` as enabled. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
+
+For Antigravity CLI and the desktop app, you can also install the [workspace skill](https://antigravity.google/docs/skills/). From the project root, copy the guide that ships with the package. Check for local edits before you replace an existing guide.
+
+```bash
+mkdir -p .agents/skills/ui-review-kit
+cp -i node_modules/ui-review-kit/dist/skills/ui-review-kit/SKILL.md .agents/skills/ui-review-kit/SKILL.md
+```
+
+The published 0.4.0 package lacks the bundled guide and the MCP fields `nextSteps`, `exitCode` and `out`. For that version, use the [repository guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md), set an explicit output directory and read `ok` and `checks`.
 
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 

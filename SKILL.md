@@ -62,7 +62,7 @@ CLI stdout contains one JSON object in `--json` mode. MCP returns the check data
 | `1`      | The policy failed. Look up the affected route and viewport in `checks`.               |
 | `2`      | The run failed. Read `error.code`, `error.message` and `error.hint` before you retry. |
 
-Give each parallel check a separate `out` directory. Keep the first report until the reviewer has checked it. Read `nextSteps` first. For an MCP result, pass its absolute `out` to `get_visual_diff` even when the server started outside the project. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
+Keep the first report until the reviewer has checked it. Read `nextSteps` first if present. On version 0.4.0, read `ok` and `checks` and reuse the explicit `out` you supplied. For an MCP result, pass its absolute `out` to `get_visual_diff` even when the server started outside the project. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
 
 The next steps name the affected checks in order of urgency. Then read `visual.summary` on a check: one or two plain sentences say what differs, where the largest changed region is, and whether the page changed size or content only moved. The report viewer shows the same sentence to a person.
 
@@ -108,6 +108,6 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 ## Verify the fix
 
-Repeat the original check. A fixed check has `status: "pass"`, and `nextSteps` says no action is needed when every check passes. Then run the affected routes at desktop and mobile widths. Add `--crawl` or `crawl: true` to follow same-origin links. Use `--no-crawl` to override a CLI config that enables link discovery.
+Repeat the original check in a fresh output directory. Compare the same route, viewport and policy before and after the fix. A passing policy can still have visual changes or capture warnings. Show those to the reviewer before you mark the issue resolved. Then run the affected routes at desktop and mobile widths. Add `--crawl` or `crawl: true` to follow same-origin links. Use `--no-crawl` to override a CLI config that enables link discovery.
 
-Report which routes and viewports passed, which issues remain and where the evidence lives. Keep credentials, storage state and private page content out of shared summaries.
+Include the paths to both reports and the changed region when available. Report which routes and viewports passed, which issues remain and where the evidence lives. Keep credentials, storage state and private page content out of shared summaries.

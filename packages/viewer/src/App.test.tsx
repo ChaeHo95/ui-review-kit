@@ -268,6 +268,7 @@ describe('@ui-review-kit/viewer App', () => {
     expect(activeRoute()).toBe('/route-3');
 
     click(buttonByText('mobile'));
+    expect(container.querySelector('.chip[aria-pressed="true"]')?.textContent).toBe('mobile');
     expect(routeItems()).toHaveLength(1);
     expect(routeItems()[0]?.textContent).toContain('mobile');
 
@@ -795,6 +796,7 @@ describe('@ui-review-kit/viewer App', () => {
     const cards = () =>
       Array.from(container.querySelectorAll('.panel-section > .issue-list .issue-card'));
     expect(cards()).toHaveLength(4);
+    expect(container.querySelector('.chip[aria-pressed="true"]')?.textContent).toContain('All');
     expect(cards()[0]?.textContent).toContain('pageerror');
     expect(container.querySelector('.console-message--clamped')).not.toBeNull();
     // The first line of a stack trace is the message; it stays visually distinct.
@@ -1278,6 +1280,44 @@ describe('@ui-review-kit/viewer App', () => {
     }
     expect(container.textContent).toContain(payload);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+
+  it('uses declared tokens for viewer colors and resolves every variable', () => {
+    const css = readFileSync(path.resolve('src/styles.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const declared = new Set(Array.from(css.matchAll(/(--[\w-]+)\s*:/g), (match) => match[1]));
+    const references = Array.from(css.matchAll(/var\(\s*(--[\w-]+)/g), (match) => match[1]);
+    expect(references.filter((name) => !declared.has(name))).toEqual([]);
+    const rules = css.replace(/--[\w-]+\s*:[^;]+;/g, '');
+    expect(rules.match(/#[a-f\d]{3,8}\b|\b(?:rgba?|hsla?|oklch|color)\(/gi) ?? []).toEqual([]);
+  });
+
+  it('keeps composition keys out of navigation and search dismissal', () => {
+    render(SAMPLE_REPORT);
+    const first = activeRoute();
+    pressKey('j', { isComposing: true, code: 'KeyJ' });
+    expect(activeRoute()).toBe(first);
+    const search = container.querySelector<HTMLInputElement>('.search-input');
+    search?.focus();
+    for (const key of ['Enter', 'Escape']) {
+      pressKey(key, { isComposing: true }, search ?? window);
+      expect(document.activeElement).toBe(search);
+    }
+    pressKey('Enter', { keyCode: 229 }, search ?? window);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('restores the opener after a tap that does not focus its button', () => {
+    render(SAMPLE_REPORT);
+    for (const label of ['Keyboard shortcuts', 'Expand comparison to the full window']) {
+      const opener = buttonByLabel(label);
+      click(opener);
+      expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+      pressKey('Escape');
+      expect(document.activeElement === opener).toBe(true);
+    }
   });
 
   it('keeps shortcuts and focus usable with a non-Latin input method, Caps Lock, search, and dialogs', () => {

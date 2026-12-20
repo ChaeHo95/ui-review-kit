@@ -1,3 +1,4 @@
+import { FilterChip } from './FilterChip';
 import { useState } from 'react';
 import type { ConsoleIssue } from '@ui-review-kit/core/types';
 import { ConsoleIssueCard, sortConsoleIssues } from './IssueCards';
@@ -49,15 +50,13 @@ export function ConsoleTab({ newConsoleIssues, existingConsoleIssues }: ConsoleT
                   return null;
                 }
                 return (
-                  <button
+                  <FilterChip
                     key={id}
-                    type="button"
-                    className={`chip ${activeFilter === id ? 'chip--active' : ''}`}
-                    aria-pressed={activeFilter === id}
-                    onClick={() => setFilter(id)}
+                    selected={activeFilter === id}
+                    onSelect={() => setFilter(id)}
                   >
                     {label} <span className="chip-count">{count}</span>
-                  </button>
+                  </FilterChip>
                 );
               })}
             </div>

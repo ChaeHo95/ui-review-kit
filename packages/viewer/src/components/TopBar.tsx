@@ -108,7 +108,10 @@ export function TopBar({
           className="tool-button tool-button--icon"
           aria-label="Keyboard shortcuts"
           title="Keyboard shortcuts (?)"
-          onClick={onShowHelp}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            onShowHelp();
+          }}
         >
           ?
         </button>

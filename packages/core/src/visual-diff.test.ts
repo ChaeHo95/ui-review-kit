@@ -5,6 +5,7 @@ import {
   DIFF_PADDING_ALPHA,
   DIFF_PADDING_COLOR,
   compareScreenshots,
+  describeCaptureDrift,
   findDiffRegions,
   padPng,
 } from './visual-diff.js';
@@ -362,6 +363,46 @@ describe('visual-diff', () => {
     const removed = compareScreenshots(head, base);
     expect(removed.verticalShift?.deltaY).toBe(-40);
     expect(removed.verticalShift?.alignedDiffPixels).toBe(0);
+  });
+
+  it('still reports the shift when a masked element exists on one side only', () => {
+    const row = (y: number): Rgb => {
+      const v = Math.imul(y + 1, 2654435761) >>> 24;
+      return [v, 255 - v, (v * 7) & 255];
+    };
+    const base = createPngBuffer(400, 600, (_x, y) => row(y));
+    // Head gains a 40px banner, and a masked widget painted gray sits over the moved content.
+    const mask = { x: 300, y: 200, width: 80, height: 300 };
+    const head = createPngBuffer(400, 640, (x, y) => {
+      if (x >= mask.x && x < mask.x + mask.width && y >= mask.y && y < mask.y + mask.height) {
+        return [128, 128, 128];
+      }
+      return y < 40 ? [255, 200, 0] : row(y - 40);
+    });
+    // Without the mask rectangle the match starts only below the widget.
+    expect(compareScreenshots(base, head).verticalShift?.fromY).toBe(460);
+    expect(compareScreenshots(base, head, { ignoreRects: [mask] }).verticalShift).toMatchObject({
+      fromY: 0,
+      deltaY: 40,
+      alignedDiffPixels: 0,
+    });
+  });
+
+  it('describes where two captures of one page differ', () => {
+    const still = createPngBuffer(200, 100, () => [255, 255, 255]);
+    expect(describeCaptureDrift(still, Buffer.from(still), 250)).toBeUndefined();
+
+    const moved = createPngBuffer(200, 100, (x, y) =>
+      x >= 50 && x < 80 && y >= 10 && y < 30 ? [255, 0, 0] : [255, 255, 255],
+    );
+    expect(describeCaptureDrift(still, moved, 250)).toBe(
+      'Content changed between two captures 250 ms apart at x=50, y=10, 30x20. An animated image, a canvas drawing or a late widget is still moving there: cover it with --mask.',
+    );
+
+    const taller = createPngBuffer(200, 140, () => [255, 255, 255]);
+    expect(describeCaptureDrift(still, taller, 250)).toBe(
+      'The page changed size between two captures 250 ms apart (200x100, then 200x140). Content is still loading or moving, so this check can differ from run to run.',
+    );
   });
 
   it('reports the insertion point when something above it also changed', () => {

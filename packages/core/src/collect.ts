@@ -1,5 +1,6 @@
 import { chromium, type Browser, type Response } from 'playwright';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
+import { describeCaptureDrift } from './visual-diff.js';
 import type {
   ConsoleIssue,
   LayoutIssue,
@@ -23,9 +24,14 @@ const DISABLE_ANIMATIONS_CSS = `
 // Neutral gray keeps masked boxes visually distinct from the magenta diff color.
 const MASK_COLOR = '#808080';
 const IMAGE_SETTLE_TIMEOUT_MS = 3000;
+const SCROLL_MAX_STEPS = 60;
+const SCROLL_PAUSE_MS = 100;
+const DRIFT_CHECK_GAP_MS = 250;
 
 export type CollectPageOptions = {
   mask?: string[];
+  /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
+  scrollPage?: boolean;
   storageState?: string;
   headers?: Record<string, string>;
 };
@@ -222,6 +228,49 @@ export async function collectPageSnapshot(
         timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3,
       );
     });
+    // Content that appears only once it scrolls into view is missing from a full-page capture
+    // unless the page is walked first. The walk is opt-in because it makes a page with endless
+    // scrolling longer.
+    let scrollStoppedEarly = false;
+    if (options.scrollPage) {
+      const walked = page
+        .evaluate(
+          async ({ maxSteps, pauseMs }) => {
+            const pause = () => new Promise<void>((resolve) => setTimeout(resolve, pauseMs));
+            let y = 0;
+            let steps = 0;
+            let more = true;
+            while (more && steps < maxSteps) {
+              const max = document.documentElement.scrollHeight - window.innerHeight;
+              if (y >= max) {
+                more = false;
+                break;
+              }
+              y = Math.min(y + Math.max(200, window.innerHeight), max);
+              window.scrollTo(0, y);
+              await pause();
+              steps += 1;
+            }
+            const stoppedEarly =
+              more && y < document.documentElement.scrollHeight - window.innerHeight;
+            window.scrollTo(0, 0);
+            await pause();
+            return stoppedEarly;
+          },
+          { maxSteps: SCROLL_MAX_STEPS, pauseMs: SCROLL_PAUSE_MS },
+        )
+        .catch(() => false);
+      try {
+        scrollStoppedEarly = await Promise.race([walked, noResponse]);
+      } catch (error) {
+        clearTimeout(respondTimer);
+        throw error;
+      }
+      await page
+        .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
+        .catch(() => undefined);
+    }
+
     const settled = page
       .evaluate(async (settleTimeoutMs) => {
         const deadline = new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs));
@@ -436,19 +485,36 @@ export async function collectPageSnapshot(
 
     // Playwright waits for web fonts again before it captures, so a font request that never
     // completes ends here. The navigation timeout bounds that wait and the error names the page.
-    const screenshot = await page
-      .screenshot({
+    const capture = () =>
+      page.screenshot({
         fullPage: true,
         type: 'png',
         animations: 'disabled',
         caret: 'hide',
         timeout: timeoutMs,
         ...(maskLocators.length > 0 ? { mask: maskLocators, maskColor: MASK_COLOR } : {}),
-      })
-      .catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
       });
+    const screenshot = await capture().catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
+    });
+
+    if (scrollStoppedEarly) {
+      captureWarnings.push(
+        `Scrolling stopped after ${SCROLL_MAX_STEPS} screens because the page kept growing. Content below that point may be missing.`,
+      );
+    }
+
+    // A second capture shows whether the page still moves. The first one is the result either
+    // way, and a failed second capture only skips the warning.
+    await page.waitForTimeout(DRIFT_CHECK_GAP_MS).catch(() => undefined);
+    const again = await capture().catch(() => undefined);
+    if (again) {
+      const drift = describeCaptureDrift(screenshot, again, DRIFT_CHECK_GAP_MS);
+      if (drift) {
+        captureWarnings.push(drift);
+      }
+    }
     await Promise.allSettled(pendingNetworkTasks);
 
     return {

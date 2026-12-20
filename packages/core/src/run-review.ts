@@ -36,6 +36,7 @@ export type RunReviewOptions = {
   /** A check also counts as a visual change when one dense diff region reaches this size. */
   visualMinRegionPixels?: number;
   mask?: string[];
+  scrollPage?: boolean;
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
@@ -66,6 +67,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
 
   const collectOptions: CollectPageOptions = {
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
+    ...(options.scrollPage ? { scrollPage: true } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
   };

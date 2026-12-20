@@ -234,7 +234,45 @@ export function findDiffRegions(
   return { regions, regionCount: all.length, maxRegionPixels, maxDenseRegionPixels };
 }
 
-function hashRows(png: PNG): Uint32Array {
+type PixelGrid = { data: Uint8Array; width: number; height: number };
+
+/**
+ * Returns a copy with the columns that any mask rectangle touches set to zero. A masked
+ * element sits at a different height on each side once content moves, so those columns
+ * cannot take part in a row-by-row match.
+ */
+function blankMaskedColumns(png: PixelGrid, rects: readonly PixelRect[]): PixelGrid {
+  const { width, height } = png;
+  const skip = new Uint8Array(width);
+  let any = false;
+  for (const rect of rects) {
+    const left = Math.max(0, Math.floor(rect.x));
+    const right = Math.min(width, Math.ceil(rect.x + rect.width));
+    for (let x = left; x < right; x += 1) {
+      skip[x] = 1;
+      any = true;
+    }
+  }
+  if (!any) {
+    return png;
+  }
+  const data = new Uint8Array(png.data);
+  for (let x = 0; x < width; x += 1) {
+    if (!skip[x]) {
+      continue;
+    }
+    for (let y = 0; y < height; y += 1) {
+      const offset = (y * width + x) * 4;
+      data[offset] = 0;
+      data[offset + 1] = 0;
+      data[offset + 2] = 0;
+      data[offset + 3] = 0;
+    }
+  }
+  return { data, width, height };
+}
+
+function hashRows(png: PixelGrid): Uint32Array {
   const { width, height } = png;
   const bytes = png.data.byteOffset % 4 === 0 ? png.data : new Uint8Array(png.data); // copy realigns
   const words = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height);
@@ -255,10 +293,13 @@ function hashRows(png: PNG): Uint32Array {
  * Returns the shift only when re-aligning the rows removes at least half of the overlap diff.
  */
 export function detectVerticalShift(
-  basePng: PNG,
-  headPng: PNG,
+  baseImage: PixelGrid,
+  headImage: PixelGrid,
   overlapDiffRatio: number,
+  ignoreRects: readonly PixelRect[] = [],
 ): VerticalShift | undefined {
+  const basePng = blankMaskedColumns(baseImage, ignoreRects);
+  const headPng = blankMaskedColumns(headImage, ignoreRects);
   const width = basePng.width;
   const overlapHeight = Math.min(basePng.height, headPng.height);
   if (
@@ -580,7 +621,9 @@ export function compareScreenshots(
   const changed = changeReasons.length > 0;
 
   const verticalShift =
-    overlapDiffPixels > 0 ? detectVerticalShift(basePng, headPng, overlapDiffRatio) : undefined;
+    overlapDiffPixels > 0
+      ? detectVerticalShift(basePng, headPng, overlapDiffRatio, options.ignoreRects)
+      : undefined;
 
   return {
     baseDataUrl: pngToDataUrl(baseBuffer),
@@ -619,4 +662,48 @@ export function compareScreenshots(
       verticalShift,
     }),
   };
+}
+
+/**
+ * Compares two captures of the same page taken a moment apart. Content that still moves
+ * (an animated image, a canvas drawing, a late widget) makes every comparison differ, so the
+ * caller reports where it is.
+ */
+export function describeCaptureDrift(
+  first: Buffer,
+  second: Buffer,
+  gapMs: number,
+): string | undefined {
+  if (first.equals(second)) {
+    return undefined;
+  }
+  const a = PNG.sync.read(first);
+  const b = PNG.sync.read(second);
+  if (a.width !== b.width || a.height !== b.height) {
+    return `The page changed size between two captures ${gapMs} ms apart (${a.width}x${a.height}, then ${b.width}x${b.height}). Content is still loading or moving, so this check can differ from run to run.`;
+  }
+  let left = a.width;
+  let top = a.height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < a.height; y += 1) {
+    for (let x = 0; x < a.width; x += 1) {
+      const offset = (y * a.width + x) * 4;
+      if (
+        a.data[offset] !== b.data[offset] ||
+        a.data[offset + 1] !== b.data[offset + 1] ||
+        a.data[offset + 2] !== b.data[offset + 2] ||
+        a.data[offset + 3] !== b.data[offset + 3]
+      ) {
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
+  if (right < 0) {
+    return undefined;
+  }
+  return `Content changed between two captures ${gapMs} ms apart at x=${left}, y=${top}, ${right - left + 1}x${bottom - top + 1}. An animated image, a canvas drawing or a late widget is still moving there: cover it with --mask.`;
 }

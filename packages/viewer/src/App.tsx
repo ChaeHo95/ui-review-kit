@@ -259,9 +259,13 @@ export function App({ report }: { report?: ViewerReport }) {
     const item = document.querySelector<HTMLElement>('.route-item--active');
     const list = item?.closest('.route-list');
     if (!item || !list || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() =>
-      item.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
-    );
+    const observer = new ResizeObserver(() => {
+      const bounds = list.getBoundingClientRect();
+      const selected = item.getBoundingClientRect();
+      // A small horizontal scroll can snap back to the previous card.
+      const clipped = selected.left < bounds.left || selected.right > bounds.right;
+      item.scrollIntoView({ block: 'nearest', inline: clipped ? 'start' : 'nearest' });
+    });
     observer.observe(list);
     return () => observer.disconnect();
   }, [activeIndex, sidebarHidden]);

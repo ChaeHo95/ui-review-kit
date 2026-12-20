@@ -108,7 +108,7 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 ## Review sign-in and role-specific screens
 
-On npm 0.4.0, check the image directly for sign-in and access notices. The source build also warns about HTTP 401, HTTP 403 and destination changes.
+On npm 0.4.0, check the image directly for sign-in and access notices. Version 0.5.0 also warns about HTTP 401, HTTP 403 and destination changes.
 
 Build a route-by-role table from the product requirements, route guards and test fixtures. Include a guest, a permitted role and a restricted role when the project defines them. Record the expected destination and a visible landmark for each row. Mark expectations without a source as unverified.
 
@@ -121,7 +121,7 @@ Build a route-by-role table from the product requirements, route guards and test
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
 
-The npm 0.4.0 package omits this guide and its helper. Follow the [source installation instructions](https://github.com/chaeho95/ui-review-kit#install-the-agent-guide-from-source) if either file is missing.
+The npm package includes this guide and its helper from version 0.5.0. Follow the [installation instructions](https://github.com/chaeho95/ui-review-kit/tree/v0.5.0#install-the-agent-guide) if either file is missing.
 
 Collect evidence automatically before you draft the review. Run the bundled [source helper](scripts/design-evidence.mjs) from the target project's working directory. Resolve the script path relative to this guide. Use the same base commit as the review. For a branch review, use the merge base with the target branch. Omit the revision only for local edits against HEAD.
 

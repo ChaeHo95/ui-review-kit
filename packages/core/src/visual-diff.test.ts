@@ -338,6 +338,11 @@ describe('visual-diff', () => {
     expect(result.regions).toEqual([{ x: 600, y: 4000, width: 100, height: 100, pixels: 10000 }]);
     expect(result.changed).toBe(true);
 
+    expect(result.changeReasons).toEqual(['region']);
+    expect(result.summary).toBe(
+      '1 region changed: 10,000 px at x=600, y=4000, 100x100. 10,000 pixels differ (0.09%): under the ratio threshold, counted because one region covers at least 100 px.',
+    );
+
     // The legacy ratio-only behavior stays reachable for callers that need it.
     const ratioOnly = compareScreenshots(base, head, { minRegionPixels: Infinity });
     expect(ratioOnly.changed).toBe(false);
@@ -549,27 +554,16 @@ describe('visual-diff', () => {
   });
 
   it('explains each result in plain words and names why it counts as a visual change', () => {
-    const white = createPngBuffer(1440, 8000, () => [255, 255, 255]);
+    const white = createPngBuffer(144, 800, () => [255, 255, 255]);
     expect(compareScreenshots(white, white)).toMatchObject({
       changed: false,
       changeReasons: [],
       summary: 'No pixel differences.',
     });
 
-    const button = compareScreenshots(
-      white,
-      createPngBuffer(1440, 8000, (x, y) =>
-        x >= 600 && x < 700 && y >= 4000 && y < 4100 ? [220, 0, 0] : [255, 255, 255],
-      ),
-    );
-    expect(button.changeReasons).toEqual(['region']);
-    expect(button.summary).toBe(
-      '1 region changed: 10,000 px at x=600, y=4000, 100x100. 10,000 pixels differ (0.09%): under the ratio threshold, counted because one region covers at least 100 px.',
-    );
-
     const stray = compareScreenshots(
       white,
-      createPngBuffer(1440, 8000, (x, y) => (x === 5 && y === 5 ? [220, 0, 0] : [255, 255, 255])),
+      createPngBuffer(144, 800, (x, y) => (x === 5 && y === 5 ? [220, 0, 0] : [255, 255, 255])),
     );
     expect(stray.summary).toBe(
       '1 pixel differs (0.00%). Not counted as a visual change: below the ratio and region limits.',

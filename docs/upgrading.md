@@ -1,5 +1,18 @@
 # Choose a version
 
+## Upgrade to 0.6.0
+
+Run `pnpm add -D ui-review-kit@0.6.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+| Task                                     | New in 0.6.0                                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Check a shared component and color token | [Connect a literal JSX ID to a visible element](agents.md#check-a-design-policy)                     |
+| Compare roles and interact with a page   | [Run a scenario with separate state files and ordered steps](auth.md#compare-roles-and-interactions) |
+| Compare past runs                        | [Measure coverage changes and matched visual changes](reports.md#compare-report-history)             |
+| Review a report from another machine     | [Share a read-only snapshot over MCP](agents.md#share-a-read-only-report)                            |
+
+## Earlier releases
+
 | Task                                                | npm 0.4.0                                             | npm 0.5.1                                                                  |
 | --------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
 | Inspect, compare, use Git or run the four MCP tools | Available                                             | Available                                                                  |
@@ -9,7 +22,7 @@
 
 Version 0.5.1 fixes JSX import matches, mixed-case CSS functions, linked helper scripts, and the selected route after a window resize.
 
-To upgrade a project from 0.4.0 or 0.5.0, run `pnpm add -D ui-review-kit@0.5.1`. Restart your MCP client and refresh any local copy of the agent guide. The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) covers the previous release.
+See the [0.5.1 guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.1/docs/upgrading.md) for earlier upgrade steps.
 
 ## Upgrade from 0.3
 

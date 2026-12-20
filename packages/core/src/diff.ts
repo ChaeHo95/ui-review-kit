@@ -204,8 +204,62 @@ export function diffNetworkRequests(
   return { added, removed, statusChanged, responseKeysChanged };
 }
 
+const INNER_SCROLL_WARNING = /^Inner scroll container "(.+)" holds (\d+)px of content/;
+
+/**
+ * Merges capture warnings of both sides. A warning that only one side raised says which side,
+ * because a container that scrolls only in head is itself a change worth knowing about. The same
+ * container with a different content height on each side is one warning that names both heights.
+ */
+export function mergeCaptureWarnings(base: string[], head: string[]): string[] {
+  const containerOf = (warning: string) => INNER_SCROLL_WARNING.exec(warning);
+  const baseByContainer = new Map<string, string>();
+  for (const warning of base) {
+    const match = containerOf(warning);
+    if (match?.[1] !== undefined) {
+      baseByContainer.set(match[1], warning);
+    }
+  }
+  const baseSet = new Set(base);
+  const merged: string[] = [];
+  const matchedBase = new Set<string>();
+  for (const warning of new Set(head)) {
+    if (baseSet.has(warning)) {
+      matchedBase.add(warning);
+      merged.push(warning);
+      continue;
+    }
+    const match = containerOf(warning);
+    const baseWarning = match?.[1] !== undefined ? baseByContainer.get(match[1]) : undefined;
+    const baseHeight = baseWarning ? containerOf(baseWarning)?.[2] : undefined;
+    if (baseWarning && baseHeight) {
+      matchedBase.add(baseWarning);
+      merged.push(`${warning} Base holds ${baseHeight}px in the same container.`);
+      continue;
+    }
+    merged.push(`Head only: ${warning}`);
+  }
+  for (const warning of baseSet) {
+    if (!matchedBase.has(warning)) {
+      merged.push(`Base only: ${warning}`);
+    }
+  }
+  return merged;
+}
+
 export function isCountedConsoleError(issue: ConsoleIssue): boolean {
   return issue.level === 'error' || issue.source === 'pageerror' || issue.source === 'hydration';
+}
+
+/**
+ * Single source of truth for "this check changed visually". Reports written by older versions
+ * lack the precomputed flag, so those fall back to the plain ratio rule.
+ */
+export function isVisualChange(
+  screenshots: RouteDiffResult['screenshots'],
+  visualThreshold = 0.001,
+): boolean {
+  return screenshots.changed ?? screenshots.diffRatio > visualThreshold;
 }
 
 export function computeSummary(results: RouteDiffResult[], visualThreshold = 0.001): ReviewSummary {
@@ -216,7 +270,7 @@ export function computeSummary(results: RouteDiffResult[], visualThreshold = 0.0
   let hasNetworkStructuralChanges = false;
 
   for (const result of results) {
-    if (result.screenshots.diffRatio > visualThreshold) {
+    if (isVisualChange(result.screenshots, visualThreshold)) {
       visualChanges += 1;
     }
 

@@ -7,6 +7,7 @@ import {
   diffLayoutIssues,
   diffNetworkRequests,
   normalizeConsoleFingerprint,
+  mergeCaptureWarnings,
 } from './diff.js';
 import type { RouteDiffResult } from './types.js';
 
@@ -283,4 +284,23 @@ it('requires hydration context for mismatch warnings', () => {
   expect(
     classifyConsoleSource('console', 'Warning: Text content did not match. Server: A Client: B'),
   ).toBe('hydration');
+});
+
+describe('capture warnings', () => {
+  it('labels a warning that only one side raised and keeps shared warnings as they are', () => {
+    expect(mergeCaptureWarnings([], [])).toEqual([]);
+    expect(mergeCaptureWarnings(['same'], ['same'])).toEqual(['same']);
+    expect(mergeCaptureWarnings(['same', 'old'], ['new', 'same', 'new'])).toEqual([
+      'Head only: new',
+      'same',
+      'Base only: old',
+    ]);
+
+    const warning = (px: number) =>
+      `Inner scroll container "div#list" holds ${px}px of content, but only the visible 800px was captured and compared.`;
+    expect(mergeCaptureWarnings([warning(3000)], [warning(3050)])).toEqual([
+      `${warning(3050)} Base holds 3000px in the same container.`,
+    ]);
+    expect(mergeCaptureWarnings([], [warning(3050)])).toEqual([`Head only: ${warning(3050)}`]);
+  });
 });

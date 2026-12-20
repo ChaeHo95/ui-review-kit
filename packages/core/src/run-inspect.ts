@@ -151,6 +151,9 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
         layoutIssues,
         consoleIssues,
         failedRequests,
+        ...(snapshot.captureWarnings.length > 0
+          ? { captureWarnings: snapshot.captureWarnings }
+          : {}),
         status,
       };
     });

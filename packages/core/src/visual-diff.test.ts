@@ -1,6 +1,32 @@
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
-import { DIFF_MASK_COLOR, compareScreenshots, padPng } from './visual-diff.js';
+import {
+  DIFF_MASK_COLOR,
+  DIFF_PADDING_ALPHA,
+  DIFF_PADDING_COLOR,
+  compareScreenshots,
+  findDiffRegions,
+  padPng,
+} from './visual-diff.js';
+
+type Rgb = [number, number, number];
+
+function createPngBuffer(width: number, height: number, paint: (x: number, y: number) => Rgb) {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (width * y + x) << 2;
+      const [r, g, b] = paint(x, y);
+      png.data[idx] = r;
+      png.data[idx + 1] = g;
+      png.data[idx + 2] = b;
+      png.data[idx + 3] = 255;
+    }
+  }
+  return PNG.sync.write(png);
+}
+
+const WHITE: Rgb = [255, 255, 255];
 
 function createSolidPngBuffer(
   width: number,
@@ -204,5 +230,331 @@ describe('visual-diff', () => {
     expect(() => compareScreenshots(valid, Buffer.from('not-a-png'))).toThrow(
       /Failed to decode head screenshot PNG/,
     );
+  });
+
+  it('stores the original screenshots and a union-sized mask when dimensions differ', () => {
+    const base = createSolidPngBuffer(10, 10, [255, 255, 255, 255]);
+    const head = createSolidPngBuffer(12, 14, [255, 255, 255, 255]);
+    const result = compareScreenshots(base, head);
+
+    const basePng = decodeDataUrlPng(result.baseDataUrl);
+    const headPng = decodeDataUrlPng(result.headDataUrl);
+    const diffPng = decodeDataUrlPng(result.diffDataUrl);
+    expect([basePng.width, basePng.height]).toEqual([10, 10]);
+    expect([headPng.width, headPng.height]).toEqual([12, 14]);
+    expect([diffPng.width, diffPng.height]).toEqual([12, 14]);
+
+    // Overlap stays transparent, padding gets the translucent padding wash.
+    expect(diffPng.data[3]).toBe(0);
+    const paddingIdx = (12 * 13 + 11) << 2;
+    expect([...diffPng.data.subarray(paddingIdx, paddingIdx + 4)]).toEqual([
+      ...DIFF_PADDING_COLOR,
+      DIFF_PADDING_ALPHA,
+    ]);
+    expect(result.paddingDiffPixels).toBe(12 * 14 - 10 * 10);
+  });
+
+  it('detects a single changed pixel without counting it as a visual change', () => {
+    const base = createPngBuffer(200, 120, () => WHITE);
+    const head = createPngBuffer(200, 120, (x, y) => (x === 10 && y === 10 ? [0, 0, 0] : WHITE));
+    const result = compareScreenshots(base, head);
+    expect(result.diffPixels).toBe(1);
+    expect(result.regions).toEqual([{ x: 10, y: 10, width: 1, height: 1, pixels: 1 }]);
+    expect(result.maxRegionPixels).toBe(1);
+    expect(result.changed).toBe(false);
+  });
+
+  it.each([
+    ['white', [255, 255, 255]],
+    ['light checkerboard gray', [207, 207, 207]],
+    ['dark checkerboard gray', [48, 48, 48]],
+    ['mid gray', [128, 128, 128]],
+  ] as Array<[string, Rgb]>)(
+    'counts height-growth padding by geometry on a %s page',
+    (_label, color) => {
+      const base = createPngBuffer(100, 100, () => color);
+      const head = createPngBuffer(100, 200, () => color);
+      const result = compareScreenshots(base, head);
+      expect(result.overlapDiffPixels).toBe(0);
+      expect(result.paddingDiffPixels).toBe(100 * 100);
+      expect(result.diffPixels).toBe(100 * 100);
+      expect(result.diffRatio).toBe(0.5);
+      expect(result.changed).toBe(true);
+    },
+  );
+
+  it('excludes the corner covered by neither screenshot when width and height both change', () => {
+    const base = createPngBuffer(200, 100, () => WHITE);
+    const head = createPngBuffer(100, 200, () => WHITE);
+    const result = compareScreenshots(base, head);
+    expect([result.width, result.height]).toEqual([200, 200]);
+    expect(result.overlapDiffPixels).toBe(0);
+    // 100x100 only in base (right) plus 100x100 only in head (bottom).
+    expect(result.paddingDiffPixels).toBe(20000);
+    expect(result.diffRatio).toBe(20000 / 40000);
+
+    const diffPng = decodeDataUrlPng(result.diffDataUrl);
+    const neitherIdx = (200 * 150 + 150) << 2;
+    expect(diffPng.data[neitherIdx + 3]).toBe(0);
+  });
+
+  it('keeps overlap coordinates aligned when the head is wider than the base', () => {
+    const base = createPngBuffer(40, 30, () => WHITE);
+    const head = createPngBuffer(60, 30, (x, y) =>
+      x >= 5 && x < 9 && y >= 20 && y < 22 ? [0, 0, 0] : WHITE,
+    );
+    const result = compareScreenshots(base, head);
+    expect(result.overlapDiffPixels).toBe(8);
+    expect(result.regions).toEqual([{ x: 5, y: 20, width: 4, height: 2, pixels: 8 }]);
+
+    const diffPng = decodeDataUrlPng(result.diffDataUrl);
+    const changedIdx = (60 * 20 + 5) << 2;
+    expect([...diffPng.data.subarray(changedIdx, changedIdx + 4)]).toEqual([
+      ...DIFF_MASK_COLOR,
+      255,
+    ]);
+    const untouchedIdx = (60 * 19 + 5) << 2;
+    expect(diffPng.data[untouchedIdx + 3]).toBe(0);
+  });
+
+  it('treats fully transparent pixels on both sides as identical', () => {
+    const transparent = createSolidPngBuffer(20, 20, [0, 0, 0, 0]);
+    const result = compareScreenshots(transparent, transparent);
+    expect(result.diffPixels).toBe(0);
+    expect(result.changed).toBe(false);
+    const opaque = createSolidPngBuffer(20, 20, [0, 0, 0, 255]);
+    expect(compareScreenshots(transparent, opaque).overlapDiffPixels).toBeGreaterThan(0);
+  });
+
+  it('flags a small dense regression on a very large page that the ratio rule alone misses', () => {
+    const base = createPngBuffer(1440, 8000, () => WHITE);
+    const head = createPngBuffer(1440, 8000, (x, y) =>
+      x >= 600 && x < 700 && y >= 4000 && y < 4100 ? [220, 38, 38] : WHITE,
+    );
+    const result = compareScreenshots(base, head);
+    expect(result.diffPixels).toBe(10000);
+    expect(result.diffRatio).toBeLessThan(0.001);
+    expect(result.regions).toEqual([{ x: 600, y: 4000, width: 100, height: 100, pixels: 10000 }]);
+    expect(result.changed).toBe(true);
+
+    // The legacy ratio-only behavior stays reachable for callers that need it.
+    const ratioOnly = compareScreenshots(base, head, { minRegionPixels: Infinity });
+    expect(ratioOnly.changed).toBe(false);
+  });
+
+  it('reports a vertical shift when a banner pushes otherwise identical content down', () => {
+    const row = (y: number): Rgb => {
+      const v = Math.imul(y + 1, 2654435761) >>> 24;
+      return [v, 255 - v, (v * 7) & 255];
+    };
+    const base = createPngBuffer(400, 600, (_x, y) => row(y));
+    const head = createPngBuffer(400, 640, (_x, y) => (y < 40 ? [255, 200, 0] : row(y - 40)));
+    const result = compareScreenshots(base, head);
+    expect(result.overlapDiffRatio).toBeGreaterThan(0.9);
+    expect(result.verticalShift).toEqual({
+      fromY: 0,
+      deltaY: 40,
+      comparedRows: 600,
+      alignedDiffPixels: 0,
+      alignedDiffRatio: 0,
+    });
+
+    const removed = compareScreenshots(head, base);
+    expect(removed.verticalShift?.deltaY).toBe(-40);
+    expect(removed.verticalShift?.alignedDiffPixels).toBe(0);
+  });
+
+  it('reports the insertion point when something above it also changed', () => {
+    const unique = (y: number): Rgb => [y & 255, (y >> 8) & 255, (y * 7) & 255];
+    for (const bannerY of [300, 600]) {
+      const base = createPngBuffer(400, 1000, (_x, y) => unique(y));
+      const head = createPngBuffer(400, 1040, (x, y) => {
+        if (y === 2 && x < 10) return [255, 0, 0];
+        if (y < bannerY) return unique(y);
+        return y < bannerY + 40 ? [255, 200, 0] : unique(y - 40);
+      });
+      expect(compareScreenshots(base, head).verticalShift).toEqual({
+        fromY: bannerY,
+        deltaY: 40,
+        comparedRows: 1000 - bannerY,
+        alignedDiffPixels: 0,
+        alignedDiffRatio: 0,
+      });
+    }
+  });
+
+  it('does not take blank space below an in-place change for a shift', () => {
+    const base = createPngBuffer(300, 900, (_x, y) => (y < 200 ? [y, 40, 90] : [255, 255, 255]));
+    const head = createPngBuffer(300, 900, (_x, y) => (y < 200 ? [90, y, 40] : [255, 255, 255]));
+    expect(compareScreenshots(base, head).verticalShift).toBeUndefined();
+  });
+
+  it('keeps a dense change counted when stray pixels surround it', () => {
+    const block = (x: number, y: number) => x >= 600 && x < 630 && y >= 4000 && y < 4030;
+    // One stray pixel per 16px tile in a 640px square around the block.
+    const stray = (x: number, y: number) =>
+      x >= 320 && x < 960 && y >= 3680 && y < 4320 && x % 16 === 5 && y % 16 === 5;
+    const base = createPngBuffer(1440, 8000, () => [255, 255, 255]);
+    const clean = compareScreenshots(
+      base,
+      createPngBuffer(1440, 8000, (x, y) => (block(x, y) ? [220, 0, 0] : [255, 255, 255])),
+    );
+    const noisy = compareScreenshots(
+      base,
+      createPngBuffer(1440, 8000, (x, y) =>
+        block(x, y) || stray(x, y) ? [220, 0, 0] : [255, 255, 255],
+      ),
+    );
+    expect(clean.changed).toBe(true);
+    expect(noisy.diffPixels).toBeGreaterThan(clean.diffPixels);
+    expect(noisy.diffRatio).toBeLessThan(0.001);
+    expect(noisy.changed).toBe(true);
+  });
+
+  it('lets a region limit below the tile minimum take effect', () => {
+    const base = createPngBuffer(1440, 1200, () => [255, 255, 255]);
+    const head = createPngBuffer(1440, 1200, (x, y) =>
+      x >= 100 && x < 102 && y >= 100 && y < 102 ? [220, 0, 0] : [255, 255, 255],
+    );
+    expect(compareScreenshots(base, head, { minRegionPixels: 5 }).changed).toBe(false);
+    expect(compareScreenshots(base, head, { minRegionPixels: 4 }).changed).toBe(true);
+    expect(compareScreenshots(base, head, { minRegionPixels: 1 }).changed).toBe(true);
+  });
+
+  it('does not report a vertical shift for an in-place change', () => {
+    const base = createPngBuffer(200, 200, (_x, y) => [y, y, y]);
+    const head = createPngBuffer(200, 200, (x, y) =>
+      y >= 50 && y < 150 && x < 100 ? [255, 0, 0] : [y, y, y],
+    );
+    expect(compareScreenshots(base, head).verticalShift).toBeUndefined();
+  });
+
+  it('ignores masked rectangles on both sides, including in padding', () => {
+    const base = createPngBuffer(100, 100, () => WHITE);
+    const head = createPngBuffer(100, 120, (x, y) =>
+      x >= 20 && x < 70 && y >= 20 && y < 45 ? [128, 128, 128] : WHITE,
+    );
+    const unmasked = compareScreenshots(base, head);
+    expect(unmasked.overlapDiffPixels).toBe(50 * 25);
+
+    const masked = compareScreenshots(base, head, {
+      ignoreRects: [
+        { x: 20, y: 20, width: 50, height: 25 },
+        { x: 0, y: 110, width: 100, height: 10 },
+        { x: 500, y: 500, width: 10, height: 10 },
+      ],
+    });
+    expect(masked.overlapDiffPixels).toBe(0);
+    expect(masked.paddingDiffPixels).toBe(100 * 10);
+    expect(masked.ignoredPixels).toBe(50 * 25 + 100 * 10);
+    expect(masked.regions).toEqual([]);
+  });
+
+  it('groups separate diff clusters into separate regions sorted top to bottom', () => {
+    const mask = new Uint8Array(100 * 100 * 4);
+    const paint = (x: number, y: number, alpha = 255) => {
+      mask[(y * 100 + x) * 4 + 3] = alpha;
+    };
+    paint(90, 80);
+    paint(91, 81);
+    paint(5, 5);
+    paint(40, 40, 96);
+    const found = findDiffRegions(mask, 100, 100);
+    expect(found.regionCount).toBe(2);
+    expect(found.maxRegionPixels).toBe(2);
+    expect(found.regions).toEqual([
+      { x: 5, y: 5, width: 1, height: 1, pixels: 1 },
+      { x: 90, y: 80, width: 2, height: 2, pixels: 2 },
+    ]);
+    expect(findDiffRegions(mask, 100, 100, 1).regions).toEqual([
+      { x: 90, y: 80, width: 2, height: 2, pixels: 2 },
+    ]);
+  });
+
+  it('does not count scattered single pixels as a region-sized change, but still lists them', () => {
+    const WHITE_PIXEL: Rgb = [255, 255, 255];
+    // One changed pixel in each of 400 adjacent 16px tiles: 400 px in total, far below 0.1%.
+    const base = createPngBuffer(1440, 1200, () => WHITE_PIXEL);
+    const head = createPngBuffer(1440, 1200, (x, y) =>
+      x < 320 && y >= 400 && y < 720 && x % 16 === 8 && y % 16 === 8 ? [0, 0, 0] : WHITE_PIXEL,
+    );
+    const scattered = compareScreenshots(base, head);
+    expect(scattered.diffPixels).toBe(400);
+    expect(scattered.diffRatio).toBeLessThan(0.001);
+    expect(scattered.maxRegionPixels).toBe(400);
+    expect(scattered.regionCount).toBe(1);
+    expect(scattered.changed).toBe(false);
+
+    // A one pixel line of the same length is a visible change.
+    const line = createPngBuffer(1440, 1200, (x, y) =>
+      y === 500 && x < 400 ? [0, 0, 0] : WHITE_PIXEL,
+    );
+    const lined = compareScreenshots(base, line);
+    expect(lined.diffPixels).toBe(400);
+    expect(lined.changed).toBe(true);
+  });
+
+  it('turns the region rule off when the minimum region size is zero', () => {
+    const WHITE_PIXEL: Rgb = [255, 255, 255];
+    const image = createPngBuffer(300, 300, () => WHITE_PIXEL);
+    expect(compareScreenshots(image, image, { minRegionPixels: 0 }).changed).toBe(false);
+
+    const block = createPngBuffer(1440, 1200, (x, y) =>
+      x < 20 && y < 20 ? [0, 0, 0] : WHITE_PIXEL,
+    );
+    const large = createPngBuffer(1440, 1200, () => WHITE_PIXEL);
+    expect(compareScreenshots(large, block).changed).toBe(true);
+    expect(compareScreenshots(large, block, { minRegionPixels: 0 }).changed).toBe(false);
+  });
+
+  it('explains each result in plain words and names why it counts as a visual change', () => {
+    const white = createPngBuffer(1440, 8000, () => [255, 255, 255]);
+    expect(compareScreenshots(white, white)).toMatchObject({
+      changed: false,
+      changeReasons: [],
+      summary: 'No pixel differences.',
+    });
+
+    const button = compareScreenshots(
+      white,
+      createPngBuffer(1440, 8000, (x, y) =>
+        x >= 600 && x < 700 && y >= 4000 && y < 4100 ? [220, 0, 0] : [255, 255, 255],
+      ),
+    );
+    expect(button.changeReasons).toEqual(['region']);
+    expect(button.summary).toBe(
+      '1 region changed: 10,000 px at x=600, y=4000, 100x100. 10,000 pixels differ (0.09%): under the ratio threshold, counted because one region covers at least 100 px.',
+    );
+
+    const stray = compareScreenshots(
+      white,
+      createPngBuffer(1440, 8000, (x, y) => (x === 5 && y === 5 ? [220, 0, 0] : [255, 255, 255])),
+    );
+    expect(stray.summary).toBe(
+      '1 pixel differs (0.00%). Not counted as a visual change: below the ratio and region limits.',
+    );
+
+    const taller = compareScreenshots(
+      createPngBuffer(400, 300, () => [255, 255, 255]),
+      createPngBuffer(380, 340, () => [255, 255, 255]),
+    );
+    expect(taller.changeReasons).toEqual(['ratio', 'size']);
+    expect(taller.summary).toBe(
+      'Head is 40px taller and 20px narrower than base. 21,200 pixels differ (15.59%).',
+    );
+  });
+
+  it('leaves masked pixels out of the ratios', () => {
+    const base = createPngBuffer(100, 100, () => [255, 255, 255]);
+    const head = createPngBuffer(100, 100, (x, y) =>
+      x < 10 && y < 10 ? [220, 0, 0] : [255, 255, 255],
+    );
+    const result = compareScreenshots(base, head, {
+      ignoreRects: [{ x: 0, y: 50, width: 100, height: 50 }],
+    });
+    expect(result.ignoredPixels).toBe(5000);
+    expect(result.diffPixels).toBe(100);
+    expect(result.diffRatio).toBe(100 / 5000);
+    expect(result.overlapDiffRatio).toBe(100 / 5000);
   });
 });

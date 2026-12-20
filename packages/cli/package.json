@@ -1,6 +1,6 @@
 {
   "name": "ui-review-kit",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Runtime frontend reviewer that compares base and head URLs across desktop and mobile viewports for visual, layout, console, hydration, and network regressions.",
   "keywords": [
     "ui-review",

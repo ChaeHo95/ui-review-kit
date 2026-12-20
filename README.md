@@ -15,6 +15,12 @@ Each route runs at desktop and mobile widths. Inspect saves screenshots in `.ui-
 
 For a project dependency, run `pnpm add -D ui-review-kit` and use `pnpm exec urk` in place of `pnpm dlx ui-review-kit`. Both command names, `urk` and `ui-review-kit`, start the same CLI.
 
+## Upgrade from 0.3
+
+Version 0.4 counts a dense region or a size change of at least 100 pixels as a visual change. With `--fail-on visual`, a small change on a tall page can now exit 1. Set `--visual-min-region-pixels 0` to use the ratio rule alone. The ratio excludes masked pixels.
+
+Base and head PNGs now keep their original dimensions. Use the diff image dimensions for the comparison canvas. Each page gets a second capture to detect movement, so allow extra time in CI.
+
 ## Compare two builds
 
 Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them **base** and **head**.
@@ -279,10 +285,10 @@ Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL
 
 ## Add a GitHub Actions step
 
-Add this step to a job after both servers respond on the runner. The example uses the published `v0.3` action and leaves PR comments off.
+Add this step to a job after both servers respond on the runner. The example uses the published `v0.4` action and leaves PR comments off.
 
 ```yaml
-- uses: chaeho95/ui-review-kit@v0.3
+- uses: chaeho95/ui-review-kit@v0.4
   with:
     base-url: http://127.0.0.1:4173
     head-url: http://127.0.0.1:4174

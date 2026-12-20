@@ -104,6 +104,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
 
   const browser = await launchReviewBrowser();
   let routes = seedRoutes;
+  const incomplete = new Set<string>();
   let results: InspectCheckResult[];
 
   try {
@@ -111,6 +112,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
       routes = await discoverRoutes(validatedUrl, {
         browser,
         seedRoutes,
+        onIncomplete: (route) => incomplete.add(route),
         timeoutMs,
         ...(options.maxRoutes !== undefined ? { maxRoutes: options.maxRoutes } : {}),
         ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
@@ -138,6 +140,10 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
       const layoutIssues = diffLayoutIssues([], snapshot.layoutIssues).newLayoutIssues;
       const consoleIssues = diffConsoleIssues([], snapshot.consoleIssues).newConsoleIssues;
       const failedRequests = collectFailedRequests(snapshot.networkRequests);
+      if (incomplete.has(task.route))
+        snapshot.captureWarnings.push(
+          'Crawl could not collect links on this route. Check the page and list child routes explicitly.',
+        );
       const countedConsoleErrors = consoleIssues.filter(isCountedConsoleError).length;
 
       const status: InspectCheckResult['status'] =

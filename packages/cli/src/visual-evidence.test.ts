@@ -509,3 +509,13 @@ it('excludes the empty corner and crops the largest real strip first', () => {
     { x: 0, y: 200, width: 400, height: 100 },
   ]);
 });
+
+it('names the check when coverage is incomplete without claiming a visual change', () => {
+  const png = paintPng(40, 40, () => WHITE);
+  const report = makeReport([
+    { ...makeResult('/late', png, png), captureWarnings: ['Second capture unavailable.'] },
+  ]);
+  const json = buildAgentJsonSummary(report, 'report.json', 'report.html', 0, []);
+  expect(json.nextSteps.join(' ')).toContain('/late [desktop]');
+  expect(json.nextSteps.join(' ')).not.toContain('Visual changes still');
+});

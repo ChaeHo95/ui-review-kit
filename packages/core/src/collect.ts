@@ -141,6 +141,7 @@ export async function collectPageSnapshot(
 
   const consoleIssues: ConsoleIssue[] = [];
   const networkRequests: NetworkRequestSummary[] = [];
+  let skippedJsonBodies = 0;
   const pendingNetworkTasks: Array<Promise<void>> = [];
 
   try {
@@ -190,6 +191,8 @@ export async function collectPageSnapshot(
         const headers = response.headers();
         const contentType = headers['content-type'];
         const responseKeys = await parseJsonResponseKeys(response, contentType);
+        if (responseKeys === undefined && contentType?.toLowerCase().includes('application/json'))
+          skippedJsonBodies += 1;
 
         networkRequests.push({
           method: request.method().toUpperCase(),
@@ -506,7 +509,7 @@ export async function collectPageSnapshot(
     }
 
     // A second capture shows whether the page still moves. The first one is the result either
-    // way, and a failed second capture only skips the warning.
+    // way. A failed second capture leaves stability unverified.
     await page.waitForTimeout(DRIFT_CHECK_GAP_MS).catch(() => undefined);
     const again = await capture().catch(() => undefined);
     if (again) {
@@ -514,8 +517,16 @@ export async function collectPageSnapshot(
       if (drift) {
         captureWarnings.push(drift);
       }
+    } else {
+      captureWarnings.push(
+        'The second capture failed. Check the first screenshot and rerun to verify stability.',
+      );
     }
     await Promise.allSettled(pendingNetworkTasks);
+    if (skippedJsonBodies > 0)
+      captureWarnings.push(
+        `JSON responses without a readable top-level object: ${skippedJsonBodies}. Key checks skipped for the affected groups. Check the response format and timing. HTTP status checks still apply.`,
+      );
 
     return {
       url: targetUrl,

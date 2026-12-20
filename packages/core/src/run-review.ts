@@ -74,6 +74,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
 
   const browser = await launchReviewBrowser();
   let routes = seedRoutes;
+  const incomplete = new Set<string>();
   let results: RouteDiffResult[];
 
   try {
@@ -81,6 +82,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
       routes = await discoverRoutes(validatedHeadUrl, {
         browser,
         seedRoutes,
+        onIncomplete: (route) => incomplete.add(route),
         timeoutMs,
         ...(options.maxRoutes !== undefined ? { maxRoutes: options.maxRoutes } : {}),
         ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
@@ -119,6 +121,10 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         visualThreshold,
         minRegionPixels: visualMinRegionPixels,
       });
+      if (incomplete.has(task.route))
+        headSnapshot.captureWarnings.push(
+          'Crawl could not collect links on this route. Check the page and list child routes explicitly.',
+        );
       const captureWarnings = mergeCaptureWarnings(
         baseSnapshot.captureWarnings,
         headSnapshot.captureWarnings,

@@ -7,9 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const coreDir = path.join(repoRoot, 'packages/core');
-const { collectPageSnapshot, compareScreenshots, launchReviewBrowser, runReview } = await import(
-  pathToFileURL(path.join(coreDir, 'dist/index.js')).href
-);
+const { discoverRoutes, collectPageSnapshot, compareScreenshots, launchReviewBrowser, runReview } =
+  await import(pathToFileURL(path.join(coreDir, 'dist/index.js')).href);
 const { PNG } = createRequire(path.join(coreDir, 'package.json'))('pngjs');
 
 const redSquare = new PNG({ width: 200, height: 200 });
@@ -20,6 +19,9 @@ for (let i = 0; i < redSquare.data.length; i += 4) {
 const redSquareBytes = PNG.sync.write(redSquare);
 
 const PAGES = {
+  '/coverage': '<script>fetch("/unread")</script>',
+  '/links': '<a href="/offline">unreachable</a>',
+
   '/reveal':
     '<body style="margin:0"><div style="height:3000px">top</div><div id="late" style="height:200px"></div>' +
     '<script>addEventListener("scroll",()=>{if(scrollY>1000)document.getElementById("late").style.background="rgb(255,0,0)"})</script></body>',
@@ -72,6 +74,15 @@ const videoClipBytes = Buffer.from(
 function startServer(maskVariant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
+    if (pathname === '/unread') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write('{');
+      return;
+    }
+    if (pathname === '/offline') {
+      request.socket.destroy();
+      return;
+    }
     if (pathname === '/slow.png') {
       setTimeout(() => {
         response.writeHead(200, { 'content-type': 'image/png' });
@@ -120,6 +131,35 @@ function pixelAt(buffer, x, y) {
 
 const browser = await launchReviewBrowser();
 try {
+  const coverage = await collectPageSnapshot(browser, origin + '/coverage', viewport, 8000);
+  const failedSecond = {
+    newContext: async (settings) => {
+      const context = await browser.newContext(settings);
+      context.on('page', (page) => {
+        const screenshot = page.screenshot.bind(page);
+        let calls = 0;
+        page.screenshot = (options) =>
+          ++calls === 2 ? Promise.reject(new Error('second failed')) : screenshot(options);
+      });
+      return context;
+    },
+  };
+  const partial = await collectPageSnapshot(failedSecond, origin + '/fixed', viewport, 8000);
+  const incomplete = [];
+  await discoverRoutes(origin, {
+    browser,
+    seedRoutes: ['/links'],
+    onIncomplete: (route) => incomplete.push(route),
+  });
+  assert.deepEqual(
+    [
+      coverage.captureWarnings.some((w) => w.includes('JSON')),
+      partial.captureWarnings.some((w) => w.includes('second capture')),
+      incomplete,
+    ],
+    [true, true, ['/offline']],
+  );
+  assert.ok(partial.screenshot.length > 0);
   // A strict style-src CSP must not abort the capture.
   const csp = await collectPageSnapshot(browser, `${origin}/csp`, viewport, 15000);
   assert.equal(pixelAt(csp.screenshot, 0, 0).width, 1440);

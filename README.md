@@ -1,25 +1,40 @@
 # ui-review-kit
 
-Run a page in Chromium or compare two builds. See which routes gained a layout problem, a console error or a failed API request, then open the screenshots in one offline HTML file.
+ui-review-kit is an MIT-licensed command-line tool for reviewing web pages in Chromium. Inspect one running app for layout problems, console errors and failed requests, or compare two builds to see what changed. A comparison produces an offline HTML report with screenshots, a pixel diff and findings for each route and viewport.
+
+[npm package](https://www.npmjs.com/package/ui-review-kit) | [Source](https://github.com/chaeho95/ui-review-kit) | [Report an issue](https://github.com/chaeho95/ui-review-kit/issues) | [License](https://github.com/chaeho95/ui-review-kit/blob/main/LICENSE)
 
 ## Run your first check
 
-Use Node.js 20 or later. Install Chromium once, start your app, then point `inspect` at its HTTP or HTTPS address. This example assumes the app listens on port 3000.
+Use Node.js 20 or later and pnpm. The commands below use the [published npm package](https://www.npmjs.com/package/ui-review-kit). You can run them from your own project without cloning this repository.
+
+Install Chromium for Playwright, then inspect a running app. Replace the example URL with an HTTP or HTTPS address you can reach from your terminal.
 
 ```bash
 pnpm dlx playwright install chromium
-pnpm dlx ui-review-kit inspect http://127.0.0.1:3000 --routes /,/pricing
+pnpm dlx ui-review-kit inspect http://127.0.0.1:3000 --routes /
 ```
 
-Each route runs at desktop and mobile widths. Inspect saves screenshots in `.ui-review-kit/images/` and prints a summary. Add `--json` to read the results in a script.
+The terminal lists findings for desktop and mobile. Open `.ui-review-kit/images/` to see the screenshots. Use [two builds](#compare-two-builds) for an HTML report, or [run the demo](#run-the-repository-demo) if you have no app running.
 
-For a project dependency, run `pnpm add -D ui-review-kit` and use `pnpm exec urk` in place of `pnpm dlx ui-review-kit`. Both command names, `urk` and `ui-review-kit`, start the same CLI.
+For repeated checks, install the CLI as a development dependency. Both `ui-review-kit` and `urk` run the same executable.
 
-## Upgrade from 0.3
+```bash
+pnpm add -D ui-review-kit
+pnpm exec urk --version
+pnpm exec urk inspect http://127.0.0.1:3000 --routes / --json
+```
 
-Version 0.4 counts a dense region or a size change of at least 100 pixels as a visual change. With `--fail-on visual`, a small change on a tall page can now exit 1. Set `--visual-min-region-pixels 0` to use the ratio rule alone. The ratio excludes masked pixels.
+## Choose a version
 
-Base and head PNGs now keep their original dimensions. Use the diff image dimensions for the comparison canvas. Each page gets a second capture to detect movement, so allow extra time in CI.
+| Task                                                | npm 0.4.0                                                                | Source build from `main`                                                |
+| --------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Inspect, compare, use Git or run the four MCP tools | Available                                                                | Available                                                               |
+| Read MCP check results                              | Read `ok` and `checks`. Reuse the `out` you supplied.                    | Also read `exitCode`, `nextSteps` and the absolute `out`.               |
+| Review a signed-in page                             | Check the screenshot against the expected screen.                        | Also check warnings for HTTP 401, HTTP 403 and a different destination. |
+| Trace design tokens and JSX imports                 | Use the [source guide and helper](#install-the-agent-guide-from-source). | The build includes both files.                                          |
+
+The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) documents that release. The [repository README](https://github.com/chaeho95/ui-review-kit#readme) also covers changes on `main`. To try those changes, [build the repository](#run-the-repository-demo) and use the absolute path to `packages/cli/dist/index.js` with Node in place of `pnpm dlx ui-review-kit`.
 
 ## Compare two builds
 
@@ -101,7 +116,7 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 
 | Output                                     | What you get                                                                                                                                          |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `report.html`                              | A self-contained viewer. Share this file alone for offline review.                                                                                    |
+| `report.html`                              | A self-contained viewer. Open this file offline after a comparison.                                                                                   |
 | `report.json`                              | The full comparison, with embedded screenshot data.                                                                                                   |
 | `images/`                                  | PNG files for each route and viewport. Inspect saves one image. Compare saves base, head and diff images.                                             |
 | `--json`                                   | One JSON object on stdout with check results or an error. Image paths replace embedded screenshot data. `nextSteps` lists what to do with the result. |
@@ -123,7 +138,7 @@ A script or an AI agent can read the `--json` object without opening any image. 
 
 The example shows three of the fields. The object also holds the summary counts, the report paths and one `checks` entry per route and viewport.
 
-Inspect writes PNGs only. Use `--out` to keep separate runs in different directories. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
+Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
 ### Decide what fails CI
 
@@ -224,7 +239,7 @@ pnpm exec ui-review-kit --base http://127.0.0.1:4173 --head http://127.0.0.1:417
 
 Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside version control. A comparison uses one state for both builds. If each environment needs its own state, inspect them separately. Keep role-specific reports private.
 
-Check `captureWarnings` and the screenshot even when the policy passes. The collector flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
+Check `captureWarnings` and the screenshot even when the policy passes. The source build from `main` flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
 
 ## What the checks measure
 
@@ -239,7 +254,7 @@ Chromium captures the full page at a device scale factor of 1 with the light col
 
 Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
 
-A failed second capture leaves the first screenshot available and adds a stability warning. Incomplete link discovery and unreadable JSON objects also appear in `captureWarnings`. These warnings do not change the exit policy.
+In the source build from `main`, a failed second capture leaves the first screenshot available and adds a stability warning. That build also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
 
 The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
 
@@ -278,19 +293,32 @@ The crawler follows rendered links on the same origin, removes queries and fragm
 
 ## Review with an agent
 
-Ask the agent to check one route, explain the result and show the evidence before it changes the app. For example:
+Ask the agent to check one route and show the evidence before it changes the app.
 
 > Compare the two running builds at http://127.0.0.1:4173 and http://127.0.0.1:4174 on /pricing at mobile width. Read the capture warnings. Show me the changed region and the report path. After a fix, repeat the same check and list any remaining differences.
 
-For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read the JSON in the first text block. Each check tool returns `ok`, `exitCode`, `nextSteps`, `checks` and an absolute `out` directory. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
+For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read `ok` and `checks` in the first text block. The [version table](#choose-a-version) lists the additional fields in the source build. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
 
-Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the returned `out`, route and viewport to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
+Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the output directory, route and viewport from that run to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
+
+### Install the agent guide from source
+
+The npm 0.4.0 package ships the MCP server. To add the optional [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) and its source helper, start in your app's root and use a separate checkout of this repository. These POSIX shell commands assume the checkout is a sibling folder named `ui-review-kit`. Review the files before you copy them.
+
+```bash
+guide=../ui-review-kit
+mkdir -p .agents/skills/ui-review-kit/scripts
+cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
+cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
+```
+
+Antigravity CLI and the desktop app can read this [workspace skill](https://antigravity.google/docs/skills/). If you built the package from `main`, you can use its `dist/skills/ui-review-kit` directory as the guide source instead. To use the MCP tools alone, skip this step.
 
 ### Check design tokens and shared components
 
 Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
-In a trusted Git checkout, the agent can run the bundled helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
+In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
 
 ```bash
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
@@ -318,20 +346,9 @@ claude mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
 
 In Antigravity CLI, check that `agy mcp list` shows `ui-review-kit` as enabled. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
 
-For Antigravity CLI and the desktop app, you can also install the [workspace skill](https://antigravity.google/docs/skills/). From the project root, copy the guide that ships with the package. Check for local edits before you replace an existing guide.
-
-```bash
-mkdir -p .agents/skills/ui-review-kit/scripts
-guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
-cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
-cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
-```
-
-The published 0.4.0 package lacks the bundled guide and the MCP fields `nextSteps`, `exitCode` and `out`. For that version, use the [repository guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md), set an explicit output directory and read `ok` and `checks`.
-
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 
-Use this configuration in a client that supports `mcpServers` and stdio. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
+If your client can launch pnpm and you want the published CLI, use this `mcpServers` configuration. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
 
 ```json
 {
@@ -373,11 +390,19 @@ The action appends a job summary and uploads the reports, Markdown and PNGs by d
 
 The [action definition](https://github.com/chaeho95/ui-review-kit/blob/main/action.yml) lists all inputs and outputs on `main`. The action revision and the CLI package version are separate. Set `version` to choose a published CLI or `cli-path` to test a local build.
 
+## Upgrade from 0.3
+
+Version 0.4 counts a dense region or a size change of at least 100 pixels as a visual change. With `--fail-on visual`, a small change on a tall page can now exit 1. Set `--visual-min-region-pixels 0` to use the ratio rule alone. The ratio excludes masked pixels.
+
+Base and head PNGs now keep their original dimensions. Use the diff image dimensions for the comparison canvas. Each page gets a second capture to detect movement, so allow extra time in CI.
+
 ## Run the repository demo
 
-Use Node.js 22 and pnpm 12.11.2 in this checkout.
+Use Node.js 22 and pnpm 12.11.2 to build the repository. Start in a directory where you keep your projects.
 
 ```bash
+git clone https://github.com/chaeho95/ui-review-kit.git
+cd ui-review-kit
 pnpm install --frozen-lockfile
 pnpm --filter ui-review-kit exec playwright install chromium
 pnpm run build
@@ -400,8 +425,22 @@ Run this command in a third terminal. The demo intentionally fails the compariso
 node packages/cli/dist/index.js --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 --routes /,/pricing --no-open
 ```
 
-For local verification, run `pnpm peers check` and `pnpm run check`. Run `pnpm run build`, `pnpm run test:e2e` and `pnpm --filter ui-review-kit pack --dry-run`.
+## Contribute
+
+Start with the [development guidelines](https://github.com/chaeho95/ui-review-kit/blob/main/AGENTS.md). Fork the repository, create a branch for one change and add a regression test for a bug fix. Use the [pull request template](https://github.com/chaeho95/ui-review-kit/blob/main/.github/pull_request_template.md) to explain what changed, how you tested it and which cases remain unverified.
+
+Run these checks from the repository root after you install dependencies and Chromium.
+
+```bash
+pnpm peers check
+pnpm run check
+pnpm run build
+pnpm run test:e2e
+pnpm --filter ui-review-kit pack --dry-run
+```
+
+To [report a bug](https://github.com/chaeho95/ui-review-kit/issues/new), include the CLI version, operating system, Node.js version, a minimal reproduction and the expected and actual results. Replace private URLs and account data with test values. Keep authentication files, headers and private screenshots out of public issues. Review reports before you attach them.
 
 ## License
 
-MIT
+[MIT](https://github.com/chaeho95/ui-review-kit/blob/main/LICENSE)

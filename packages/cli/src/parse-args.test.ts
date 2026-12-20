@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 describe('parseCliArgs', () => {
-  it('lets --no-crawl override --crawl for inspect and compare', () => {
+  it('lets the --no- form override --crawl and --scroll-page for inspect and compare', () => {
     const url = 'http://localhost:3000';
     for (const args of [
       ['inspect', url],
       ['--base', url, '--head', url],
     ]) {
+      expect(parseCliArgs([...args, '--scroll-page', '--no-config'])).toMatchObject({
+        scrollPage: true,
+      });
+      expect(
+        parseCliArgs([...args, '--scroll-page', '--no-scroll-page', '--no-config']),
+      ).not.toHaveProperty('scrollPage');
       expect(parseCliArgs([...args, '--crawl', '--no-crawl', '--no-config'])).not.toHaveProperty(
         'crawl',
       );

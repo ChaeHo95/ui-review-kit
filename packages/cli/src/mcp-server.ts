@@ -35,6 +35,7 @@ import {
   composeDiffOverlay,
   cropPng,
   findMaskRegions,
+  findSizeChangeRects,
   resolveCropRect,
 } from './visual-overlay.js';
 import {
@@ -295,6 +296,12 @@ export function resolveVisualDiffImagePath(options: {
 const inspectUrlInputSchema = {
   url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -345,6 +352,12 @@ const compareUrlsInputSchema = {
   baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
   headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -436,6 +449,12 @@ const compareGitRefInputSchema = {
     .optional()
     .describe('Local server startup timeout in milliseconds (default: 30000).'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -513,12 +532,10 @@ const getVisualDiffInputSchema = {
       'Image variant to return: inspect, base, head, diff (transparent mask), or overlay (mask and region outlines drawn over a faded grayscale head screenshot; best for locating a change).',
     ),
   region: z
-    .number()
-    .int()
-    .min(0)
+    .union([z.number().int().min(0), z.literal('size')])
     .optional()
     .describe(
-      'Index into the regions list of a compare check. Returns a 1:1 crop around that changed region instead of the full page.',
+      'Index into the regions list of a compare check, or "size" for the area that only one screenshot covers after the page grew or shrank. Returns a 1:1 crop around that area instead of the full page.',
     ),
   out: z
     .string()
@@ -571,6 +588,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
+          ...(args.scrollPage ? { scrollPage: true } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -644,6 +662,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
             : {}),
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
+          ...(args.scrollPage ? { scrollPage: true } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -746,6 +765,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
                 : {}),
               ...(routes !== undefined ? { routes } : {}),
               ...(args.crawl ? { crawl: true } : {}),
+              ...(args.scrollPage ? { scrollPage: true } : {}),
               ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
               ...(viewports !== undefined ? { viewports } : {}),
               ...(mask !== undefined ? { mask } : {}),
@@ -804,7 +824,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     {
       title: 'Get visual diff image',
       description:
-        'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, and "region" to zoom into one changed area at 1:1.',
+        'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
       inputSchema: getVisualDiffInputSchema,
     },
     async (args) => {
@@ -825,6 +845,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const resolved = stored(args.kind === 'overlay' ? 'diff' : args.kind);
         let buffer: Buffer = readFileSync(resolved.filePath);
         let regions: ReturnType<typeof findMaskRegions> | undefined;
+        let sizeChange: ReturnType<typeof findSizeChangeRects> | undefined;
         let crop: ReturnType<typeof resolveCropRect>;
         let composedFrom: string[] | undefined;
 
@@ -858,20 +879,26 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
             regions = findMaskRegions(diffPng);
           }
 
+          const baseSize = readPngDimensions(readFileSync(stored('base').filePath));
+          const headSize = readPngDimensions(readFileSync(stored('head').filePath));
+          sizeChange = baseSize && headSize ? findSizeChangeRects(baseSize, headSize) : [];
+
           if (args.region !== undefined) {
-            const region = regions[args.region];
+            const region = args.region === 'size' ? sizeChange[0] : regions[args.region];
             if (!region) {
               throw new CliUsageError(
-                regions.length === 0
-                  ? `This check has no changed region to crop to. A page that only grew or shrank has none: request kind "overlay" without "region" to see the size change.`
-                  : `Invalid "region" ${args.region}. This check has ${regions.length} changed region(s), indexed from 0.`,
+                args.region === 'size'
+                  ? 'Base and head have the same size, so there is no size change to crop to.'
+                  : regions.length === 0
+                    ? `This check has no changed region to crop to.${sizeChange.length > 0 ? ' The page changed size: request "region": "size" to see that area.' : ''}`
+                    : `Invalid "region" ${args.region}. This check has ${regions.length} changed region(s), indexed from 0.`,
               );
             }
             image ??= args.kind === 'diff' ? diffPng : PNG.sync.read(buffer);
             crop = resolveCropRect(region, image);
             if (!crop) {
               throw new CliUsageError(
-                `Region ${args.region} lies outside the ${args.kind} screenshot (${image.width}x${image.height}).`,
+                `Region ${args.region} lies outside the ${args.kind} screenshot (${image.width}x${image.height}). Request kind "overlay", which covers both screenshots.`,
               );
             }
             image = cropPng(image, crop);
@@ -902,6 +929,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
                 ...(dimensions !== undefined ? dimensions : {}),
                 ...(crop ? { crop } : {}),
                 ...(regions ? { regions } : {}),
+                ...(sizeChange && sizeChange.length > 0 ? { sizeChange } : {}),
                 ...(args.kind === 'overlay' ? { legend: DIFF_LEGEND } : {}),
               }),
             },

@@ -118,6 +118,27 @@ export function cropPng(png: PNG, rect: PixelRect): PNG {
   return cropped;
 }
 
+type Size = { width: number; height: number };
+
+/**
+ * The parts of the comparison canvas that only one screenshot covers: a strip below the
+ * shorter one and a strip beside the narrower one. The larger strip comes first.
+ */
+export function findSizeChangeRects(base: Size, head: Size): PixelRect[] {
+  const rects: PixelRect[] = [];
+  const minHeight = Math.min(base.height, head.height);
+  const maxHeight = Math.max(base.height, head.height);
+  const minWidth = Math.min(base.width, head.width);
+  const maxWidth = Math.max(base.width, head.width);
+  if (maxHeight > minHeight) {
+    rects.push({ x: 0, y: minHeight, width: maxWidth, height: maxHeight - minHeight });
+  }
+  if (maxWidth > minWidth) {
+    rects.push({ x: minWidth, y: 0, width: maxWidth - minWidth, height: minHeight });
+  }
+  return rects.sort((a, b) => b.width * b.height - a.width * a.height);
+}
+
 export const DIFF_LEGEND = {
   changedPixels: `rgb(${DIFF_MASK_COLOR.join(', ')})`,
   // Translucent wash over area that exists in only one of the two screenshots.

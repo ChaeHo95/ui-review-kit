@@ -23,6 +23,7 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'readyTimeout',
   'routes',
   'crawl',
+  'scrollPage',
   'maxRoutes',
   'viewports',
   'out',
@@ -49,6 +50,7 @@ export type ReviewConfig = {
   readyTimeout?: number;
   routes?: string[];
   crawl?: boolean;
+  scrollPage?: boolean;
   maxRoutes?: number;
   viewports?: ViewportPreset[];
   out?: string;
@@ -200,7 +202,11 @@ function validatePositiveIntField(
   return value;
 }
 
-function validateBooleanField(value: unknown, field: 'open' | 'crawl', filePath: string): boolean {
+function validateBooleanField(
+  value: unknown,
+  field: 'open' | 'crawl' | 'scrollPage',
+  filePath: string,
+): boolean {
   if (typeof value !== 'boolean') {
     throw new ConfigError(`Invalid config file "${filePath}": "${field}" must be a boolean.`);
   }
@@ -337,6 +343,10 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   }
   if (hasOwn(record, 'crawl')) {
     config.crawl = validateBooleanField(record.crawl, 'crawl', filePath);
+  }
+
+  if (hasOwn(record, 'scrollPage')) {
+    config.scrollPage = validateBooleanField(record.scrollPage, 'scrollPage', filePath);
   }
   if (hasOwn(record, 'maxRoutes')) {
     config.maxRoutes = validatePositiveIntField(record.maxRoutes, 'maxRoutes', filePath);

@@ -298,6 +298,19 @@ describe('visual evidence outputs', () => {
       const missing = await call({ kind: 'head', region: 3 });
       expect(missing.isError).toBe(true);
       expect(missing.text).toContain('has 1 changed region(s)');
+
+      // "size" crops to the rows that only the taller head screenshot has.
+      const sizeCrop = await call({ kind: 'overlay', region: 'size' });
+      expect(JSON.parse(sizeCrop.text)).toMatchObject({
+        crop: { x: 0, y: 352, width: 300, height: 88 },
+        sizeChange: [{ x: 0, y: 400, width: 300, height: 40 }],
+      });
+      expect(pixel(sizeCrop.png!, 10, 68)).toEqual([251, 218, 163, 255]);
+      // The shorter base screenshot ends where the size change starts.
+      const baseEdge = await call({ kind: 'base', region: 'size' });
+      expect(JSON.parse(baseEdge.text)).toMatchObject({
+        crop: { x: 0, y: 352, width: 300, height: 48 },
+      });
     } finally {
       await client.close();
       await server.close();

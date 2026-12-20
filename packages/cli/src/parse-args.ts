@@ -20,6 +20,7 @@ export type ParsedRunArgs = {
   headUrl: string;
   routes: string[];
   crawl?: boolean;
+  scrollPage?: boolean;
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -44,6 +45,7 @@ export type ParsedGitRefArgs = {
   readyTimeoutMs: number;
   routes: string[];
   crawl?: boolean;
+  scrollPage?: boolean;
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -64,6 +66,7 @@ export type ParsedInspectArgs = {
   url: string;
   routes: string[];
   crawl?: boolean;
+  scrollPage?: boolean;
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -255,6 +258,7 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   let rawUrl: string | undefined;
   let cliRoutes: string[] | undefined;
   let cliCrawl: boolean | undefined;
+  let cliScrollPage: boolean | undefined;
   let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
@@ -323,6 +327,18 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
           throw new CliUsageError('Flag "--no-crawl" does not accept a value.');
         }
         cliCrawl = false;
+        break;
+      case '--scroll-page':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--scroll-page" does not accept a value.');
+        }
+        cliScrollPage = true;
+        break;
+      case '--no-scroll-page':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-scroll-page" does not accept a value.');
+        }
+        cliScrollPage = false;
         break;
       case '--max-routes':
         cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
@@ -433,6 +449,7 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   const mask = cliMask ?? loadedConfig?.config.mask;
   const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
   const crawl = cliCrawl ?? loadedConfig?.config.crawl;
+  const scrollPage = cliScrollPage ?? loadedConfig?.config.scrollPage;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
   return {
@@ -440,6 +457,7 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
     url: validatedUrl,
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
     ...(crawl ? { crawl: true } : {}),
+    ...(scrollPage ? { scrollPage: true } : {}),
     ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
@@ -487,6 +505,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   let cliReadyTimeoutMs: number | undefined;
   let cliRoutes: string[] | undefined;
   let cliCrawl: boolean | undefined;
+  let cliScrollPage: boolean | undefined;
   let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
@@ -588,6 +607,18 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
           throw new CliUsageError('Flag "--no-crawl" does not accept a value.');
         }
         cliCrawl = false;
+        break;
+      case '--scroll-page':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--scroll-page" does not accept a value.');
+        }
+        cliScrollPage = true;
+        break;
+      case '--no-scroll-page':
+        if (inlineValue !== undefined) {
+          throw new CliUsageError('Flag "--no-scroll-page" does not accept a value.');
+        }
+        cliScrollPage = false;
         break;
       case '--max-routes':
         cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
@@ -720,6 +751,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   const visualMinRegionPixels =
     cliVisualMinRegionPixels ?? loadedConfig?.config.visualMinRegionPixels;
   const crawl = cliCrawl ?? loadedConfig?.config.crawl;
+  const scrollPage = cliScrollPage ?? loadedConfig?.config.scrollPage;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
   const useGitRefMode =
@@ -749,6 +781,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       readyTimeoutMs,
       routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
       ...(crawl ? { crawl: true } : {}),
+      ...(scrollPage ? { scrollPage: true } : {}),
       ...(maxRoutes !== undefined ? { maxRoutes } : {}),
       viewports: cliViewports ??
         loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
@@ -797,6 +830,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     headUrl,
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
     ...(crawl ? { crawl: true } : {}),
+    ...(scrollPage ? { scrollPage: true } : {}),
     ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],

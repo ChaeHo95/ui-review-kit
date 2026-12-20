@@ -56,6 +56,10 @@
       },
       "description": "Non-empty list of routes to compare."
     },
+    "scrollPage": {
+      "type": "boolean",
+      "description": "Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end."
+    },
     "crawl": {
       "type": "boolean",
       "description": "Automatically discover same-origin routes by crawling links from the seed routes."

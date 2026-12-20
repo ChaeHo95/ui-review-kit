@@ -27,14 +27,14 @@ pnpm exec urk inspect http://127.0.0.1:3000 --routes / --json
 
 ## Choose a version
 
-| Task                                                | npm 0.4.0                                                                | Source build from `main`                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| Inspect, compare, use Git or run the four MCP tools | Available                                                                | Available                                                               |
-| Read MCP check results                              | Read `ok` and `checks`. Reuse the `out` you supplied.                    | Also read `exitCode`, `nextSteps` and the absolute `out`.               |
-| Review a signed-in page                             | Check the screenshot against the expected screen.                        | Also check warnings for HTTP 401, HTTP 403 and a different destination. |
-| Trace design tokens and JSX imports                 | Use the [source guide and helper](#install-the-agent-guide-from-source). | The build includes both files.                                          |
+| Task                                                | npm 0.4.0                                             | npm 0.5.0                                                               |
+| --------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| Inspect, compare, use Git or run the four MCP tools | Available                                             | Available                                                               |
+| Read MCP check results                              | Read `ok` and `checks`. Reuse the `out` you supplied. | Also read `exitCode`, `nextSteps` and the absolute `out`.               |
+| Review a signed-in page                             | Check the screenshot against the expected screen.     | Also check warnings for HTTP 401, HTTP 403 and a different destination. |
+| Trace design tokens and JSX imports                 | Requires a separate source checkout.                  | [Install the bundled guide and helper](#install-the-agent-guide).       |
 
-The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) documents that release. The [repository README](https://github.com/chaeho95/ui-review-kit#readme) also covers changes on `main`. To try those changes, [build the repository](#run-the-repository-demo) and use the absolute path to `packages/cli/dist/index.js` with Node in place of `pnpm dlx ui-review-kit`.
+To upgrade a project from 0.4.0, run `pnpm add -D ui-review-kit@0.5.0`. Restart your MCP client and refresh any local copy of the agent guide. The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) covers the previous release.
 
 ## Compare two builds
 
@@ -239,7 +239,7 @@ pnpm exec ui-review-kit --base http://127.0.0.1:4173 --head http://127.0.0.1:417
 
 Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside version control. A comparison uses one state for both builds. If each environment needs its own state, inspect them separately. Keep role-specific reports private.
 
-Check `captureWarnings` and the screenshot even when the policy passes. The source build from `main` flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
+Check `captureWarnings` and the screenshot even when the policy passes. Version 0.5.0 flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
 
 ## What the checks measure
 
@@ -254,7 +254,7 @@ Chromium captures the full page at a device scale factor of 1 with the light col
 
 Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
 
-In the source build from `main`, a failed second capture leaves the first screenshot available and adds a stability warning. That build also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
+A failed second capture leaves the first screenshot available and adds a stability warning. The collector also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
 
 The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
 
@@ -297,26 +297,26 @@ Ask the agent to check one route and show the evidence before it changes the app
 
 > Compare the two running builds at http://127.0.0.1:4173 and http://127.0.0.1:4174 on /pricing at mobile width. Read the capture warnings. Show me the changed region and the report path. After a fix, repeat the same check and list any remaining differences.
 
-For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read `ok` and `checks` in the first text block. The [version table](#choose-a-version) lists the additional fields in the source build. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
+For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read `ok` and `checks` in the first text block. The [version table](#choose-a-version) lists the additional fields in 0.5.0. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
 
 Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the output directory, route and viewport from that run to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
 
-### Install the agent guide from source
+### Install the agent guide
 
-The npm 0.4.0 package ships the MCP server. To add the optional [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) and its source helper, start in your app's root and use a separate checkout of this repository. These POSIX shell commands assume the checkout is a sibling folder named `ui-review-kit`. Review the files before you copy them.
+Version 0.5.0 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
 
 ```bash
-guide=../ui-review-kit
+guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
 mkdir -p .agents/skills/ui-review-kit/scripts
 cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
 cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
 ```
 
-Antigravity CLI and the desktop app can read this [workspace skill](https://antigravity.google/docs/skills/). If you built the package from `main`, you can use its `dist/skills/ui-review-kit` directory as the guide source instead. To use the MCP tools alone, skip this step.
+Antigravity CLI and the desktop app can read this [workspace skill](https://antigravity.google/docs/skills/). To use the MCP tools alone, skip this step.
 
 ### Check design tokens and shared components
 
-Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
 In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
 
@@ -370,14 +370,14 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
-Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md) for the repair loop and error codes.
 
 ## Add a GitHub Actions step
 
-Add this step to a job after both servers respond on the runner. The example uses the published `v0.4` action and leaves PR comments off.
+Add this step to a job after both servers respond on the runner. The example uses the `v0.5` action and leaves PR comments off.
 
 ```yaml
-- uses: chaeho95/ui-review-kit@v0.4
+- uses: chaeho95/ui-review-kit@v0.5
   with:
     base-url: http://127.0.0.1:4173
     head-url: http://127.0.0.1:4174

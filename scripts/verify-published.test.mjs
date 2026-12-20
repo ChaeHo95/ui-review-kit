@@ -25,8 +25,13 @@ test('checks help after a matching version and propagates command failures', () 
   assert.deepEqual(flags, ['--version', '--help']);
 });
 
-test('requires the offline viewer and schema in the installed package', () => {
-  for (const missing of ['dist/viewer-template.html', 'ui-review-kit.schema.json']) {
+test('requires the agent guide, helper, offline viewer and schema in the installed package', () => {
+  for (const missing of [
+    'dist/skills/ui-review-kit/SKILL.md',
+    'dist/skills/ui-review-kit/scripts/design-evidence.mjs',
+    'dist/viewer-template.html',
+    'ui-review-kit.schema.json',
+  ]) {
     assert.throws(() => checkFiles((file) => file !== missing), /Missing package file/);
   }
   assert.doesNotThrow(() => checkFiles(() => true));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { collectEvidence } from './design-evidence.mjs';
@@ -97,4 +97,17 @@ test('recognizes CSS functions regardless of case and preserves token case', (t)
       ['--brand', ['Card.css:2']],
     ],
   );
+});
+
+test('prints evidence through a linked package directory', (t) => {
+  const { root, write } = fixture(t);
+  const link = path.join(root, 'linked-scripts');
+  symlinkSync(path.resolve('scripts'), link, 'junction');
+  write('changed.css', 'p { color: var(--accent); }');
+  const output = execFileSync(process.execPath, [path.join(link, 'design-evidence.mjs'), 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.ok(output.trim(), 'Expected JSON from the linked entry point');
+  assert.deepEqual(JSON.parse(output).tokens[0].uses, ['changed.css:1']);
 });

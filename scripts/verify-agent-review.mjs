@@ -1,3 +1,4 @@
+import { checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -44,6 +45,7 @@ export async function checkAgentReview(cwd) {
         cwd,
       }),
     );
+    assert.equal(client.getServerVersion()?.version, load('./package.json').version);
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       'compare_git_ref',
@@ -68,6 +70,17 @@ export async function checkAgentReview(cwd) {
     });
     assert.equal(image.content[0].type, 'image');
     assert.equal(image.content[0].mimeType, 'image/png');
+    const dist = realpathSync(path.join(cwd, 'node_modules/ui-review-kit/dist'));
+    await checkRoleViews(client, path.join(dist, 'index.js'), cwd);
+    const checkout = await checkGitReview(client, cwd);
+    const helper = path.join(dist, 'skills/ui-review-kit/scripts/design-evidence.mjs');
+    const evidence = JSON.parse(
+      execFileSync(process.execPath, [helper, 'HEAD'], { cwd: checkout, encoding: 'utf8' }),
+    );
+    assert.equal(
+      evidence.revision,
+      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim(),
+    );
     browser = await chromium.launch();
     const page = await browser.newPage({ offline: true });
     const requests = [];

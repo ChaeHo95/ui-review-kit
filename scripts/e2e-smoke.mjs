@@ -1,14 +1,8 @@
+import { checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdtempSync,
-  realpathSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -589,94 +583,8 @@ try {
     assert.equal(unreachableErr.code, 'NAVIGATION_FAILED');
     assert.ok(typeof unreachableErr.hint === 'string' && unreachableErr.hint.length > 0);
 
-    const gitRepoDir = path.join(tempDir, 'mcp-git-repo');
-    const gitEnv = {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_AUTHOR_NAME: 'E2E User',
-      GIT_AUTHOR_EMAIL: 'e2e@example.com',
-      GIT_COMMITTER_NAME: 'E2E User',
-      GIT_COMMITTER_EMAIL: 'e2e@example.com',
-    };
-    const gitExec = (args, cwd = gitRepoDir) => {
-      const r = spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
-      assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
-      return r.stdout.trim();
-    };
-    spawnSync('git', ['init', '-b', 'main', gitRepoDir], { env: gitEnv, encoding: 'utf8' });
-    writeFileSync(
-      path.join(gitRepoDir, 'server.mjs'),
-      [
-        "import { readFileSync } from 'node:fs';",
-        "import { createServer } from 'node:http';",
-        "import path from 'node:path';",
-        'const port = Number(process.argv[2] || process.env.PORT);',
-        'const server = createServer((_req, res) => {',
-        "  const html = readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');",
-        "  res.writeHead(200, { 'content-type': 'text/html' });",
-        '  res.end(html);',
-        '});',
-        "server.listen(port, '127.0.0.1', () => { console.log('NOISY SERVER STDOUT ON PORT ' + port); });",
-      ].join('\n'),
-      'utf8',
-    );
-    writeFileSync(
-      path.join(gitRepoDir, 'index.html'),
-      '<!doctype html><html><body style="background:#ffffff;color:#111;padding:40px"><h1>Base Commit</h1></body></html>',
-      'utf8',
-    );
-    gitExec(['add', '.']);
-    gitExec(['commit', '-m', 'base commit']);
-    writeFileSync(
-      path.join(gitRepoDir, 'index.html'),
-      '<!doctype html><html><body style="background:#111827;color:#f8fafc;padding:40px"><h1>Modified Working Tree</h1></body></html>',
-      'utf8',
-    );
-
-    const mcpGitRefOut = path.join(tempDir, 'mcp-git-ref-out');
-    const mcpGitRefRes = await mcpClient.callTool({
-      name: 'compare_git_ref',
-      arguments: {
-        baseRef: 'main',
-        serveCmd: `"${process.execPath}" server.mjs {port}`,
-        viewports: ['desktop'],
-        out: mcpGitRefOut,
-        cwd: gitRepoDir,
-      },
-    });
-    assert.ok(!mcpGitRefRes.isError, `MCP compare_git_ref failed: ${JSON.stringify(mcpGitRefRes)}`);
-    const mcpGitRefRaw = mcpGitRefRes.content[0].text;
-    assert.ok(!mcpGitRefRaw.includes('data:image/png;base64'));
-    const mcpGitRefJson = JSON.parse(mcpGitRefRaw);
-    assert.ok(mcpGitRefJson.nextSteps.length);
-    assert.ok(path.isAbsolute(mcpGitRefJson.out));
-    assert.equal(mcpGitRefJson.exitCode, mcpGitRefJson.ok ? 0 : 1);
-    assert.equal(mcpGitRefJson.baseRef, 'main');
-    assert.ok(mcpGitRefJson.summary.visualChanges > 0);
-    assert.ok(existsSync(mcpGitRefJson.reportHtmlPath));
-    assert.ok(existsSync(mcpGitRefJson.reportJsonPath));
-
-    const gitRefDiffImg = await mcpClient.callTool({
-      name: 'get_visual_diff',
-      arguments: {
-        route: '/',
-        viewport: 'desktop',
-        kind: 'diff',
-        out: mcpGitRefOut,
-      },
-    });
-    assert.ok(!gitRefDiffImg.isError);
-    assert.equal(gitRefDiffImg.content[0].type, 'image');
-
-    const remainingWorktrees = gitExec(['worktree', 'list', '--porcelain'])
-      .split('\n')
-      .filter((line) => line.startsWith('worktree '));
-    assert.equal(
-      remainingWorktrees.length,
-      1,
-      `Expected 1 remaining git worktree after compare_git_ref, found ${remainingWorktrees.length}`,
-    );
+    await checkRoleViews(mcpClient, cliBinPath, tempDir);
+    await checkGitReview(mcpClient, tempDir);
 
     assert.equal(
       mcpTransportErrors.length,

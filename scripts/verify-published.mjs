@@ -11,6 +11,8 @@ export function checkFiles(hasFile) {
     'README.md',
     'LICENSE',
     'dist/index.js',
+    'dist/skills/ui-review-kit/SKILL.md',
+    'dist/skills/ui-review-kit/scripts/design-evidence.mjs',
     'dist/viewer-template.html',
     'ui-review-kit.schema.json',
   ]) {

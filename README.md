@@ -233,7 +233,7 @@ A check lists these warnings under `captureWarnings`:
 | `Inner scroll container ... holds Npx`           | The content scrolls inside a container, and only the visible part is captured. |
 | `Content changed between two captures ...`       | Something in that rectangle still moves. Mask it.                              |
 | `The page changed size between two captures ...` | The page is still loading or moving.                                           |
-| `Scrolling stopped after 60 screens ...`         | The page kept growing during `--scroll-page`.                                  |
+| `Scrolling stopped after 60 screens ...`         | The page extends past the scroll limit. Check for missing content below it.    |
 
 A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
 

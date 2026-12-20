@@ -599,3 +599,17 @@ describe('visual-diff', () => {
     expect(result.overlapDiffRatio).toBe(100 / 5000);
   });
 });
+
+it('compresses large flat changes without altering the mask pixels', () => {
+  const base = createSolidPngBuffer(400, 100, [255, 255, 255, 255]);
+  const head = createSolidPngBuffer(400, 500, [255, 255, 255, 255]);
+  const result = compareScreenshots(base, head);
+  const mask = decodeDataUrlPng(result.diffDataUrl);
+  const expected = Buffer.alloc(400 * 500 * 4);
+  expected.fill(Buffer.from([...DIFF_PADDING_COLOR, DIFF_PADDING_ALPHA]), 400 * 100 * 4);
+  expect(mask.data.equals(expected)).toBe(true);
+  const previous = PNG.sync.write(mask, { filterType: 0 });
+  expect(Buffer.from(result.diffDataUrl.split(',')[1], 'base64').length).toBeLessThan(
+    previous.length / 4,
+  );
+});

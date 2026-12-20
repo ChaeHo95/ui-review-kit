@@ -14,6 +14,7 @@ Use Node.js 20 or later and pnpm. In your project, install the CLI and Chromium.
 
 ```bash
 pnpm add -D ui-review-kit@0.5.0
+pnpm exec urk --version
 pnpm dlx playwright install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /
 ```

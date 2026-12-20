@@ -304,3 +304,37 @@ describe('capture warnings', () => {
     expect(mergeCaptureWarnings([], [warning(3050)])).toEqual([`Head only: ${warning(3050)}`]);
   });
 });
+
+describe('network key coverage', () => {
+  const response = { method: 'GET', path: '/data', status: 200, contentType: 'application/json' };
+  const complete = { ...response, responseKeys: ['id', 'price'] };
+  it('does not infer removed or added keys from an unavailable response body', () => {
+    for (const [base, head] of [
+      [[complete], [response]],
+      [[response], [complete]],
+    ]) {
+      expect(diffNetworkRequests(base, head).responseKeysChanged).toEqual([]);
+    }
+  });
+  it('skips partial key unions for repeated requests and keeps HTTP regressions', () => {
+    const partial = { ...response, responseKeys: ['id'] };
+    const failed = { ...response, status: 503 };
+    for (const head of [
+      [partial, failed],
+      [failed, partial],
+    ]) {
+      const diff = diffNetworkRequests([complete], head);
+      expect(diff.responseKeysChanged).toEqual([]);
+      expect(diff.statusChanged).toMatchObject([{ headStatus: 503, isRegression: true }]);
+    }
+  });
+  it('reports real key removals when both sides provided objects', () => {
+    const empty = { ...response, responseKeys: [] };
+    expect(diffNetworkRequests([complete], [empty]).responseKeysChanged).toMatchObject([
+      { removedKeys: ['id', 'price'] },
+    ]);
+    expect(diffNetworkRequests([empty], [complete]).responseKeysChanged).toMatchObject([
+      { addedKeys: ['id', 'price'] },
+    ]);
+  });
+});

@@ -303,45 +303,48 @@ it('rejects a port conflict after the first readiness probe while the other serv
   expect(listeners()).toEqual(before);
 }, 12000);
 
-it.skipIf(process.platform === 'win32')(
-  'stops a server that ignores SIGTERM after its shell exits',
-  async () => {
-    const cwd = createTempGitRepo();
-    const script = path.join(cwd, 'stubborn.mjs');
-    writeFileSync(
-      script,
-      [
-        "import {createServer} from 'node:http';",
-        "process.on('SIGTERM',()=>{});",
-        'setTimeout(()=>process.exit(0),12000).unref();',
-        "createServer((req,res)=>{res.end('ready');if(req.url==='/stop')process.exit(0)}).listen(Number(process.env.PORT),'127.0.0.1');",
-      ].join('\n'),
-    );
+it('stops nested servers that ignore SIGTERM on both sides of the comparison', async () => {
+  const cwd = createTempGitRepo();
+  const script = path.join(cwd, 'stubborn.mjs');
+  writeFileSync(
+    script,
+    [
+      "import {createServer} from 'node:http';",
+      "import {spawn} from 'node:child_process';",
+      "if (process.argv[2] !== 'serve') {",
+      "  spawn(process.execPath,[process.argv[1],'serve'],{stdio:'inherit'});",
+      '} else {',
+      "process.on('SIGTERM',()=>{});",
+      'setTimeout(()=>process.exit(0),12000).unref();',
+      "createServer((req,res)=>{res.end('ready');if(req.url==='/stop')process.exit(0)}).listen(Number(process.env.PORT),'127.0.0.1');",
+      '}',
+    ].join('\n'),
+  );
 
-    const urls: string[] = [];
-    try {
-      await withGitWorktreeServers(
-        {
-          cwd,
-          baseRef: 'main',
-          serveCmd: '"' + process.execPath + '" "' + script + '" & wait',
-          readyTimeoutMs: 5000,
-        },
-        async ({ baseUrl, headUrl }) => {
-          for (const url of [baseUrl, headUrl]) {
-            urls.push(url);
-            expect(await (await fetch(url)).text()).toBe('ready');
-          }
-        },
-      );
-      expect(countWorktrees(cwd)).toBe(1);
-      for (const url of urls)
-        await expect(fetch(url, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
-    } finally {
-      for (const url of urls) {
-        await fetch(url + '/stop', { signal: AbortSignal.timeout(500) }).catch(() => undefined);
-      }
+  const urls: string[] = [];
+  try {
+    await withGitWorktreeServers(
+      {
+        cwd,
+        baseRef: 'main',
+        // Keep the POSIX shell alive until the launcher exits. cmd.exe waits by default.
+        serveCmd:
+          `"${process.execPath}" "${script}"` + (process.platform === 'win32' ? '' : ' & wait'),
+        readyTimeoutMs: 5000,
+      },
+      async ({ baseUrl, headUrl }) => {
+        for (const url of [baseUrl, headUrl]) {
+          urls.push(url);
+          expect(await (await fetch(url)).text()).toBe('ready');
+        }
+      },
+    );
+    expect(countWorktrees(cwd)).toBe(1);
+    for (const url of urls)
+      await expect(fetch(url, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
+  } finally {
+    for (const url of urls) {
+      await fetch(url + '/stop', { signal: AbortSignal.timeout(500) }).catch(() => undefined);
     }
-  },
-  15000,
-);
+  }
+}, 15000);

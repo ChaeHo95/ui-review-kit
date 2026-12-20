@@ -110,6 +110,16 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
 
+Collect evidence automatically before you draft the review. Run the bundled [source helper](scripts/design-evidence.mjs) from the target project's working directory. Resolve the script path relative to this guide. Use the same base commit as the review. For a branch review, use the merge base with the target branch. Omit the revision only for local edits against HEAD.
+
+```bash
+node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
+```
+
+Use the helper only in a trusted checkout. It loads the project's installed TypeScript parser for JS and TS files. It indexes CSS custom properties in Git files, including untracked files, and looks for static JSX imports and uses in changed files. It skips generated directories, symlinks and files over 1 MiB. If the helper or parser is unavailable, inspect the diff and search the project directly. Treat empty results, missing definitions and `unverified` entries as leads for follow-up.
+
+Write a review table from `tokens` and `components` without asking the user to locate the files. Include one row per relevant token or control with its declaration or import, use sites, rendered evidence, verdict and recommended action. Group repeated uses. Verify every candidate against the project rules before you call it a violation. Distinguish a confirmed match, a confirmed deviation and an unverified candidate. Keep the raw inventory local.
+
 1. Read the project's design guidelines and the changed files. Locate the theme definitions, token aliases, shared component exports and relevant examples. Use the project's own conventions to decide which values and controls require reuse.
 2. Trace each changed color, spacing value, radius and text style from the rendered element to the winning CSS rule and its token definition. Follow aliases through theme overrides, utility classes and CSS variables. Check fallbacks and inline styles. Record a literal as a violation only if a project rule applies and a matching semantic token exists.
 3. Follow imports through re-exports and wrappers to the shared implementation. Compare the local control with the supported variants, accessible name, focus behavior and states. Document a justified exception if the shared component cannot meet the requirement.

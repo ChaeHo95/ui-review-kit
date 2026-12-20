@@ -207,7 +207,7 @@ export function Sidebar({
                     )}
                     {result.captureWarnings && result.captureWarnings.length > 0 && (
                       <span className="route-partial" title={result.captureWarnings.join('\n')}>
-                        Partial capture
+                        Capture warning
                       </span>
                     )}
                   </span>

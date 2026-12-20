@@ -23,6 +23,7 @@ import { formatInspectTerminalSummary, formatTerminalSummary } from './index.js'
 import { buildAgentJsonSummary } from './json-output.js';
 import { createMcpServer } from './mcp-server.js';
 import { renderMarkdownSummary } from './render-markdown.js';
+import { findSizeChangeRects } from './visual-overlay.js';
 import { writeInspectImages, writeReportImages } from './write-images.js';
 
 type Rgb = [number, number, number];
@@ -489,4 +490,22 @@ describe('visual evidence outputs', () => {
     expect(markdown).toContain(`### Visual changes\n\n- \`/pricing\` (\`desktop\`): ${sentence}`);
     expect(renderMarkdownSummary(clean)).not.toContain('### Visual changes');
   });
+});
+
+it('excludes the empty corner and crops the largest real strip first', () => {
+  const wide = { width: 400, height: 100 },
+    tall = { width: 100, height: 200 };
+  for (const [base, head] of [
+    [wide, tall],
+    [tall, wide],
+  ]) {
+    expect(findSizeChangeRects(base, head)).toEqual([
+      { x: 100, y: 0, width: 300, height: 100 },
+      { x: 0, y: 100, width: 100, height: 100 },
+    ]);
+  }
+  expect(findSizeChangeRects(tall, { width: 400, height: 300 })).toEqual([
+    { x: 100, y: 0, width: 300, height: 200 },
+    { x: 0, y: 200, width: 400, height: 100 },
+  ]);
 });

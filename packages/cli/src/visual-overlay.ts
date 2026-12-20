@@ -131,7 +131,9 @@ export function findSizeChangeRects(base: Size, head: Size): PixelRect[] {
   const minWidth = Math.min(base.width, head.width);
   const maxWidth = Math.max(base.width, head.width);
   if (maxHeight > minHeight) {
-    rects.push({ x: 0, y: minHeight, width: maxWidth, height: maxHeight - minHeight });
+    // Below the shared rows only the taller image contributes pixels.
+    const taller = base.height > head.height ? base : head;
+    rects.push({ x: 0, y: minHeight, width: taller.width, height: maxHeight - minHeight });
   }
   if (maxWidth > minWidth) {
     rects.push({ x: minWidth, y: 0, width: maxWidth - minWidth, height: minHeight });

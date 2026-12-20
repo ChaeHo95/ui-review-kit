@@ -31,13 +31,19 @@ In a trusted Git checkout, the agent can run the source helper to collect CSS cu
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
-The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Check aliases, wrappers and computed styles before you decide whether two controls share an implementation.
+The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Use these limits to decide what you can report.
+
+| Evidence                   | What to verify                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| CSS custom property        | Check the active theme, cascade, and computed value on the rendered element.                                                        |
+| Static JSX import          | Trace any re-export or wrapper and confirm that the control appears on the tested route.                                            |
+| Missing or uncertain match | Inspect dynamic imports, generated styles, and framework templates manually. Mark the result as unverified until you have evidence. |
 
 > Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
 
 ## Connect an MCP client
 
-For a project installation, run `pnpm add -D ui-review-kit@0.5.0` and install Chromium before the first check. From the project root, register one local stdio server in your chosen client.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.5.0` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.5.0`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
 
 ```bash
 # Antigravity CLI
@@ -62,7 +68,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.5.0", "mcp"]
     }
   }
 }

@@ -1,4 +1,5 @@
 import type { LayoutIssue } from '@ui-review-kit/core/types';
+import { LayoutIssueCard } from './IssueCards';
 
 type LayoutTabProps = {
   newLayoutIssues: LayoutIssue[];
@@ -15,13 +16,7 @@ export function LayoutTab({ newLayoutIssues, existingLayoutIssues }: LayoutTabPr
         ) : (
           <div className="issue-list">
             {newLayoutIssues.map((issue, index) => (
-              <article key={`${issue.type}:${issue.selector}:${index}`} className="issue-card">
-                <div className="issue-card-header">
-                  <span className="pill pill--danger">{issue.type}</span>
-                  <code className="issue-selector">{issue.selector}</code>
-                </div>
-                <p className="issue-detail">{issue.detail}</p>
-              </article>
+              <LayoutIssueCard key={`${issue.type}:${issue.selector}:${index}`} issue={issue} />
             ))}
           </div>
         )}
@@ -32,16 +27,11 @@ export function LayoutTab({ newLayoutIssues, existingLayoutIssues }: LayoutTabPr
           <summary>Existing layout issues from base ({existingLayoutIssues.length})</summary>
           <div className="issue-list">
             {existingLayoutIssues.map((issue, index) => (
-              <article
+              <LayoutIssueCard
                 key={`${issue.type}:${issue.selector}:existing:${index}`}
-                className="issue-card issue-card--muted"
-              >
-                <div className="issue-card-header">
-                  <span className="pill pill--neutral">{issue.type}</span>
-                  <code className="issue-selector">{issue.selector}</code>
-                </div>
-                <p className="issue-detail">{issue.detail}</p>
-              </article>
+                issue={issue}
+                muted
+              />
             ))}
           </div>
         </details>

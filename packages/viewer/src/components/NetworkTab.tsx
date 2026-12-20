@@ -1,4 +1,5 @@
 import type { RouteDiffResult } from '@ui-review-kit/core/types';
+import { CopyButton } from './CopyButton';
 
 type NetworkTabProps = {
   networkDiff: RouteDiffResult['networkDiff'];
@@ -17,6 +18,25 @@ function getHttpStatusClass(status: number): string {
   return 'http-badge http-badge--error';
 }
 
+function PathCell({ path }: { path: string }) {
+  return (
+    <td>
+      <span className="path-cell">
+        <code className="path-code">{path}</code>
+        <CopyButton value={path} label="path" />
+      </span>
+    </td>
+  );
+}
+
+function MethodCell({ method }: { method: string }) {
+  return (
+    <td>
+      <span className="method-badge">{method}</span>
+    </td>
+  );
+}
+
 export function NetworkDiffTables({
   networkDiff,
   compact = false,
@@ -24,7 +44,11 @@ export function NetworkDiffTables({
   networkDiff: RouteDiffResult['networkDiff'];
   compact?: boolean;
 }) {
-  const { statusChanged, responseKeysChanged, added, removed } = networkDiff;
+  const { responseKeysChanged, added, removed } = networkDiff;
+  // Regressions first so the rows that need action are at the top of the table.
+  const statusChanged = [...networkDiff.statusChanged].sort(
+    (a, b) => Number(b.isRegression) - Number(a.isRegression),
+  );
 
   return (
     <div className={compact ? 'network-stack network-stack--compact' : 'network-stack'}>
@@ -43,20 +67,22 @@ export function NetworkDiffTables({
               </thead>
               <tbody>
                 {statusChanged.map((item, index) => (
-                  <tr key={`${item.method}:${item.path}:${index}`}>
+                  <tr
+                    key={`${item.method}:${item.path}:${index}`}
+                    className={item.isRegression ? 'diff-row--regression' : undefined}
+                  >
+                    <MethodCell method={item.method} />
+                    <PathCell path={item.path} />
                     <td>
-                      <span className="method-badge">{item.method}</span>
-                    </td>
-                    <td>
-                      <code className="path-code">{item.path}</code>
-                    </td>
-                    <td>
-                      <span className="status-transition">
+                      <span
+                        className="status-transition"
+                        aria-label={`${item.baseStatus} to ${item.headStatus}`}
+                      >
                         <span className={getHttpStatusClass(item.baseStatus)}>
                           {item.baseStatus}
                         </span>
                         <span className="status-arrow" aria-hidden="true">
-                          -&gt;
+                          {'\u2192'}
                         </span>
                         <span className={getHttpStatusClass(item.headStatus)}>
                           {item.headStatus}
@@ -91,12 +117,8 @@ export function NetworkDiffTables({
               <tbody>
                 {responseKeysChanged.map((item, index) => (
                   <tr key={`${item.method}:${item.path}:${index}`}>
-                    <td>
-                      <span className="method-badge">{item.method}</span>
-                    </td>
-                    <td>
-                      <code className="path-code">{item.path}</code>
-                    </td>
+                    <MethodCell method={item.method} />
+                    <PathCell path={item.path} />
                     <td>
                       <div className="key-chip-group">
                         {item.addedKeys.map((key) => (
@@ -134,12 +156,8 @@ export function NetworkDiffTables({
               <tbody>
                 {added.map((item, index) => (
                   <tr key={`${item.method}:${item.path}:${index}`}>
-                    <td>
-                      <span className="method-badge">{item.method}</span>
-                    </td>
-                    <td>
-                      <code className="path-code">{item.path}</code>
-                    </td>
+                    <MethodCell method={item.method} />
+                    <PathCell path={item.path} />
                     <td>
                       <span className={getHttpStatusClass(item.status)}>{item.status}</span>
                     </td>
@@ -166,12 +184,8 @@ export function NetworkDiffTables({
               <tbody>
                 {removed.map((item, index) => (
                   <tr key={`${item.method}:${item.path}:${index}`}>
-                    <td>
-                      <span className="method-badge">{item.method}</span>
-                    </td>
-                    <td>
-                      <code className="path-code">{item.path}</code>
-                    </td>
+                    <MethodCell method={item.method} />
+                    <PathCell path={item.path} />
                     <td>
                       <span className={getHttpStatusClass(item.status)}>{item.status}</span>
                     </td>
@@ -188,6 +202,7 @@ export function NetworkDiffTables({
 
 export function NetworkTab({ networkDiff }: NetworkTabProps) {
   const { statusChanged, responseKeysChanged, added, removed } = networkDiff;
+  const regressions = statusChanged.filter((item) => item.isRegression).length;
   const isEmpty =
     statusChanged.length === 0 &&
     responseKeysChanged.length === 0 &&
@@ -202,8 +217,38 @@ export function NetworkTab({ networkDiff }: NetworkTabProps) {
     );
   }
 
+  const otherStatusChanges = statusChanged.length - regressions;
+  const summary: Array<{ label: string; count: number; tone: 'danger' | 'warn' | 'neutral' }> = [
+    {
+      label: regressions === 1 ? 'regression' : 'regressions',
+      count: regressions,
+      tone: 'danger',
+    },
+    {
+      label: otherStatusChanges === 1 ? 'other status change' : 'other status changes',
+      count: otherStatusChanges,
+      tone: 'warn',
+    },
+    {
+      label: responseKeysChanged.length === 1 ? 'key change' : 'key changes',
+      count: responseKeysChanged.length,
+      tone: 'warn',
+    },
+    { label: 'added', count: added.length, tone: 'neutral' },
+    { label: 'removed', count: removed.length, tone: 'neutral' },
+  ];
+
   return (
     <section className="panel" aria-label="Network diff">
+      <div className="summary-chips" aria-label="Network diff summary">
+        {summary
+          .filter((item) => item.count > 0)
+          .map((item) => (
+            <span key={item.label} className={`summary-chip summary-chip--${item.tone}`}>
+              <strong>{item.count}</strong> {item.label}
+            </span>
+          ))}
+      </div>
       <NetworkDiffTables networkDiff={networkDiff} />
     </section>
   );

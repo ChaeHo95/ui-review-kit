@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, getInjectedReport } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles.css';
 
 async function mountReportViewer(): Promise<void> {
@@ -15,7 +16,9 @@ async function mountReportViewer(): Promise<void> {
   if (rootElement) {
     createRoot(rootElement).render(
       <StrictMode>
-        <App report={activeReport} />
+        <ErrorBoundary>
+          <App report={activeReport} />
+        </ErrorBoundary>
       </StrictMode>,
     );
   }

@@ -1,67 +1,157 @@
 import type { ReviewReport } from '@ui-review-kit/core/types';
 import { formatUtcTimestamp } from '../report-status';
+import type { IssueKind, SidebarFilter } from './Sidebar';
+
+export type ThemeChoice = 'system' | 'light' | 'dark';
 
 type TopBarProps = {
   report: ReviewReport;
   policy: string;
   policyLabel: string;
+  counts: Record<SidebarFilter, number>;
+  theme: ThemeChoice;
+  onThemeChange: (theme: ThemeChoice) => void;
+  onFilter: (filter: SidebarFilter, issue?: IssueKind) => void;
+  onShowHelp: () => void;
 };
 
-export function TopBar({ report, policy, policyLabel }: TopBarProps) {
+const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
+  system: 'light',
+  light: 'dark',
+  dark: 'system',
+};
+
+export function TopBar({
+  report,
+  policy,
+  policyLabel,
+  counts,
+  theme,
+  onThemeChange,
+  onFilter,
+  onShowHelp,
+}: TopBarProps) {
   const { summary } = report;
+  const viewportNames = report.viewports.map((preset) => preset.name).join(', ');
+
+  const metrics: Array<{
+    label: string;
+    value: number;
+    tone?: 'danger' | 'warn';
+    filter: SidebarFilter;
+    issue?: IssueKind;
+  }> = [
+    { label: 'Checks', value: summary.totalChecks, filter: 'all' },
+    {
+      label: 'Failed checks',
+      value: counts.failed,
+      tone: counts.failed > 0 ? 'danger' : undefined,
+      filter: 'failed',
+    },
+    {
+      label: 'Visual changes',
+      value: summary.visualChanges,
+      tone: summary.visualChanges > 0 ? 'warn' : undefined,
+      filter: 'visual',
+    },
+    {
+      label: 'New console errors',
+      value: summary.newConsoleErrors,
+      tone: summary.newConsoleErrors > 0 ? 'danger' : undefined,
+      filter: 'all',
+      issue: 'console',
+    },
+    {
+      label: 'Layout issues',
+      value: summary.newLayoutIssues,
+      tone: summary.newLayoutIssues > 0 ? 'danger' : undefined,
+      filter: 'all',
+      issue: 'layout',
+    },
+    {
+      label: 'Network regressions',
+      value: summary.networkRegressions,
+      tone: summary.networkRegressions > 0 ? 'danger' : undefined,
+      filter: 'all',
+      issue: 'network',
+    },
+  ];
 
   return (
     <header className="topbar">
-      <div className="topbar-header">
-        <div className="topbar-title-group">
-          <span className={`status-badge status-badge--${summary.status}`}>
-            {summary.status.toUpperCase()}
-          </span>
-          <div className="topbar-heading-block">
-            <h1>
-              <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
-                <rect x="1" y="3" width="24" height="20" rx="5" fill="currentColor" />
-                <path d="M13 3v20M5 13h5m6 0h5" stroke="#0b1520" strokeWidth="2" />
-              </svg>
-              ui-review-kit report
-            </h1>
-            <span className="policy-result">
-              {policyLabel} ({policy})
-            </span>
-            <p className="topbar-meta">
-              <span>Base: {report.baseUrl}</span>
-              <span>Head: {report.headUrl}</span>
-              <span className="generated-at">
-                Generated: {formatUtcTimestamp(report.createdAt)}
-              </span>
-            </p>
-          </div>
-        </div>
+      <div className="topbar-row">
+        <h1>
+          <svg width="20" height="20" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+            <rect x="1" y="3" width="24" height="20" rx="5" className="logo-frame" />
+            <path d="M13 3v20M5 13h5m6 0h5" className="logo-mark" strokeWidth="2" />
+          </svg>
+          ui-review-kit report
+        </h1>
+        <span className={`status-badge status-badge--${summary.status}`}>
+          {summary.status.toUpperCase()}
+        </span>
+        <span className="policy-result">
+          {policyLabel} ({policy})
+        </span>
+        <span className="topbar-spacer" />
+        <button
+          type="button"
+          className="tool-button"
+          aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}.`}
+          title="Switch color theme"
+          onClick={() => onThemeChange(NEXT_THEME[theme])}
+        >
+          Theme: {theme}
+        </button>
+        <button
+          type="button"
+          className="tool-button tool-button--icon"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          onClick={onShowHelp}
+        >
+          ?
+        </button>
       </div>
 
+      <p className="topbar-meta">
+        <span className="meta-pair" title={report.baseUrl}>
+          <span className="meta-label">Base</span>
+          <code>{report.baseUrl}</code>
+        </span>
+        <span className="meta-pair" title={report.headUrl}>
+          <span className="meta-label">Head</span>
+          <code>{report.headUrl}</code>
+        </span>
+        <span className="meta-pair">
+          <span className="meta-label">Scope</span>
+          {report.routes.length} {report.routes.length === 1 ? 'route' : 'routes'} x{' '}
+          {report.viewports.length} {report.viewports.length === 1 ? 'viewport' : 'viewports'}
+          {viewportNames ? ` (${viewportNames})` : ''}
+        </span>
+        <span className="meta-pair generated-at">
+          <span className="meta-label">Generated</span>
+          {formatUtcTimestamp(report.createdAt)}
+        </span>
+      </p>
+
       <section className="metrics-grid" aria-label="Review summary metrics">
-        <div className="metric-card">
-          <span className="metric-label">Checks</span>
-          <strong className="metric-value">{summary.totalChecks}</strong>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">Visual changes</span>
-          <strong className="metric-value">{summary.visualChanges}</strong>
-        </div>
-        <div className={`metric-card ${summary.newConsoleErrors > 0 ? 'metric-card--danger' : ''}`}>
-          <span className="metric-label">New console errors</span>
-          <strong className="metric-value">{summary.newConsoleErrors}</strong>
-        </div>
-        <div className={`metric-card ${summary.newLayoutIssues > 0 ? 'metric-card--danger' : ''}`}>
-          <span className="metric-label">Layout issues</span>
-          <strong className="metric-value">{summary.newLayoutIssues}</strong>
-        </div>
-        <div
-          className={`metric-card ${summary.networkRegressions > 0 ? 'metric-card--danger' : ''}`}
-        >
-          <span className="metric-label">Network regressions</span>
-          <strong className="metric-value">{summary.networkRegressions}</strong>
-        </div>
+        {metrics.map(({ label, value, tone, filter, issue }) => (
+          <button
+            key={label}
+            type="button"
+            className={`metric-card ${tone ? `metric-card--${tone}` : ''}`}
+            title={
+              issue
+                ? `Show checks with ${label.toLowerCase()}`
+                : `Show ${filter === 'all' ? 'all' : filter} checks`
+            }
+            onClick={() => onFilter(filter, issue)}
+          >
+            <strong className="metric-value">{value}</strong>
+            <span className="metric-label">{label}</span>
+          </button>
+        ))}
       </section>
     </header>
   );

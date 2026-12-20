@@ -8,13 +8,25 @@ function collectJsx(ts, file, text, report) {
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const at = (node) =>
     file + ':' + (tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
+  // Bind only this file. Import resolution and project libraries are unnecessary here.
+  const options = {
+    allowJs: true,
+    jsx: ts.JsxEmit.Preserve,
+    noLib: true,
+    noResolve: true,
+    types: [],
+  };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (name) => (name === file ? tree : undefined);
+  const checker = ts.createProgram([file], options, host).getTypeChecker();
   const bindings = new Map();
   for (const stmt of tree.statements) {
     if (!ts.isImportDeclaration(stmt) || !stmt.importClause || stmt.importClause.isTypeOnly)
       continue;
     const source = stmt.moduleSpecifier.text;
     if (!/^[\w@./-]+$/.test(source) || source.startsWith('//')) continue;
-    const add = (name, imported) => bindings.set(name.text, { imported, source, at: at(name) });
+    const add = (name, imported) =>
+      bindings.set(checker.getSymbolAtLocation(name), { imported, source, at: at(name) });
     const { name, namedBindings } = stmt.importClause;
     if (name) add(name, 'default');
     if (!namedBindings) continue;
@@ -27,7 +39,10 @@ function collectJsx(ts, file, text, report) {
   function visit(node) {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const name = node.tagName.getText(tree);
-      const binding = bindings.get(name.split('.')[0]);
+      let root = node.tagName;
+      while (ts.isPropertyAccessExpression(root)) root = root.expression;
+      const symbol = checker.getSymbolAtLocation(root);
+      const binding = symbol && bindings.get(symbol);
       if (binding) {
         if (!uses.has(name)) uses.set(name, { name, ...binding, uses: [] });
         uses.get(name).uses.push(at(node));
@@ -78,7 +93,9 @@ export function collectEvidence(root, base, ts) {
       );
       let line = 1,
         offset = 0;
-      for (const match of css.matchAll(/(?<![\w-])(--[\w-]+)\s*:|var\(\s*(--[\w-]+)/g)) {
+      for (const match of css.matchAll(
+        /(?<![\w-])(--[\w-]+)\s*:|(?<![\w-])[vV][aA][rR]\(\s*(--[\w-]+)/g,
+      )) {
         line += css.slice(offset, match.index).split('\n').length - 1;
         offset = match.index;
         const name = match[1] ?? match[2];

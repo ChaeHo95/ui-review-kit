@@ -15,4 +15,37 @@ Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside
 
 Check `captureWarnings` and the screenshot even when the policy passes. Version 0.5.0 flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
 
+## Compare roles and interactions
+
+Use a trusted test environment and the current source build until the next release. A scenario applies the same steps to both builds before capture. Save the following example as `scenario.json`.
+
+```json
+{
+  "base": "http://127.0.0.1:4173",
+  "head": "http://127.0.0.1:4174",
+  "route": "/workspace",
+  "viewport": "mobile",
+  "roles": [
+    { "name": "guest", "steps": [{ "action": "visible", "selector": "#sign-in" }] },
+    {
+      "name": "member",
+      "storageState": "../private/member.json",
+      "steps": [
+        { "action": "visible", "selector": "#workspace" },
+        { "action": "click", "selector": "#open-settings" },
+        { "action": "visible", "selector": "dialog[open]" }
+      ]
+    }
+  ]
+}
+```
+
+```bash
+pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
+```
+
+Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A click can change application data. Use test accounts and reversible actions.
+
+The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. The command ignores the default project config.
+
 [Back to the guides](../README.md#guides)

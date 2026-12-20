@@ -269,6 +269,12 @@ For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when t
 
 Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the returned `out`, route and viewport to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
 
+### Check design tokens and shared components
+
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+
+> Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
+
 ## Connect an MCP client
 
 For a project installation, run `pnpm add -D ui-review-kit` and install Chromium before the first check. From the project root, register one local stdio server in your chosen client.

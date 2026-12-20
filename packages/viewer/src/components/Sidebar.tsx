@@ -1,3 +1,5 @@
+import { isCompositionKey } from '../use-focus-trap';
+import { FilterChip } from './FilterChip';
 import type { RefObject } from 'react';
 import type { RouteDiffResult } from '@ui-review-kit/core/types';
 import {
@@ -85,6 +87,7 @@ export function Sidebar({
           onChange={(event) => onQueryChange(event.target.value)}
           // Leaves the field so J, K and the other single-key shortcuts work again.
           onKeyDown={(event) => {
+            if (isCompositionKey(event.nativeEvent)) return;
             if (event.key === 'Enter' || (event.key === 'Escape' && query === '')) {
               event.currentTarget.blur();
             }
@@ -107,25 +110,21 @@ export function Sidebar({
 
         {viewports.length > 1 && (
           <div className="chip-row" role="group" aria-label="Filter by viewport">
-            <button
-              type="button"
-              className={`chip ${viewportFilter === null ? 'chip--active' : ''}`}
-              aria-pressed={viewportFilter === null}
-              onClick={() => onViewportFilterChange(null)}
+            <FilterChip
+              selected={viewportFilter === null}
+              onSelect={() => onViewportFilterChange(null)}
             >
               All viewports
-            </button>
+            </FilterChip>
             {viewports.map((name) => (
-              <button
+              <FilterChip
                 key={name}
-                type="button"
-                className={`chip ${viewportFilter === name ? 'chip--active' : ''}`}
-                aria-pressed={viewportFilter === name}
+                selected={viewportFilter === name}
                 title={name}
-                onClick={() => onViewportFilterChange(name)}
+                onSelect={() => onViewportFilterChange(name)}
               >
                 {name}
-              </button>
+              </FilterChip>
             ))}
           </div>
         )}

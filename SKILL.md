@@ -1,6 +1,6 @@
 ---
 name: ui-review-kit
-description: Check frontend changes in Chromium with the ui-review-kit MCP tools or JSON CLI. Read layout, console and network results, then inspect saved PNGs for the affected routes.
+description: Check frontend changes in Chromium with the ui-review-kit MCP tools or JSON CLI. Review design tokens and shared components against source files and saved screenshots.
 ---
 
 # Review a frontend change
@@ -105,6 +105,18 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 | `CONFIG_ERROR`        | Check JSON keys and types. Keep `baseRef` separate from `base` and `head`. Use `--no-config` to isolate CLI options.                                                                                                                             |
 | `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit --help`.                                                                                                                                                                                    |
 | `RUNTIME_ERROR`       | Read `error.hint`. A message that starts with `Failed to capture` means the page loaded but a web font or script never finished: check the page, or raise `--timeout`. Otherwise check the reported cause and output directory before you retry. |
+
+## Check design tokens and shared components
+
+Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
+
+1. Read the project's design guidelines and the changed files. Locate the theme definitions, token aliases, shared component exports and relevant examples. Use the project's own conventions to decide which values and controls require reuse.
+2. Trace each changed color, spacing value, radius and text style from the rendered element to the winning CSS rule and its token definition. Follow aliases through theme overrides, utility classes and CSS variables. Check fallbacks and inline styles. Record a literal as a violation only if a project rule applies and a matching semantic token exists.
+3. Follow imports through re-exports and wrappers to the shared implementation. Compare the local control with the supported variants, accessible name, focus behavior and states. Document a justified exception if the shared component cannot meet the requirement.
+4. Run the affected route at desktop and mobile widths. Use the same data and state in both builds. Read capture warnings and open the relevant image with `get_visual_diff`. Use browser inspection for computed values and interactive states when available. Record which themes, states and widths you actually exercised.
+5. Report each finding with the rule, source file and line, expected token or component, observed implementation, route, viewport and evidence path. Mark missing source, uncertain build identity and untested states as unverified. A screenshot alone cannot prove component reuse. A passing visual diff can hide a hard-coded value.
+
+After a fix, check the source again and repeat the same comparison in a fresh directory. Confirm that a reuse-only change preserves appearance and behavior. Give the reviewer both report paths and any unresolved exceptions.
 
 ## Verify the fix
 

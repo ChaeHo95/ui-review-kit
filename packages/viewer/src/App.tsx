@@ -29,7 +29,7 @@ import {
   isVisualChange,
   type FailOnPolicy,
 } from './report-status';
-import { isTypingTarget, shortcutKey } from './use-focus-trap';
+import { isCompositionKey, isTypingTarget, shortcutKey } from './use-focus-trap';
 
 type ViewerReport = ReviewReport & { failOn?: FailOnPolicy };
 declare global {
@@ -296,6 +296,7 @@ export function App({ report }: { report?: ViewerReport }) {
   // The window listener below reads the latest closures through this ref.
   const shortcutsRef = useRef<(event: globalThis.KeyboardEvent) => void>(() => undefined);
   shortcutsRef.current = (event) => {
+    if (isCompositionKey(event)) return;
     if (
       event.defaultPrevented ||
       event.metaKey ||

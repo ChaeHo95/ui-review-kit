@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { DiffRegion, ScreenshotComparison } from '@ui-review-kit/core/types';
 import { formatDiffPercent } from '../report-status';
-import { isTypingTarget, shortcutKey, useFocusTrap } from '../use-focus-trap';
+import { isCompositionKey, isTypingTarget, shortcutKey, useFocusTrap } from '../use-focus-trap';
 
 export type VisualMode = 'slider' | 'side-by-side' | 'overlay' | 'blink' | 'onion';
 export type OverlayBackground = 'head' | 'base' | 'mask';
@@ -395,6 +395,7 @@ export function VisualTab({
   // The window listener below reads the latest closures through this ref.
   const shortcutsRef = useRef<(event: globalThis.KeyboardEvent) => void>(() => undefined);
   shortcutsRef.current = (event) => {
+    if (isCompositionKey(event)) return;
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
@@ -918,7 +919,10 @@ export function VisualTab({
             expanded ? 'Close expanded comparison' : 'Expand comparison to the full window'
           }
           title="Toggle full window (F)"
-          onClick={() => setExpanded((current) => !current)}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setExpanded((current) => !current);
+          }}
         >
           {expanded ? 'Close' : 'Expand'}
         </button>

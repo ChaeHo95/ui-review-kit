@@ -62,7 +62,7 @@ CLI stdout contains one JSON object in `--json` mode. MCP returns the check data
 | `1`      | The policy failed. Look up the affected route and viewport in `checks`.               |
 | `2`      | The run failed. Read `error.code`, `error.message` and `error.hint` before you retry. |
 
-Keep the first report until the reviewer has checked it. Read `nextSteps` first if present. On version 0.4.0, read `ok` and `checks` and reuse the explicit `out` you supplied. For an MCP result, pass its absolute `out` to `get_visual_diff` even when the server started outside the project. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
+Keep the first report until the reviewer has checked it. Read `nextSteps` first if present. For MCP on npm 0.4.0, read `ok` and `checks`. Supply an absolute `out` for the check and reuse it for `get_visual_diff`. When a server returns `out`, pass that value to the image tool. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
 
 The next steps name the affected checks in order of urgency. Then read `visual.summary` on a check: one or two plain sentences say what differs, where the largest changed region is, and whether the page changed size or content only moved. The report viewer shows the same sentence to a person.
 
@@ -108,6 +108,8 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 ## Review sign-in and role-specific screens
 
+On npm 0.4.0, check the image directly for sign-in and access notices. The source build also warns about HTTP 401, HTTP 403 and destination changes.
+
 Build a route-by-role table from the product requirements, route guards and test fixtures. Include a guest, a permitted role and a restricted role when the project defines them. Record the expected destination and a visible landmark for each row. Mark expectations without a source as unverified.
 
 1. Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP. Use `--no-config` for a guest CLI run so the project config cannot supply a signed-in state.
@@ -118,6 +120,8 @@ Build a route-by-role table from the product requirements, route guards and test
 ## Check design tokens and shared components
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
+
+The npm 0.4.0 package omits this guide and its helper. Follow the [source installation instructions](https://github.com/chaeho95/ui-review-kit#install-the-agent-guide-from-source) if either file is missing.
 
 Collect evidence automatically before you draft the review. Run the bundled [source helper](scripts/design-evidence.mjs) from the target project's working directory. Resolve the script path relative to this guide. Use the same base commit as the review. For a branch review, use the merge base with the target branch. Omit the revision only for local edits against HEAD.
 

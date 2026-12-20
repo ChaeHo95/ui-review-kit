@@ -128,9 +128,10 @@ function aggregateRequests(requests: NetworkRequestSummary[]): Map<string, Netwo
           ? existing.status
           : request.status;
 
+    // A partial union can turn an unread body into a reported key removal.
     const mergedKeys =
-      existing.responseKeys !== undefined || request.responseKeys !== undefined
-        ? [...new Set([...(existing.responseKeys ?? []), ...(request.responseKeys ?? [])])].sort()
+      existing.responseKeys !== undefined && request.responseKeys !== undefined
+        ? [...new Set([...existing.responseKeys, ...request.responseKeys])].sort()
         : undefined;
 
     map.set(key, {
@@ -178,9 +179,9 @@ export function diffNetworkRequests(
       });
     }
 
-    if (baseReq.responseKeys !== undefined || headReq.responseKeys !== undefined) {
-      const baseKeySet = new Set(baseReq.responseKeys ?? []);
-      const headKeySet = new Set(headReq.responseKeys ?? []);
+    if (baseReq.responseKeys !== undefined && headReq.responseKeys !== undefined) {
+      const baseKeySet = new Set(baseReq.responseKeys);
+      const headKeySet = new Set(headReq.responseKeys);
       const addedKeys = [...headKeySet].filter((item) => !baseKeySet.has(item)).sort();
       const removedKeys = [...baseKeySet].filter((item) => !headKeySet.has(item)).sort();
 

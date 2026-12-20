@@ -3,7 +3,7 @@
 Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them **base** and **head**.
 
 ```bash
-pnpm dlx ui-review-kit@0.5.1 \
+pnpm dlx ui-review-kit@0.6.0 \
   --base http://127.0.0.1:4173 \
   --head http://127.0.0.1:4174 \
   --routes /,/pricing \
@@ -104,7 +104,7 @@ Inspect writes screenshots and an image index. Use `--out` to keep separate runs
 
 ## Compare report history
 
-Use the current source build until the next release. Keep comparison reports in separate output directories. Pass two or more full `report.json` files in the order you want to compare.
+Keep comparison reports in separate output directories. Pass two or more full `report.json` files in the order you want to compare.
 
 ```bash
 pnpm exec urk history monday/report.json tuesday/report.json today/report.json

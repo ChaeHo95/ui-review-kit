@@ -17,7 +17,7 @@ Check `captureWarnings` and the screenshot even when the policy passes. Version 
 
 ## Compare roles and interactions
 
-Use a trusted test environment and the current source build until the next release. A scenario applies the same steps to both builds before capture. Save the following example as `scenario.json`.
+Use a trusted test environment. A scenario applies the same steps to both builds before capture. Save the following example as `scenario.json`.
 
 ```json
 {

@@ -27,6 +27,12 @@ assert.ok(
 );
 assert.ok(existsSync(viteBinPath), `Vite binary not found at ${viteBinPath}.`);
 
+assert.equal(
+  readFileSync(path.join(repoRoot, 'packages/cli/dist/skills/ui-review-kit/SKILL.md'), 'utf8'),
+  readFileSync(path.join(repoRoot, 'SKILL.md'), 'utf8'),
+  'The packaged guide must match the repository guide.',
+);
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const server = createServer();

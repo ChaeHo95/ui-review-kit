@@ -254,6 +254,18 @@ export function App({ report }: { report?: ViewerReport }) {
     focusFollowsRef.current = true;
   }, [activeIndex, activeTab]);
 
+  // The list switches between horizontal and vertical navigation at narrow widths.
+  useEffect(() => {
+    const item = document.querySelector<HTMLElement>('.route-item--active');
+    const list = item?.closest('.route-list');
+    if (!item || !list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() =>
+      item.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    );
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [activeIndex, sidebarHidden]);
+
   // With several reports open, the tab title tells them apart.
   const summaryStatus = report && !invalidReason ? report.summary.status : undefined;
   const failedCount = entries.filter((entry) => entry.failed).length;

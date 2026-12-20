@@ -62,7 +62,7 @@ CLI stdout contains one JSON object in `--json` mode. MCP returns the check data
 | `1`      | The policy failed. Look up the affected route and viewport in `checks`.               |
 | `2`      | The run failed. Read `error.code`, `error.message` and `error.hint` before you retry. |
 
-Read `nextSteps` first. For an MCP result, pass its absolute `out` to `get_visual_diff` even when the server started outside the project. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
+Give each parallel check a separate `out` directory. Keep the first report until the reviewer has checked it. Read `nextSteps` first. For an MCP result, pass its absolute `out` to `get_visual_diff` even when the server started outside the project. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. Check `captureWarnings` before reporting a clean result. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
 
 The next steps name the affected checks in order of urgency. Then read `visual.summary` on a check: one or two plain sentences say what differs, where the largest changed region is, and whether the page changed size or content only moved. The report viewer shows the same sentence to a person.
 

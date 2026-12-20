@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  lstatSync,
+  renameSync,
+  rmSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 
@@ -76,18 +85,65 @@ export function imageKey(route: string, viewport: string) {
 const COMPARE_IMAGE_SUFFIXES = ['-base.png', '-head.png', '-diff.png'];
 const INSPECT_IMAGE_SUFFIXES = ['-inspect.png'];
 
-// Removes PNGs that the previous run of the same kind wrote for checks that no longer exist.
-// The previous index is the only source of names: an out directory can be a folder such as
-// "public" whose images directory holds the user's own "logo-base.png", and those files must
-// survive. Without a readable index nothing is removed.
-// This runs before the new images are written: on a case-insensitive file system a route
-// renamed from "/Pricing" to "/pricing" reuses the old file, and removing afterwards would
-// delete the image that was just written.
-function removeStaleImages(
+// Finish all writes before replacing the last complete set. Keep backups on the same volume.
+function saveEvidence(
   imagesDir: string,
   indexName: string,
   suffixes: string[],
-  current: Set<string>,
+  stage: (save: (file: string, data: string | Uint8Array) => void) => void,
+) {
+  const work = mkdtempSync(path.join(imagesDir, '.review-'));
+  const files = new Map<string, string>();
+  const backups = new Map<string, string>();
+  const installed: string[] = [];
+  let keep = false;
+  try {
+    stage((file, data) => {
+      const temp = path.join(work, 'new-' + files.size);
+      writeFileSync(temp, data);
+      files.set(file, temp);
+    });
+    const targets = new Set(files.keys());
+    addPreviousImages(imagesDir, indexName, suffixes, targets);
+    for (const file of targets) {
+      const info = lstatSync(file, { throwIfNoEntry: false });
+      if (!info) continue;
+      if (!info.isFile()) {
+        if (files.has(file)) throw new Error('Expected a regular output file: ' + file);
+        continue;
+      }
+      const backup = path.join(work, 'old-' + backups.size);
+      renameSync(file, backup);
+      backups.set(file, backup);
+    }
+    for (const [file, temp] of files) {
+      renameSync(temp, file);
+      installed.push(file);
+    }
+  } catch (error) {
+    try {
+      for (const file of installed) unlinkSync(file);
+      for (const [file, backup] of backups) renameSync(backup, file);
+    } catch (restoreError) {
+      keep = true;
+      throw new AggregateError(
+        [error, restoreError],
+        'Could not restore every file. Recover backups from ' + work,
+        { cause: restoreError },
+      );
+    }
+    throw error;
+  } finally {
+    if (!keep) rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// Only the previous index can identify obsolete images. Preserve unrelated files.
+function addPreviousImages(
+  imagesDir: string,
+  indexName: string,
+  suffixes: string[],
+  targets: Set<string>,
 ): void {
   let previous: unknown;
   try {
@@ -103,20 +159,16 @@ function removeStaleImages(
       continue;
     }
     for (const suffix of suffixes) {
-      const name = `${slug}${suffix}`;
-      if (current.has(name)) {
-        continue;
-      }
-      try {
-        unlinkSync(path.join(imagesDir, name));
-      } catch {
-        // Already gone, or not removable. Neither affects the current report.
-      }
+      targets.add(path.join(imagesDir, slug + suffix));
     }
   }
 }
 
-export function writeReportImages(report: ReviewReport, outDir: string): CheckImagePaths[] {
+export function writeReportImages(
+  report: ReviewReport,
+  outDir: string,
+  html?: string,
+): CheckImagePaths[] {
   const imagesDir = path.join(outDir, 'images');
   mkdirSync(imagesDir, { recursive: true });
 
@@ -131,24 +183,22 @@ export function writeReportImages(report: ReviewReport, outDir: string): CheckIm
       diff: path.join(imagesDir, `${slug}-diff.png`),
     };
   });
-  removeStaleImages(
-    imagesDir,
-    'compare.json',
-    COMPARE_IMAGE_SUFFIXES,
-    new Set(
-      paths.flatMap((item) => [item.base, item.head, item.diff]).map((p) => path.basename(p)),
-    ),
-  );
-  report.results.forEach((result, i) => {
-    const item = paths[i];
-    if (!item) {
-      return;
+  saveEvidence(imagesDir, 'compare.json', COMPARE_IMAGE_SUFFIXES, (save) => {
+    report.results.forEach((result, i) => {
+      const item = paths[i];
+      if (!item) {
+        return;
+      }
+      save(item.base, decodePngDataUrl(result.screenshots.baseDataUrl));
+      save(item.head, decodePngDataUrl(result.screenshots.headDataUrl));
+      save(item.diff, decodePngDataUrl(result.screenshots.diffDataUrl));
+    });
+    save(path.join(imagesDir, 'compare.json'), JSON.stringify(index));
+    if (html !== undefined) {
+      save(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+      save(path.join(outDir, 'report.html'), html);
     }
-    writeFileSync(item.base, decodePngDataUrl(result.screenshots.baseDataUrl));
-    writeFileSync(item.head, decodePngDataUrl(result.screenshots.headDataUrl));
-    writeFileSync(item.diff, decodePngDataUrl(result.screenshots.diffDataUrl));
   });
-  writeFileSync(path.join(imagesDir, 'compare.json'), JSON.stringify(index));
   return paths;
 }
 
@@ -163,18 +213,14 @@ export function writeInspectImages(report: InspectReport, outDir: string): strin
     index[imageKey(result.route, result.viewport)] = slug;
     return path.join(imagesDir, `${slug}-inspect.png`);
   });
-  removeStaleImages(
-    imagesDir,
-    'inspect.json',
-    INSPECT_IMAGE_SUFFIXES,
-    new Set(paths.map((p) => path.basename(p))),
-  );
-  report.results.forEach((result, i) => {
-    const screenshotPath = paths[i];
-    if (screenshotPath) {
-      writeFileSync(screenshotPath, result.screenshot);
-    }
+  saveEvidence(imagesDir, 'inspect.json', INSPECT_IMAGE_SUFFIXES, (save) => {
+    report.results.forEach((result, i) => {
+      const screenshotPath = paths[i];
+      if (screenshotPath) {
+        save(screenshotPath, result.screenshot);
+      }
+    });
+    save(path.join(imagesDir, 'inspect.json'), JSON.stringify(index));
   });
-  writeFileSync(path.join(imagesDir, 'inspect.json'), JSON.stringify(index));
   return paths;
 }

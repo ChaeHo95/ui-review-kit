@@ -1,0 +1,254 @@
+// Real-browser checks for capture stability. Requires "pnpm run build" and Playwright Chromium.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const coreDir = path.join(repoRoot, 'packages/core');
+const { collectPageSnapshot, compareScreenshots, launchReviewBrowser, runReview } = await import(
+  pathToFileURL(path.join(coreDir, 'dist/index.js')).href
+);
+const { PNG } = createRequire(path.join(coreDir, 'package.json'))('pngjs');
+
+const redSquare = new PNG({ width: 200, height: 200 });
+for (let i = 0; i < redSquare.data.length; i += 4) {
+  redSquare.data[i] = 255;
+  redSquare.data[i + 3] = 255;
+}
+const redSquareBytes = PNG.sync.write(redSquare);
+
+const PAGES = {
+  '/csp': '<body><h1>Strict CSP</h1></body>',
+  '/transition':
+    '<style>#box{width:300px;height:300px;background:#000;opacity:0;transition:opacity 4s linear}#box.on{opacity:1}</style>' +
+    '<body style="margin:0"><div id="box"></div><script>requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById("box").classList.add("on")))</script></body>',
+  '/lazy':
+    '<body style="margin:0"><div style="height:8000px">top</div><img loading="lazy" decoding="async" width="200" height="200" src="/slow.png"><div style="height:200px"></div></body>',
+  '/mask-base':
+    '<body style="margin:0"><div style="height:200px;background:#eee">same</div></body>',
+  '/mask-head':
+    '<body style="margin:0"><div style="height:200px;background:#eee">same</div><div class="ad" style="position:absolute;top:20px;left:20px;width:100px;height:50px;background:#0a0"></div></body>',
+  '/inner':
+    '<style>html,body{height:100%;margin:0;overflow:hidden}#app{height:100%;overflow:auto}</style><body><div id="app"><div style="height:4000px">inner</div></div></body>',
+  '/text':
+    '<body style="margin:0;font:16px/1.5 sans-serif"><p style="margin:20px;width:600px">' +
+    'The quick brown fox jumps over the lazy dog. '.repeat(40) +
+    '</p></body>',
+  '/text-shifted':
+    '<body style="margin:0;font:16px/1.5 sans-serif"><p style="margin:20px 20px 20px 21px;width:600px">' +
+    'The quick brown fox jumps over the lazy dog. '.repeat(40) +
+    '</p></body>',
+  '/frame-inner':
+    '<body style="margin:0;background:#fff"><div class="ad" style="margin:20px;width:100px;height:50px;background:#0a0"></div></body>',
+  '/frame':
+    '<body style="margin:0"><div style="height:200px">top</div><iframe src="/frame-inner" style="margin-left:100px;border:0;width:400px;height:200px"></iframe></body>',
+  '/video':
+    '<body style="margin:0"><video autoplay loop muted playsinline src="/clip.webm" style="display:block;width:320px;height:320px"></video></body>',
+  '/busy': '<body><p>busy</p><script>setTimeout(()=>{for(;;){}},300)</script></body>',
+  '/font':
+    '<style>@font-face{font-family:Hang;src:url(/hang.woff2)}body{font-family:Hang,sans-serif}</style><body><p>text in a font that never loads</p></body>',
+  '/drawer':
+    '<style>html,body{height:100%;margin:0;overflow:hidden}#drawer{position:fixed;inset:0;overflow:auto;visibility:hidden}#side{position:fixed;top:0;bottom:0;left:0;width:60%;overflow:auto;transform:translateX(-100%)}</style>' +
+    '<body><p>short page</p><div id="drawer"><div style="height:4000px">hidden</div></div><div id="side"><div style="height:4000px">off screen</div></div></body>',
+  '/fixed':
+    '<style>body{margin:0}header{position:fixed;top:0;left:0;right:0;height:50px;background:#00f}.hero{height:100vh;background:#fff}.rest{height:2000px;background:#0f0}</style>' +
+    '<body><header></header><div class="hero"></div><div class="rest"></div></body>',
+};
+
+// A 1.3 second, 64x64 VP8 clip that shows a new flat color every 100 ms, starting with red.
+const videoClipBytes = Buffer.from(
+  'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAWfEU2bdLlNu4tTq4QVSalmU6yBbk27i1OrhBZUrmtTrIGTTbuLU6uEH0O2dVOsgdRNu4xTq4QcU7trU6yCBY3srgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBEiYREolzNTYCGQ2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFh7WwqbxGxYODgQFV7oEBhoVWX1ZQOOCdsIFAuoFAU8CBAVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1AQAAAAAABK3ngQCg76G+gQAAAFADAJ0BKkAAQAADBwiFhYiZhIgRAgJ1qgIGxkowFWRB7sxOAP7zpP/WpkY+jF/97Bf+7Bf+7Bf62AB1oaymqu6BAaWl8AIAnQEqQABAAAkHCIWFiJmEiDCCAAZwPEJgCrIg9zAA/u6IgKDPoa6BAGIAMQIADBCIABgAGdf0DAAQoYArVAD+86T/1qZGPoxf/ewX/uwX/uwX+tgAdaGZppfugQGlktEBACQRcAAYABhYL/QACI6AAPuBAKDUobOBAMYAcQIADBBoABgHSAgbufMNAA6rAYApgP7yiH/998Pe+HvfD/OL/8c2+ObfHNv+NXB1oZmml+6BAaWS0QEAJBEcABgAGFgv9AAIjoAA+4FioM+hroEBKQAxAgAMEFAAGAAZ1/QMABChgCtUAP78y+X/0+r9Pq/T6v/T6vXWLCpYdWB1oZmml+6BAaWS0QEAJBD4ABgAGFgv9AAIjoAA+4HGoNGhr4EBjwAxAgAMEDwAGAAZ1/QMAA2FbBf/AP790GP/7qK/dRX7qK/91FeRMSPSSEAAdaGZppfugQGlktEBACQQ3AAYABhYL/QACI6AAPuCASmg1KGygQHyAHECAAwQLAAYBzgIHIJyzUASEAK1XgD++ld3/7PJiXRMP+zy//31So0SC//vmwB1oZmml+6BAaWS0QEAJBCsABgAGFgv9AAIjoAA+4IBj6DaobiBAlYAcQIADBAgABgMUUqS25RwDcoW7993AP7+Ck//9QVV/QVV/QZ+ql//2EljiaO3/2BoILEaIHWhmaaX7oEBpZLRAQAkEIgAGAAYWC/0AAiOgAD7ggHyoMChnoECuQAxAgAMEBQAGAAZ1/QMAAEsBgCmAP7/rf6AAHWhmaaX7oEBpZLRAQAkEMwUYABhYL/QACI6AAD7ggJWoMChnoEDHgAxAgAMEA0QAMAAzr+gYAAJYDAFMP7/uoMAAHWhmaaX7oEBpZLRAQAkEHAAGAAYWC/0AAiOgAD7ggK5oNWhs4EDgQBRAgAMEAkgAMAAzr+gYACFDAFaoAD+/uu8v/5T2OK+j/yn7//ye7PGlNEv/ycAAHWhmaaX7oEBpZLRAQAkEFgAGAAYWC/0AAiOgAD7ggMeoNmht4ED5gBRAgAMEAkgAMAA5r+gYAEq05A9KUD+/h/i//6PIcawlg//o8j//34bUUEhkf/fcZlffuB1oZmml+6BAaWS0QEAJBBEABgAGFgv9AAIjoAA+4IDgaDVobOBBEoAUQIADBAJIADAAM6/oGAAhQwBWqAA/v+neT//8nuzxpTRL/8nu//zr5rqOLqb1EB1oZmml+6BAaWS0QEAJBAwABgAGFgv9AAIjoAA+4ID5qDVobOBBK4AUQIADBAJIADAAM6/oGAAbCtgv/gA/v+lr9//5Wxn9in/X/5Wx//mZweXIeXnXoB1oZmml+6BAaWS0QEAJBAkABgAGFgv9AAIjoAA+4IESqDWobSBBRIAUQIADBAJIADAAM6/oGAAhQwBWqAA/v42Jf/+iJWccF3//0RL//72vIwiFf//vWgAdaGZppfugQGlktEBACQQFAAYABhYL/QACI6AAPuCBK4cU7trjbuLs4EAt4b3gQHxgdQ=',
+  'base64',
+);
+
+function startServer(maskVariant) {
+  const server = createServer((request, response) => {
+    const pathname = (request.url ?? '/').split('?')[0];
+    if (pathname === '/slow.png') {
+      setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'image/png' });
+        response.end(redSquareBytes);
+      }, 1200);
+      return;
+    }
+    if (pathname === '/clip.webm') {
+      response.writeHead(200, { 'content-type': 'video/webm' });
+      response.end(videoClipBytes);
+      return;
+    }
+    if (pathname === '/hang.woff2') {
+      // Never answers: a font request that stays pending.
+      return;
+    }
+    const body = pathname === '/mask' ? PAGES[`/mask-${maskVariant}`] : PAGES[pathname];
+    if (body === undefined) {
+      response.writeHead(404);
+      response.end('not found');
+      return;
+    }
+    const headers = { 'content-type': 'text/html' };
+    if (pathname === '/csp') {
+      headers['content-security-policy'] = "default-src 'self'; style-src 'self'";
+    }
+    response.writeHead(200, headers);
+    response.end(`<!doctype html><html>${body}</html>`);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, origin: `http://127.0.0.1:${server.address().port}` });
+    });
+  });
+}
+
+const { server, origin } = await startServer('base');
+const { server: headServer, origin: headOrigin } = await startServer('head');
+const viewport = { name: 'desktop', width: 1440, height: 900 };
+
+function pixelAt(buffer, x, y) {
+  const png = PNG.sync.read(buffer);
+  const offset = (y * png.width + x) * 4;
+  return { width: png.width, height: png.height, rgb: [...png.data.subarray(offset, offset + 3)] };
+}
+
+const browser = await launchReviewBrowser();
+try {
+  // A strict style-src CSP must not abort the capture.
+  const csp = await collectPageSnapshot(browser, `${origin}/csp`, viewport, 15000);
+  assert.equal(pixelAt(csp.screenshot, 0, 0).width, 1440);
+
+  // A transition that is already running is captured in its end state.
+  const transition = await collectPageSnapshot(browser, `${origin}/transition`, viewport, 15000);
+  assert.deepEqual(pixelAt(transition.screenshot, 150, 150).rgb, [0, 0, 0]);
+
+  // A slow lazy image far below the fold is loaded before the screenshot.
+  const lazy = await collectPageSnapshot(browser, `${origin}/lazy`, viewport, 15000);
+  assert.deepEqual(pixelAt(lazy.screenshot, 100, 8100).rgb, [255, 0, 0]);
+  assert.deepEqual(lazy.layoutIssues, []);
+
+  // A masked element that exists only in head does not create a diff.
+  const maskOptions = { mask: ['.ad'] };
+  const maskBase = await collectPageSnapshot(
+    browser,
+    `${origin}/mask-base`,
+    viewport,
+    15000,
+    maskOptions,
+  );
+  const maskHead = await collectPageSnapshot(
+    browser,
+    `${origin}/mask-head`,
+    viewport,
+    15000,
+    maskOptions,
+  );
+  assert.deepEqual(maskBase.maskRects, []);
+  assert.deepEqual(maskHead.maskRects, [{ x: 20, y: 20, width: 100, height: 50 }]);
+  assert.deepEqual(pixelAt(maskHead.screenshot, 60, 40).rgb, [128, 128, 128]);
+  const unmasked = compareScreenshots(maskBase.screenshot, maskHead.screenshot);
+  assert.equal(unmasked.diffPixels, 5000);
+  const masked = compareScreenshots(maskBase.screenshot, maskHead.screenshot, {
+    ignoreRects: [...maskBase.maskRects, ...maskHead.maskRects],
+  });
+  assert.equal(masked.diffPixels, 0);
+  assert.equal(masked.ignoredPixels, 5000);
+
+  // The same case end to end through runReview, plus the strict CSP route.
+  const review = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/mask', '/csp'],
+    viewports: [viewport],
+    mask: ['.ad'],
+  });
+  assert.equal(review.summary.status, 'pass');
+  assert.equal(review.summary.visualChanges, 0);
+  assert.equal(review.results[0].screenshots.diffPixels, 0);
+  assert.equal(review.results[0].screenshots.ignoredPixels, 5000);
+  assert.equal(review.results[0].screenshots.changed, false);
+  assert.equal(review.visualMinRegionPixels, 100);
+
+  await assert.rejects(
+    collectPageSnapshot(browser, `${origin}/mask-base`, viewport, 15000, { mask: ['div[[['] }),
+    /Invalid mask selector "div\[\[\["/,
+  );
+
+  // A mask inside an iframe is ignored at the position where it is painted.
+  const frame = await collectPageSnapshot(browser, `${origin}/frame`, viewport, 15000, {
+    mask: ['iframe >> internal:control=enter-frame >> .ad'],
+  });
+  assert.deepEqual(frame.maskRects, [{ x: 120, y: 220, width: 100, height: 50 }]);
+  assert.deepEqual(pixelAt(frame.screenshot, 170, 245).rgb, [128, 128, 128]);
+
+  // Hidden and off-screen scroll containers do not hide captured content.
+  const drawer = await collectPageSnapshot(browser, `${origin}/drawer`, viewport, 15000);
+  assert.deepEqual(drawer.captureWarnings, []);
+
+  // Content inside an inner scroll container is reported, not silently dropped.
+  const inner = await collectPageSnapshot(browser, `${origin}/inner`, viewport, 15000);
+  assert.equal(pixelAt(inner.screenshot, 0, 0).height, 900);
+  assert.equal(inner.captureWarnings.length, 1);
+  assert.match(inner.captureWarnings[0], /Inner scroll container "div#app" holds 4000px/);
+  assert.deepEqual(csp.captureWarnings, []);
+
+  // Full-page capture keeps 100vh at the viewport height and paints a fixed header once.
+  const fixed = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
+  assert.equal(pixelAt(fixed.screenshot, 0, 0).height, 2900);
+  assert.deepEqual(pixelAt(fixed.screenshot, 700, 25).rgb, [0, 0, 255]);
+  assert.deepEqual(pixelAt(fixed.screenshot, 700, 899).rgb, [255, 255, 255]);
+  assert.deepEqual(pixelAt(fixed.screenshot, 700, 925).rgb, [0, 255, 0]);
+  assert.deepEqual(pixelAt(fixed.screenshot, 700, 2000).rgb, [0, 255, 0]);
+
+  // Two captures of the same page are pixel-identical.
+  const again = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
+  assert.equal(compareScreenshots(fixed.screenshot, again.screenshot).diffPixels, 0);
+
+  // Rendered text: anti-aliased glyphs must not produce false diffs between two captures,
+  // and a one pixel horizontal shift of the paragraph must still count as a visual change.
+  const text = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
+  const textAgain = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
+  const sameText = compareScreenshots(text.screenshot, textAgain.screenshot);
+  assert.equal(sameText.diffPixels, 0);
+  assert.equal(sameText.changed, false);
+  const shifted = await collectPageSnapshot(browser, `${origin}/text-shifted`, viewport, 15000);
+  const shiftedText = compareScreenshots(text.screenshot, shifted.screenshot);
+  assert.ok(shiftedText.diffPixels > 1000, `1px text shift: ${shiftedText.diffPixels} px`);
+  assert.equal(shiftedText.changed, true);
+  assert.ok(shiftedText.regionCount >= 1);
+
+  // A font request that never completes fails within the navigation timeout and names the page.
+  const fontStart = Date.now();
+  await assert.rejects(collectPageSnapshot(browser, `${origin}/font`, viewport, 4000), (error) =>
+    error.message.startsWith(`Failed to capture ${origin}/font:`),
+  );
+  assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
+
+  // A playing video is paused on its first frame (red), whenever the capture happens.
+  const video = PNG.sync.read(
+    (await collectPageSnapshot(browser, `${origin}/video`, viewport, 15000)).screenshot,
+  );
+  const videoPixel = [
+    ...video.data.subarray((160 * video.width + 160) * 4, (160 * video.width + 160) * 4 + 3),
+  ];
+  assert.ok(
+    videoPixel[0] > 180 && videoPixel[1] < 90 && videoPixel[2] < 90,
+    `video frame is not the first one: rgb(${videoPixel.join(', ')})`,
+  );
+
+  // A page whose main thread never yields fails with an error that names it.
+  await assert.rejects(
+    collectPageSnapshot(browser, `${origin}/busy`, viewport, 1000),
+    (error) =>
+      error.message ===
+      `Failed to capture ${origin}/busy: the page did not respond within 10000 ms.`,
+  );
+} finally {
+  await browser.close();
+  server.close();
+  headServer.close();
+}
+
+console.log(
+  'E2E capture checks passed: strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, unresponsive page.',
+);

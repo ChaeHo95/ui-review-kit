@@ -210,24 +210,34 @@ try {
       `Unexpected page errors in report.html: ${pageErrors.join('; ')}`,
     );
     assert.ok(bodyText.includes('ui-review-kit report'), 'Missing report title in rendered HTML');
+    assert.ok(bodyText.includes('Policy failed'));
+    await page.getByRole('button', { name: 'Slider', exact: true }).click({ timeout: 3000 });
     assert.equal(
       await page
         .locator('.slider-stage')
         .evaluate((el) => el.ownerDocument.defaultView.getComputedStyle(el).touchAction),
       'pan-y',
     );
-    assert.ok(bodyText.includes('Policy failed'));
     await page.getByRole('button', { name: 'Side by side', exact: true }).click({ timeout: 3000 });
-    const zoom = page.locator('.overlay-stage--zoomable').first();
-    await zoom.focus();
+    const expand = page.getByRole('button', { name: 'Expand comparison to the full window' });
+    await expand.focus();
     await page.keyboard.press('Enter');
     await page.waitForSelector('[role="dialog"]', { timeout: 3000 });
-    assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Close zoom modal');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.lightbox-body:focus').count(), 1);
+    assert.equal(await page.locator('[role="dialog"] :focus').count(), 1);
+    for (let presses = 0; presses < 40; presses += 1) {
+      await page.keyboard.press('Tab');
+      assert.equal(
+        await page.locator('[role="dialog"] :focus').count(),
+        1,
+        'Focus left the expanded comparison dialog',
+      );
+    }
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 });
-    assert.equal(await page.locator('.overlay-stage--zoomable:focus').count(), 1);
+    assert.equal(
+      await page.locator(':focus').getAttribute('aria-label'),
+      'Expand comparison to the full window',
+    );
     assert.ok(bodyText.includes('FAIL'), 'Missing FAIL badge in rendered HTML');
     assert.ok(bodyText.includes('/pricing'), 'Missing /pricing route in rendered HTML');
     await page.setViewportSize({ width: 320, height: 720 });

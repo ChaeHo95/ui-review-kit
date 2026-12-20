@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -553,6 +546,15 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   const executeReview = deps.runReviewFn ?? runReview;
   const executeWorktreeServers = deps.withGitWorktreeServersFn ?? withGitWorktreeServers;
 
+  const activeOutputs = new Set<string>();
+  function reserveOutput(dir: string) {
+    if (activeOutputs.has(dir))
+      throw new CliUsageError(
+        'A check is already writing to this directory. Wait or choose a different out.',
+      );
+    activeOutputs.add(dir);
+    return () => activeOutputs.delete(dir);
+  }
   const server = new McpServer({
     name: 'ui-review-kit',
     version,
@@ -567,6 +569,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       inputSchema: inspectUrlInputSchema,
     },
     async (args) => {
+      let release: (() => void) | undefined;
       try {
         let validatedUrl: string;
         try {
@@ -583,6 +586,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const storageState = validateMcpStorageState(args.storageState, cwd);
         const headers = validateMcpHeaders(args.headers);
         const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
+        release = reserveOutput(outDir);
 
         const report = await executeInspect({
           url: validatedUrl,
@@ -623,6 +627,8 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         };
       } catch (error) {
         return toMcpErrorResult(error);
+      } finally {
+        release?.();
       }
     },
   );
@@ -636,6 +642,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       inputSchema: compareUrlsInputSchema,
     },
     async (args) => {
+      let release: (() => void) | undefined;
       try {
         let validatedBaseUrl: string;
         let validatedHeadUrl: string;
@@ -655,6 +662,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const headers = validateMcpHeaders(args.headers);
         const failOn: FailOnMode = args.failOn ?? 'regressions';
         const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
+        release = reserveOutput(outDir);
         const templateHtml = loadViewerTemplate(deps.templatePath);
 
         const report = await executeReview({
@@ -676,12 +684,13 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         });
 
         mkdirSync(outDir, { recursive: true });
-        const imagePaths = writeReportImages(report, outDir);
+        const imagePaths = writeReportImages(
+          report,
+          outDir,
+          renderReportHtml(templateHtml, report, failOn),
+        );
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
-
-        writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report, failOn), 'utf8');
 
         const exitCode = determineReviewExitCode(
           report.summary.status,
@@ -718,6 +727,8 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         };
       } catch (error) {
         return toMcpErrorResult(error);
+      } finally {
+        release?.();
       }
     },
   );
@@ -731,6 +742,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       inputSchema: compareGitRefInputSchema,
     },
     async (args) => {
+      let release: (() => void) | undefined;
       try {
         const targetCwd = args.cwd !== undefined ? path.resolve(cwd, args.cwd) : cwd;
         const baseRef = (args.baseRef ?? 'main').trim();
@@ -749,6 +761,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         const headers = validateMcpHeaders(args.headers);
         const failOn: FailOnMode = args.failOn ?? 'regressions';
         const outDir = path.resolve(targetCwd, args.out ?? DEFAULT_OUT_DIR);
+        release = reserveOutput(outDir);
         const readyPath = normalizeRoute(args.readyPath ?? DEFAULT_READY_PATH);
         const readyTimeoutMs = args.readyTimeout ?? DEFAULT_READY_TIMEOUT_MS;
         const templateHtml = loadViewerTemplate(deps.templatePath);
@@ -783,12 +796,13 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         );
 
         mkdirSync(outDir, { recursive: true });
-        const imagePaths = writeReportImages(report, outDir);
+        const imagePaths = writeReportImages(
+          report,
+          outDir,
+          renderReportHtml(templateHtml, report, failOn),
+        );
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
-
-        writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-        writeFileSync(reportHtmlPath, renderReportHtml(templateHtml, report, failOn), 'utf8');
 
         const exitCode = determineReviewExitCode(
           report.summary.status,
@@ -826,6 +840,8 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         };
       } catch (error) {
         return toMcpErrorResult(error);
+      } finally {
+        release?.();
       }
     },
   );

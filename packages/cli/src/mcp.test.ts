@@ -698,3 +698,34 @@ describe('MCP server tools', () => {
     }
   });
 });
+
+it('reserves an output directory until the active MCP check finishes', async () => {
+  let release: () => void = () => undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  const inspect = vi.fn(async () => {
+    if (!started) {
+      started = true;
+      await pending;
+    }
+    return makeInspectReport();
+  });
+  const { client, close } = await connectTestMcp({ cwd: createTempDir(), runInspectFn: inspect });
+  const call = (out: string) =>
+    client.callTool({ name: 'inspect_url', arguments: { url: 'http://localhost', out } });
+  try {
+    const first = call('shared');
+    await vi.waitFor(() => expect(inspect).toHaveBeenCalledOnce());
+    const second = await call('./shared');
+    release();
+    await first;
+    expect(second.isError).toBe(true);
+    expect(JSON.stringify(second.content)).toContain('different out');
+    expect((await call('shared')).isError).toBeFalsy();
+  } finally {
+    release();
+    await close();
+  }
+});

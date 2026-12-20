@@ -519,3 +519,32 @@ it('names the check when coverage is incomplete without claiming a visual change
   expect(json.nextSteps.join(' ')).toContain('/late [desktop]');
   expect(json.nextSteps.join(' ')).not.toContain('Visual changes still');
 });
+
+it('keeps the last comparison when a later PNG cannot be saved', () => {
+  const dir = createTempDir();
+  const a = paintPng(8, 8, () => WHITE);
+  const b = paintPng(8, 8, () => [1, 2, 3]);
+  const previous = writeReportImages(
+    makeReport([makeResult('/old', a, a), makeResult('/', a, a)]),
+    dir,
+  );
+  const broken = makeResult('/', b, b);
+  broken.screenshots.diffDataUrl = 'bad';
+  expect(() => writeReportImages(makeReport([broken]), dir)).toThrow(/PNG/);
+  for (const item of previous) expect(readFileSyncBuffer(item.base)).toEqual(a);
+});
+
+it('restores previous images and JSON if the HTML destination is blocked', () => {
+  const dir = createTempDir();
+  const a = paintPng(8, 8, () => WHITE);
+  const b = paintPng(8, 8, () => [1, 2, 3]);
+  const [old] = writeReportImages(makeReport([makeResult('/', a, a)]), dir);
+  writeFileSync(path.join(dir, 'report.json'), 'previous');
+  mkdirSync(path.join(dir, 'report.html'));
+  expect(() => writeReportImages(makeReport([makeResult('/', b, b)]), dir, 'new')).toThrow(
+    /regular output/,
+  );
+  expect(readFileSyncBuffer(path.join(dir, 'report.json'), 'utf8')).toBe('previous');
+  expect(readFileSyncBuffer(old.base)).toEqual(a);
+  expect(readdirSync(path.join(dir, 'images')).length).toBe(4);
+});

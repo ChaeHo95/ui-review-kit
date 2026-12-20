@@ -375,13 +375,13 @@ export async function runCli(
     const outDir = path.resolve(cwd, compareArgs.outDir);
     mkdirSync(outDir, { recursive: true });
 
-    const imagePaths = writeReportImages(report, outDir);
+    const imagePaths = writeReportImages(
+      report,
+      outDir,
+      renderReportHtml(templateHtml, report, compareArgs.failOn),
+    );
     const reportJsonPath = path.join(outDir, 'report.json');
     const reportHtmlPath = path.join(outDir, 'report.html');
-
-    writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-    const renderedHtml = renderReportHtml(templateHtml, report, compareArgs.failOn);
-    writeFileSync(reportHtmlPath, renderedHtml, 'utf8');
 
     let markdownSummaryPath: string | undefined;
     if (compareArgs.markdownOut !== undefined) {

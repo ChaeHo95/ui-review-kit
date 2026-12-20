@@ -206,8 +206,13 @@ export async function collectPageSnapshot(
       pendingNetworkTasks.push(task);
     });
 
+    let documentStatus: number | undefined;
     try {
-      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      const navigation = await page.goto(targetUrl, {
+        waitUntil: 'domcontentloaded',
+        timeout: timeoutMs,
+      });
+      documentStatus = navigation?.status();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });
@@ -502,6 +507,22 @@ export async function collectPageSnapshot(
       throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
     });
 
+    if (documentStatus === 401 || documentStatus === 403) {
+      captureWarnings.push(
+        `The main document returned HTTP ${documentStatus}. Confirm the expected access for this role before you accept the result.`,
+      );
+    }
+    // A redirect can put both builds on the same sign-in screen. Keep its destination private.
+    const requested = new URL(targetUrl);
+    const captured = new URL(page.url());
+    if (
+      requested.origin !== captured.origin ||
+      requested.pathname.replace(/\/$/, '') !== captured.pathname.replace(/\/$/, '')
+    ) {
+      captureWarnings.push(
+        'The captured page has a different origin or path. Verify the expected destination and sign-in state for this role.',
+      );
+    }
     if (scrollStoppedEarly) {
       captureWarnings.push(
         `Scrolling stopped after ${SCROLL_MAX_STEPS} screens before the bottom of the page. Content that loads on scroll below that point may be missing.`,

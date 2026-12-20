@@ -26,9 +26,10 @@ const PAGES = {
   '/reveal':
     '<body style="margin:0"><div style="height:3000px">top</div><div id="late" style="height:200px"></div>' +
     '<script>addEventListener("scroll",()=>{if(scrollY>1000)document.getElementById("late").style.background="rgb(255,0,0)"})</script></body>',
+  // Use 256 distinct frames so two captures cannot land on the same alternating color.
   '/canvas':
     '<body style="margin:0"><canvas id="c" width="200" height="200" style="margin:100px"></canvas>' +
-    '<script>const g=document.getElementById("c").getContext("2d");let n=0;setInterval(()=>{n+=1;g.fillStyle=n%2?"#f00":"#00f";g.fillRect(0,0,200,200)},40)</script></body>',
+    '<script>const g=document.getElementById("c").getContext("2d");let n=0;setInterval(()=>{n+=1;g.fillStyle="rgb("+((n*37)%256)+",0,255)";g.fillRect(0,0,200,200)},40)</script></body>',
   '/csp': '<body><h1>Strict CSP</h1></body>',
   '/transition':
     '<style>#box{width:300px;height:300px;background:#000;opacity:0;transition:opacity 4s linear}#box.on{opacity:1}</style>' +
@@ -75,6 +76,30 @@ const videoClipBytes = Buffer.from(
 function startServer(maskVariant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
+
+    if (pathname === '/workspace') {
+      const role = request.headers['x-test-view'];
+      if (role === 'member' || role === 'admin') {
+        response.writeHead(role === 'admin' ? 200 : 403, { 'content-type': 'text/html' });
+        response.end(role === 'admin' ? '<main>Dashboard</main>' : '<main>Access denied</main>');
+      } else {
+        response.writeHead(302, { location: '/sign-in?return=private-destination' });
+        response.end();
+      }
+      return;
+    }
+    if (
+      pathname === '/sign-in' ||
+      pathname === '/signed-out' ||
+      pathname === '/docs' ||
+      pathname === '/docs/'
+    ) {
+      if (pathname === '/docs') response.writeHead(301, { location: '/docs/' });
+      else
+        response.writeHead(pathname === '/signed-out' ? 401 : 200, { 'content-type': 'text/html' });
+      response.end('<main>Sign in</main>');
+      return;
+    }
     if (pathname === '/unread') {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.write('{');
@@ -132,6 +157,31 @@ function pixelAt(buffer, x, y) {
 
 const browser = await launchReviewBrowser();
 try {
+  // Matching sign-in screens can pass the visual policy while the requested page was never seen.
+  const guest = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/workspace'],
+    viewports: [viewport],
+  });
+  assert.equal(guest.summary.visualChanges, 0);
+  assert.equal(guest.summary.status, 'pass');
+  assert.match(guest.results[0].captureWarnings?.join(' ') ?? '', /different origin or path/);
+  assert.ok(!JSON.stringify(guest).includes('private-destination'));
+  const asRole = (role) =>
+    collectPageSnapshot(browser, origin + '/workspace', viewport, 8000, {
+      headers: { 'x-test-view': role },
+    });
+  const member = await asRole('member');
+  assert.match(member.captureWarnings.join(' '), /HTTP 403/);
+  const admin = await asRole('admin');
+  assert.deepEqual(admin.captureWarnings, []);
+  assert.ok(compareScreenshots(member.screenshot, admin.screenshot).diffPixels > 0);
+  const signedOut = await collectPageSnapshot(browser, origin + '/signed-out', viewport, 8000);
+  assert.match(signedOut.captureWarnings.join(' '), /HTTP 401/);
+  const docs = await collectPageSnapshot(browser, origin + '/docs', viewport, 8000);
+  assert.deepEqual(docs.captureWarnings, []);
+
   // A finite page can exceed the walk limit without adding content.
   const longPage = await collectPageSnapshot(
     browser,
@@ -331,5 +381,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
+  'E2E capture checks passed: role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
 );

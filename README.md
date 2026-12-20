@@ -171,7 +171,7 @@ Save this example as `ui-review-kit.config.json` in your working directory. Run 
 
 CLI flags override file values. The CLI uses its defaults for options you omit. Paths for `out`, `markdownOut` and `storageState` in the file resolve relative to that file. CLI paths resolve from the working directory.
 
-Set `visualMinRegionPixels` in the file to change the size at which one dense changed region counts as a visual change. The default is 100. Use 0 to count visual changes by `diffRatio` alone. The `--visual-min-region-pixels` flag and the MCP comparison tools take the same value.
+Set `visualMinRegionPixels` in the file to change the size at which one dense changed region counts as a visual change. The default is 100. Use 0 to count visual changes by `diffRatio` alone. The `--visual-min-region-pixels` flag and the MCP comparison tools take the same value. Set `scrollPage` to `true` to scroll each page before the capture; `--scroll-page` and the MCP check tools take the same option.
 
 Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison. Combining the two modes in one file gives exit code 2. Inspect still requires a target URL.
 
@@ -186,6 +186,7 @@ Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison.
 | `--ready-path`, `--ready-timeout`       | Poll `/` for up to 30000 ms by default.                                                                                                              |
 | `--routes`                              | Comma-separated paths. The default is `/`.                                                                                                           |
 | `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                       |
+| `--scroll-page`, `--no-scroll-page`     | Scroll each page to the bottom before the capture so content that loads on scroll is included. The default is off.                                   |
 | `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default.      |
 | `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                          |
 | `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                        |
@@ -206,13 +207,35 @@ Keep credentials out of URLs. Store authentication files outside version control
 
 ### Screenshots
 
-Chromium captures the full page at a device scale factor of 1 with the light color scheme. Animations and transitions jump to their end state and the text caret is hidden. The collector waits up to three seconds for network idle, waits for web fonts, and loads lazy images and waits up to three seconds for them to decode. A playing video is paused on its first frame. A slow widget can still change after capture. A page with a web font request that never completes, or a script that never yields, stops the run with a `Failed to capture` error that names the page. The page is not scrolled, so content that a script adds on scroll is not captured. Canvas animations and animated images are not frozen; cover them with `--mask`. Fonts and text rendering differ between operating systems, so capture base and head on the same machine. A page whose content scrolls inside an inner container is captured only up to the visible part, and the check lists a `captureWarnings` entry that names the container. A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warning.
+Chromium captures the full page at a device scale factor of 1 with the light color scheme. Before the capture, the collector does the following:
+
+- It waits up to three seconds for network idle and for web fonts.
+- It loads lazy images and waits up to three seconds for them to decode.
+- It jumps animations and transitions to their end state and hides the text caret.
+- It pauses each video on its first frame.
+
+Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
+
+The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
+
+A check lists these warnings under `captureWarnings`:
+
+| Warning                                          | Meaning                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `Inner scroll container ... holds Npx`           | The content scrolls inside a container, and only the visible part is captured. |
+| `Content changed between two captures ...`       | Something in that rectangle still moves. Mask it.                              |
+| `The page changed size between two captures ...` | The page is still loading or moving.                                           |
+| `Scrolling stopped after 60 screens ...`         | The page kept growing during `--scroll-page`.                                  |
+
+A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
+
+A page with a web font request that never completes, or a script that never yields, stops the run with a `Failed to capture` error that names the page. Fonts and text rendering differ between operating systems, so capture base and head on the same machine.
 
 Each check carries `visual.summary`, a plain sentence such as `1 region changed: 10,000 px at x=600, y=4000, 100x100.` The terminal summary, the Markdown summary, the `--json` output, MCP results and the Visual tab all show that sentence, so a person and an agent read the same explanation.
 
 The base and head images are saved at their own sizes. The diff image covers the shared canvas, which is the larger width and the larger height. Pixelmatch compares only the area both screenshots cover, with a threshold of `0.1`, and excludes pixels it identifies as anti-aliased. Every pixel outside that area counts as changed. Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
 
-The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when one dense changed region or the size change covers at least 100 pixels. The second rule catches a broken button on a very tall page. `visual.changeReasons` names the rule that applied: `ratio`, `region` or `size`. A region is dense where a 16-pixel tile holds at least six changed pixels, so stray pixels spread thinly over a large area do not count. `visual.regions` lists up to 50 changed regions in canvas pixels. When most of the difference comes from content that moved up or down, `visual.verticalShift` reports where the moved content starts, the offset, and how little differs after realignment.
+The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when one dense changed region or the size change covers at least 100 pixels. The second rule catches a broken button on a very tall page. `visual.changeReasons` names the rule that applied: `ratio`, `region` or `size`. A region is dense where a 16-pixel tile holds at least six changed pixels, so stray pixels spread thinly over a large area do not count. `visual.regions` lists up to 50 changed regions in canvas pixels. When most of the difference comes from content that moved up or down, `visual.verticalShift` reports where the moved content starts, the offset, and how little differs after realignment. The columns under a `--mask` rectangle are left out of that match, so a masked element does not hide the move.
 
 A `--mask` selector hides its elements with a gray box in both screenshots. The comparison ignores the masked rectangles of both sides, so an element that exists on only one side does not count as a change. A selector that is not valid CSS stops the run with an error. `visual.ignoredPixels` reports how many pixels the masks excluded. Masked pixels are left out of `diffRatio` and `overlapDiffRatio`, so a large mask does not dilute a change in the rest of the page.
 
@@ -250,7 +273,7 @@ Use this configuration in a client that supports `mcpServers` and stdio. The ser
 | `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
 | `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
 
-For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution. The response metadata lists the regions. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
 

@@ -15,7 +15,7 @@ Check the edited route first. Use the same URL, viewport and login state after e
 | Two servers          | `compare_urls`    | `baseUrl` and `headUrl`                                                                 |
 | A local Git checkout | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
 
-Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load, such as a clock or an animated image. The comparison tools accept `visualMinRegionPixels`; leave it at the default of 100 unless small intended changes flood the result. Give each concurrent run a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
+Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load, such as a clock or an animated image. The comparison tools accept `visualMinRegionPixels`; leave it at the default of 100 unless small intended changes flood the result. Set `scrollPage: true` when content appears only after the page scrolls. Give each concurrent run a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
 
 For a single-server check, call `inspect_url` with these arguments.
 
@@ -78,7 +78,7 @@ Read the fields on the affected check. Start with the evidence that explains the
 | `network.failed`            | In inspect mode, check fetch and XHR responses with status 400 or higher.                                                                                                                                                                                                                                                                       |
 | `network.regressions`       | In compare mode, check the method, pathname and both statuses. Review `added`, `removed` and `responseKeysChanged` separately.                                                                                                                                                                                                                  |
 | `visual`                    | Read `summary` first. `changeReasons` says why `changed` is true: `ratio` (over 0.1% of the pixels), `region` (one dense region of 100 pixels or more) or `size` (the page grew or shrank). Use `regions` for the changed rectangles, `baseDimensions` and `headDimensions` for a size change, and `verticalShift` for content that only moved. |
-| `captureWarnings`           | Part of the page was not captured, for example a list that scrolls inside a container. Treat that part as unchecked.                                                                                                                                                                                                                            |
+| `captureWarnings`           | The capture is incomplete or unstable. An inner scroll container means part of the page is unchecked. `Content changed between two captures` gives the rectangle of moving content: add a `mask` selector for it and run again.                                                                                                                 |
 
 To see a screenshot from the inspection above, call `get_visual_diff` with the same output directory.
 
@@ -91,7 +91,7 @@ To see a screenshot from the inspection above, call `get_visual_diff` with the s
 }
 ```
 
-For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start with `overlay`: it shows the changed pixels in pink, a blue box around each changed region and an amber wash over a size change, on a faded head screenshot. `diff` is a transparent mask. Add `region` with an index into `visual.regions` to crop to one region at full resolution. A check whose page only grew or shrank has no region: request `overlay` without `region`. Request one image at a time. Use the latest check for that output directory and mode. Keep the image index with the PNGs. Give different viewport sizes distinct names. Use the viewport name from the check, such as `tablet` for `tablet:768x1024`. The CLI exposes `screenshotPath` for inspect and `visual.images` for comparisons.
+For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start with `overlay`: it shows the changed pixels in pink, a blue box around each changed region and an amber wash over a size change, on a faded head screenshot. `diff` is a transparent mask. Add `region` with an index into `visual.regions` to crop to one region at full resolution. Pass `"region": "size"` to crop to the area that only one screenshot covers after the page grew or shrank; the response lists that area under `sizeChange`. Request one image at a time. Use the latest check for that output directory and mode. Keep the image index with the PNGs. Give different viewport sizes distinct names. Use the viewport name from the check, such as `tablet` for `tablet:768x1024`. The CLI exposes `screenshotPath` for inspect and `visual.images` for comparisons.
 
 ## Recover from an execution error
 

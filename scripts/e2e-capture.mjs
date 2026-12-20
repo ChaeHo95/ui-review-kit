@@ -20,6 +20,12 @@ for (let i = 0; i < redSquare.data.length; i += 4) {
 const redSquareBytes = PNG.sync.write(redSquare);
 
 const PAGES = {
+  '/reveal':
+    '<body style="margin:0"><div style="height:3000px">top</div><div id="late" style="height:200px"></div>' +
+    '<script>addEventListener("scroll",()=>{if(scrollY>1000)document.getElementById("late").style.background="rgb(255,0,0)"})</script></body>',
+  '/canvas':
+    '<body style="margin:0"><canvas id="c" width="200" height="200" style="margin:100px"></canvas>' +
+    '<script>const g=document.getElementById("c").getContext("2d");let n=0;setInterval(()=>{n+=1;g.fillStyle=n%2?"#f00":"#00f";g.fillRect(0,0,200,200)},40)</script></body>',
   '/csp': '<body><h1>Strict CSP</h1></body>',
   '/transition':
     '<style>#box{width:300px;height:300px;background:#000;opacity:0;transition:opacity 4s linear}#box.on{opacity:1}</style>' +
@@ -225,9 +231,8 @@ try {
   assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
 
   // A playing video is paused on its first frame (red), whenever the capture happens.
-  const video = PNG.sync.read(
-    (await collectPageSnapshot(browser, `${origin}/video`, viewport, 15000)).screenshot,
-  );
+  const videoSnapshot = await collectPageSnapshot(browser, `${origin}/video`, viewport, 15000);
+  const video = PNG.sync.read(videoSnapshot.screenshot);
   const videoPixel = [
     ...video.data.subarray((160 * video.width + 160) * 4, (160 * video.width + 160) * 4 + 3),
   ];
@@ -235,6 +240,27 @@ try {
     videoPixel[0] > 180 && videoPixel[1] < 90 && videoPixel[2] < 90,
     `video frame is not the first one: rgb(${videoPixel.join(', ')})`,
   );
+
+  // Content that appears on scroll is missing by default and present with the page walk.
+  const lateAt = (snapshot) => pixelAt(snapshot.screenshot, 100, 3100).rgb;
+  const unscrolled = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000);
+  assert.notDeepEqual(lateAt(unscrolled), [255, 0, 0]);
+  const walked = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000, {
+    scrollPage: true,
+  });
+  assert.deepEqual(lateAt(walked), [255, 0, 0]);
+  assert.deepEqual(walked.captureWarnings, []);
+
+  // A canvas that keeps drawing is reported with its position, and a mask silences it.
+  const canvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000);
+  assert.deepEqual(canvas.captureWarnings, [
+    'Content changed between two captures 250 ms apart at x=100, y=100, 200x200. An animated image, a canvas drawing or a late widget is still moving there: cover it with --mask.',
+  ]);
+  const maskedCanvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000, {
+    mask: ['#c'],
+  });
+  assert.deepEqual(maskedCanvas.captureWarnings, []);
+  assert.deepEqual(videoSnapshot.captureWarnings, []);
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(
@@ -250,5 +276,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, unresponsive page.',
+  'E2E capture checks passed: strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
 );

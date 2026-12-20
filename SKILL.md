@@ -11,6 +11,8 @@ For role-specific interactions, use the [scenario command](https://github.com/ch
 
 For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md#compare-report-history), run `pnpm exec urk history old/report.json new/report.json` with the current source build. Check coverage changes before you interpret the totals.
 
+For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#share-a-read-only-report), call `get_review_summary` first. Request one image by index with `get_visual_diff`. Use the local CLI or stdio server for a new run.
+
 ## Choose a check
 
 | Available inputs     | MCP tool          | Required input                                                                          |

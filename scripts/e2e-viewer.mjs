@@ -459,28 +459,33 @@ try {
         );
 
         if (size.width === 1440) {
-          await viewerPage.locator('.route-item').last().click();
-          for (const width of [320, 390, 768, size.width]) {
-            await viewerPage.setViewportSize({ width, height: size.height });
-            await viewerPage.waitForFunction(
-              () => {
-                const active = document.querySelector('.route-item--active');
-                const rect = active.getBoundingClientRect();
-                const list = active.closest('.route-list').getBoundingClientRect();
-                return (
-                  rect.top >= list.top - 1 &&
-                  rect.bottom <= list.bottom + 1 &&
-                  rect.left >= list.left - 1 &&
-                  rect.right <= list.right + 1
-                );
-              },
-              undefined,
-              { timeout: 2500 },
-            );
-            assert.equal(
-              await viewerPage.locator('.check-position').innerText(),
-              report.results.length + ' / ' + report.results.length,
-            );
+          for (const position of [2, report.results.length]) {
+            await viewerPage
+              .locator('.route-item')
+              .nth(position - 1)
+              .click();
+            for (const width of [640, 390, 320, 390, 768, size.width]) {
+              await viewerPage.setViewportSize({ width, height: size.height });
+              await viewerPage.waitForFunction(
+                () => {
+                  const active = document.querySelector('.route-item--active');
+                  const rect = active.getBoundingClientRect();
+                  const list = active.closest('.route-list').getBoundingClientRect();
+                  return (
+                    rect.top >= list.top - 1 &&
+                    rect.bottom <= list.bottom + 1 &&
+                    rect.left >= list.left - 1 &&
+                    rect.right <= list.right + 1
+                  );
+                },
+                undefined,
+                { timeout: 2500 },
+              );
+              assert.equal(
+                await viewerPage.locator('.check-position').innerText(),
+                position + ' / ' + report.results.length,
+              );
+            }
           }
         }
         for (const key of ['2', '3', '4', '5']) {

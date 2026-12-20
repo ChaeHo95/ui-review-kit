@@ -227,6 +227,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      '@types/pngjs':
+        specifier: ^6.0.5
+        version: 6.0.5
       '@ui-review-kit/core':
         specifier: workspace:*
         version: link:../core

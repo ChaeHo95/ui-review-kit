@@ -28,9 +28,60 @@ pnpm dlx ui-review-kit \
   --no-open
 ```
 
-Open `.ui-review-kit/report.html`. Select a route and viewport, then drag the divider or use the arrow keys to compare the two screenshots. Choose `Pixel diff` to see which pixels changed. The screenshots below show the demo in version 0.3.1.
+The examples below come from the demo app in this repository, where the changed build restyles the home page and breaks the pricing page. The command prints one line of counts per check and one sentence that says what differs:
 
-![The Visual tab compares the demo home page before and after a change to the hero section.](docs/assets/report-visual-slider.png)
+```text
+ui-review-kit summary: FAIL
+Policy: regressions | Exit code: 1
+Checks: 4 | Visual changes: 4 | Console errors: 6 | Layout issues: 3 | Network regressions: 2
+
+Route checks:
+  / [desktop] diff=13.91% layout=0 console=0 netReg=0
+    2 regions changed. Largest: 176,085 px at x=204, y=21, 1032x644. 180,317 pixels differ (13.91%).
+  /pricing [mobile] diff=43.21% layout=2 console=3 netReg=1
+    6 regions changed. Largest: 28,273 px at x=12, y=244, 363x568. Head is 89px shorter and 157px wider than base. 207,139 pixels differ (43.21%).
+```
+
+### Read the report
+
+Open `.ui-review-kit/report.html`. The top row counts checks, failures and each kind of issue. The list on the left holds one entry per route and viewport, and the panel on the right shows the selected check.
+
+![The Visual tab tints the changed parts of the demo home page pink on a gray head screenshot and boxes each changed region.](docs/assets/report-visual-overlay.png)
+
+A check with changed pixels opens in `Overlay`. Read it in this order:
+
+1. The blue line above the screenshot repeats the sentence from the terminal.
+2. The head screenshot is gray, and the changed pixels carry a pink tint at 60% opacity. Text under the tint stays readable, so you can see what the change is.
+3. A blue box outlines each changed region. The strip on the right edge shows where the regions sit on a long page.
+
+Raise the opacity slider for a solid mask, or select `Mask only` to see the mask without the page.
+
+When the two screenshots differ in size, the report marks the area that only one of them covers. The mobile pricing page below became 157 pixels wider than its 375-pixel viewport. The red dashed line marks the viewport edge, and the amber area is the part that the base screenshot does not have.
+
+![The Visual tab shows the mobile pricing page with a red viewport line and an amber area where the head screenshot is wider than the base screenshot.](docs/assets/report-size-change.png)
+
+| Mode           | Use it to                                                       |
+| -------------- | --------------------------------------------------------------- |
+| `Overlay`      | Find what changed. Switch the background between head and base. |
+| `Slider`       | Drag a divider across the base and head screenshots.            |
+| `Side by side` | Read both screenshots at once. The two panes scroll together.   |
+| `Blink`        | Flip between base and head in place to catch a one-pixel move.  |
+| `Onion`        | Fade the head screenshot over the base screenshot.              |
+
+`Fit` shows the full width and `1:1` shows real pixels. A zoom step keeps the same part of the page in the middle of the stage. In the modes that show the screenshots themselves, a hatch pattern fills the area a smaller screenshot does not cover.
+
+| Key              | Action                                    |
+| ---------------- | ----------------------------------------- |
+| `J`, `K`         | Next and previous check                   |
+| `N`, `Shift`+`N` | Next and previous check that has an issue |
+| `1` to `5`       | Visual, Issues, Layout, Console, Network  |
+| `[`, `]`         | Previous and next changed region          |
+| `+`, `-`, `0`    | Zoom in, zoom out, fit                    |
+| `B`, `F`         | Blink mode, full-window comparison        |
+| `/`, `S`         | Search routes, hide the check list        |
+| `?`              | List every shortcut                       |
+
+The shortcut list has a switch that turns single-key shortcuts off. Letter shortcuts also work while a Korean or other non-Latin input method is active. Select a summary count such as `Layout issues` to list only the checks that have that kind of issue. The report follows the system color theme and has a manual toggle. The URL hash keeps the selected check and tab, so a copied address opens the same check. The report also works on a phone-sized screen with touch input.
 
 ### Find the cause of a failed check
 
@@ -42,15 +93,31 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 
 ### Choose an output
 
-| Output                                     | What you get                                                                                              |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `report.html`                              | A self-contained viewer. Share this file alone for offline review.                                        |
-| `report.json`                              | The full comparison, with embedded screenshot data.                                                       |
-| `images/`                                  | PNG files for each route and viewport. Inspect saves one image. Compare saves base, head and diff images. |
-| `--json`                                   | One JSON object on stdout with check results or an error. Image paths replace embedded screenshot data.   |
-| `--markdown-out .ui-review-kit/summary.md` | A comparison summary and a table of route checks for a pull request.                                      |
+| Output                                     | What you get                                                                                                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.html`                              | A self-contained viewer. Share this file alone for offline review.                                                                                    |
+| `report.json`                              | The full comparison, with embedded screenshot data.                                                                                                   |
+| `images/`                                  | PNG files for each route and viewport. Inspect saves one image. Compare saves base, head and diff images.                                             |
+| `--json`                                   | One JSON object on stdout with check results or an error. Image paths replace embedded screenshot data. `nextSteps` lists what to do with the result. |
+| `--markdown-out .ui-review-kit/summary.md` | A comparison summary and a table of route checks for a pull request.                                                                                  |
 
-Inspect writes PNGs only. Use `--out` to keep separate runs in different directories. Review page content and console messages before you share a report.
+A script or an AI agent can read the `--json` object without opening any image. `nextSteps` says what to do first, and each check explains itself in `visual.summary`:
+
+```json
+{
+  "ok": false,
+  "exitCode": 1,
+  "nextSteps": [
+    "Fix the failing check first: /pricing [mobile]. Each check lists its cause under layout, console and network.regressions.",
+    "Review the visual change: /pricing [mobile]. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind \"overlay\". Add \"region\" to zoom into one entry of visual.regions.",
+    "Run the same command again after the fix. Exit code 0 means the policy passed."
+  ]
+}
+```
+
+The example shows three of the fields. The object also holds the summary counts, the report paths and one `checks` entry per route and viewport.
+
+Inspect writes PNGs only. Use `--out` to keep separate runs in different directories. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
 ### Decide what fails CI
 
@@ -104,31 +171,35 @@ Save this example as `ui-review-kit.config.json` in your working directory. Run 
 
 CLI flags override file values. The CLI uses its defaults for options you omit. Paths for `out`, `markdownOut` and `storageState` in the file resolve relative to that file. CLI paths resolve from the working directory.
 
+Set `visualMinRegionPixels` in the file to change the size at which one dense changed region counts as a visual change. The default is 100. Use 0 to count visual changes by `diffRatio` alone. The `--visual-min-region-pixels` flag and the MCP comparison tools take the same value. Set `scrollPage` to `true` to scroll each page before the capture; `--scroll-page` and the MCP check tools take the same option.
+
 Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison. Combining the two modes in one file gives exit code 2. Inspect still requires a target URL.
 
 ### CLI reference
 
-| Option                                  | Behavior                                                                                                                                        |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspect`, `--url`                      | Pass one target after `inspect` or supply it with `--url`.                                                                                      |
-| `--base`, `--head`                      | Compare two HTTP or HTTPS servers.                                                                                                              |
-| `--base-ref`, `--serve-cmd`             | Compare a branch, tag or commit with the working tree.                                                                                          |
-| `--base-setup-cmd`                      | Prepare the temporary checkout before startup.                                                                                                  |
-| `--ready-path`, `--ready-timeout`       | Poll `/` for up to 30000 ms by default.                                                                                                         |
-| `--routes`                              | Comma-separated paths. The default is `/`.                                                                                                      |
-| `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                  |
-| `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default. |
-| `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                     |
-| `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                   |
-| `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`.                                      |
-| `--concurrency`                         | Run up to two route and viewport checks at once by default. Reduce this to 1 for large pages.                                                   |
-| `--timeout`                             | Allow 15000 ms per navigation by default.                                                                                                       |
-| `--out`, `--markdown-out`               | Set the output directory and optional Markdown file. The default directory is `.ui-review-kit`.                                                 |
-| `--fail-on`                             | Choose `regressions`, `none` or, for comparisons, `visual`.                                                                                     |
-| `--open`, `--no-open`                   | Control whether the browser opens the comparison. The default is on in a local interactive terminal and off in CI.                              |
-| `--config`, `-c`, `--no-config`         | Select a JSON file or skip automatic config discovery.                                                                                          |
-| `--json`                                | Print a compact summary or error on stdout.                                                                                                     |
-| `--help`, `-h`, `--version`, `-v`       | Show usage or the CLI and schema versions.                                                                                                      |
+| Option                                  | Behavior                                                                                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspect`, `--url`                      | Pass one target after `inspect` or supply it with `--url`.                                                                                           |
+| `--base`, `--head`                      | Compare two HTTP or HTTPS servers.                                                                                                                   |
+| `--base-ref`, `--serve-cmd`             | Compare a branch, tag or commit with the working tree.                                                                                               |
+| `--base-setup-cmd`                      | Prepare the temporary checkout before startup.                                                                                                       |
+| `--ready-path`, `--ready-timeout`       | Poll `/` for up to 30000 ms by default.                                                                                                              |
+| `--routes`                              | Comma-separated paths. The default is `/`.                                                                                                           |
+| `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                       |
+| `--scroll-page`, `--no-scroll-page`     | Scroll each page to the bottom before the capture so content that loads on scroll is included. The default is off.                                   |
+| `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default.      |
+| `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                          |
+| `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                        |
+| `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`.                                           |
+| `--concurrency`                         | Run up to two route and viewport checks at once by default. Reduce this to 1 for large pages.                                                        |
+| `--visual-min-region-pixels`            | Set the size at which one dense changed region counts as a visual change. The default is 100. Use 0 to count by `diffRatio` alone. Comparisons only. |
+| `--timeout`                             | Allow 15000 ms per navigation and per screenshot by default.                                                                                         |
+| `--out`, `--markdown-out`               | Set the output directory and optional Markdown file. The default directory is `.ui-review-kit`.                                                      |
+| `--fail-on`                             | Choose `regressions`, `none` or, for comparisons, `visual`.                                                                                          |
+| `--open`, `--no-open`                   | Control whether the browser opens the comparison. The default is on in a local interactive terminal and off in CI.                                   |
+| `--config`, `-c`, `--no-config`         | Select a JSON file or skip automatic config discovery.                                                                                               |
+| `--json`                                | Print a compact summary or error on stdout.                                                                                                          |
+| `--help`, `-h`, `--version`, `-v`       | Show usage or the CLI and schema versions.                                                                                                           |
 
 Keep credentials out of URLs. Store authentication files outside version control and use a test account. Screenshots can include whatever that account sees.
 
@@ -136,9 +207,37 @@ Keep credentials out of URLs. Store authentication files outside version control
 
 ### Screenshots
 
-Chromium captures the full page after the collector disables CSS animations, transitions and text carets. The collector waits up to three seconds for network idle and up to 1.5 seconds for pending images. A slow widget can still change after capture.
+Chromium captures the full page at a device scale factor of 1 with the light color scheme. Before the capture, the collector does the following:
 
-The comparison pads different image sizes to a shared canvas. Pixelmatch uses a threshold of `0.1` and excludes pixels it identifies as anti-aliased. The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%). Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
+- It waits up to three seconds for network idle and for web fonts.
+- It loads lazy images and waits up to three seconds for them to decode.
+- It jumps animations and transitions to their end state and hides the text caret.
+- It pauses each video on its first frame.
+
+Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
+
+The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
+
+A check lists these warnings under `captureWarnings`:
+
+| Warning                                          | Meaning                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `Inner scroll container ... holds Npx`           | The content scrolls inside a container, and only the visible part is captured. |
+| `Content changed between two captures ...`       | Something in that rectangle still moves. Mask it.                              |
+| `The page changed size between two captures ...` | The page is still loading or moving.                                           |
+| `Scrolling stopped after 60 screens ...`         | The page kept growing during `--scroll-page`.                                  |
+
+A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
+
+A page with a web font request that never completes, or a script that never yields, stops the run with a `Failed to capture` error that names the page. Fonts and text rendering differ between operating systems, so capture base and head on the same machine.
+
+Each check carries `visual.summary`, a plain sentence such as `1 region changed: 10,000 px at x=600, y=4000, 100x100.` The terminal summary, the Markdown summary, the `--json` output, MCP results and the Visual tab all show that sentence, so a person and an agent read the same explanation.
+
+The base and head images are saved at their own sizes. The diff image covers the shared canvas, which is the larger width and the larger height. Pixelmatch compares only the area both screenshots cover, with a threshold of `0.1`, and excludes pixels it identifies as anti-aliased. Every pixel outside that area counts as changed. Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
+
+The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when one dense changed region or the size change covers at least 100 pixels. The second rule catches a broken button on a very tall page. `visual.changeReasons` names the rule that applied: `ratio`, `region` or `size`. A region is dense where a 16-pixel tile holds at least six changed pixels, so stray pixels spread thinly over a large area do not count. `visual.regions` lists up to 50 changed regions in canvas pixels. When most of the difference comes from content that moved up or down, `visual.verticalShift` reports where the moved content starts, the offset, and how little differs after realignment. The columns under a `--mask` rectangle are left out of that match, so a masked element does not hide the move.
+
+A `--mask` selector hides its elements with a gray box in both screenshots. The comparison ignores the masked rectangles of both sides, so an element that exists on only one side does not count as a change. A selector that is not valid CSS stops the run with an error. `visual.ignoredPixels` reports how many pixels the masks excluded. Masked pixels are left out of `diffRatio` and `overlapDiffRatio`, so a large mask does not dilute a change in the rest of the page.
 
 ### Layout and console
 
@@ -174,7 +273,7 @@ Use this configuration in a client that supports `mcpServers` and stdio. The ser
 | `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
 | `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
 
-For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head` and `inspect`. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
 

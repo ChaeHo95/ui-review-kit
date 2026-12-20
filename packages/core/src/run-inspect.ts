@@ -25,6 +25,7 @@ export type RunInspectOptions = {
   viewports?: ViewportPreset[];
   timeoutMs?: number;
   mask?: string[];
+  scrollPage?: boolean;
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
@@ -96,6 +97,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
 
   const collectOptions: CollectPageOptions = {
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
+    ...(options.scrollPage ? { scrollPage: true } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
   };
@@ -151,6 +153,9 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
         layoutIssues,
         consoleIssues,
         failedRequests,
+        ...(snapshot.captureWarnings.length > 0
+          ? { captureWarnings: snapshot.captureWarnings }
+          : {}),
         status,
       };
     });

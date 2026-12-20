@@ -60,6 +60,8 @@ export function formatHelp(): string {
     '  --crawl                  Discover same-origin links automatically starting from --routes',
     '  --no-crawl               Check only the listed routes, even if config enables crawling',
     '  --max-routes <n>         Maximum routes to collect when --crawl is enabled (default: 10)',
+    '  --scroll-page            Scroll each page to the bottom before capture to load scroll-triggered content',
+    '  --no-scroll-page         Capture without scrolling, even if config enables it',
     '  --viewports <list>       Comma-separated viewports: desktop, mobile, WxH, or name:WxH (default: desktop,mobile)',
     '  --out <dir>              Output directory for reports and PNG screenshots (default: .ui-review-kit)',
     '  --markdown-out <path>    Write a Markdown summary file for pull request comments',
@@ -68,6 +70,7 @@ export function formatHelp(): string {
     '  --storage-state <path>   Path to Playwright storageState JSON file for authenticated pages',
     '  --header <Name:Value>    Extra HTTP header sent on every request (repeatable)',
     '  --concurrency <n>        Max concurrent route/viewport checks (default: 2)',
+    '  --visual-min-region-pixels <n>  Pixels at which one dense changed region counts as a\n                           visual change (default: 100, 0 = diff ratio only; compare only)',
     '  --open                   Open report.html in the default browser',
     '  --no-open                Do not open report.html automatically',
     '  --timeout <ms>           Navigation timeout per route in ms (default: 15000)',
@@ -103,6 +106,19 @@ export function determineInspectExitCode(
   return summary.status === 'fail' ? 1 : 0;
 }
 
+// A screenshot that misses part of the page must not look like a clean result.
+function formatCaptureWarnings(
+  results: Array<{ route: string; viewport: string; captureWarnings?: string[] }>,
+): string[] {
+  const lines: string[] = [];
+  for (const result of results) {
+    for (const warning of result.captureWarnings ?? []) {
+      lines.push(`  ${result.route} [${result.viewport}] ${warning}`);
+    }
+  }
+  return lines.length > 0 ? ['', 'Capture warnings:', ...lines] : [];
+}
+
 export function formatTerminalSummary(
   report: ReviewReport,
   reportJsonPath: string,
@@ -127,7 +143,12 @@ export function formatTerminalSummary(
     lines.push(
       `  ${result.route} [${result.viewport}] diff=${diffPct} layout=${result.newLayoutIssues.length} console=${result.newConsoleIssues.length} netReg=${netRegressions}`,
     );
+    // One plain sentence says what the numbers mean for a check that has any pixel difference.
+    if (result.screenshots.summary && result.screenshots.diffPixels > 0) {
+      lines.push(`    ${result.screenshots.summary}`);
+    }
   }
+  lines.push(...formatCaptureWarnings(report.results));
 
   lines.push('');
   lines.push(`JSON report: ${reportJsonPath}`);
@@ -163,6 +184,7 @@ export function formatInspectTerminalSummary(
       `  ${result.route} [${result.viewport}] status=${result.status} layout=${result.layoutIssues.length} console=${consoleErrors} netErr=${result.failedRequests.length} screenshot=${screenshot}`,
     );
   }
+  lines.push(...formatCaptureWarnings(report.results));
 
   return lines.join('\n');
 }
@@ -293,6 +315,7 @@ export async function runCli(
         url: parsed.url,
         routes: parsed.routes,
         ...(parsed.crawl ? { crawl: true } : {}),
+        ...(parsed.scrollPage ? { scrollPage: true } : {}),
         ...(parsed.maxRoutes !== undefined ? { maxRoutes: parsed.maxRoutes } : {}),
         viewports: parsed.viewports,
         timeoutMs: parsed.timeoutMs,
@@ -336,10 +359,14 @@ export async function runCli(
       headUrl,
       routes: compareArgs.routes,
       ...(compareArgs.crawl ? { crawl: true } : {}),
+      ...(compareArgs.scrollPage ? { scrollPage: true } : {}),
       ...(compareArgs.maxRoutes !== undefined ? { maxRoutes: compareArgs.maxRoutes } : {}),
       viewports: compareArgs.viewports,
       timeoutMs: compareArgs.timeoutMs,
       concurrency: compareArgs.concurrency ?? DEFAULT_CONCURRENCY,
+      ...(compareArgs.visualMinRegionPixels !== undefined
+        ? { visualMinRegionPixels: compareArgs.visualMinRegionPixels }
+        : {}),
       ...(compareArgs.mask !== undefined ? { mask: compareArgs.mask } : {}),
       ...(compareArgs.storageState !== undefined ? { storageState: compareArgs.storageState } : {}),
       ...(compareArgs.headers !== undefined ? { headers: compareArgs.headers } : {}),

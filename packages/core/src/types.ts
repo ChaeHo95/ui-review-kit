@@ -44,6 +44,27 @@ export type NetworkKeyChange = {
   removedKeys: string[];
 };
 
+export type PixelRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type DiffRegion = PixelRect & {
+  pixels: number;
+};
+
+export type VerticalShift = {
+  fromY: number;
+  deltaY: number;
+  comparedRows: number;
+  alignedDiffPixels: number;
+  alignedDiffRatio: number;
+};
+
+export type VisualChangeReason = 'ratio' | 'region' | 'size';
+
 export type ScreenshotComparison = {
   baseDataUrl: string;
   headDataUrl: string;
@@ -59,6 +80,20 @@ export type ScreenshotComparison = {
   overlapDiffPixels?: number;
   overlapDiffRatio?: number;
   paddingDiffPixels?: number;
+  changed?: boolean;
+  regions?: DiffRegion[];
+  regionCount?: number;
+  maxRegionPixels?: number;
+  ignoredPixels?: number;
+  verticalShift?: VerticalShift;
+  /**
+   * Why the check counts as a visual change: `ratio` (diffRatio is over the threshold), `region`
+   * (one dense changed region reached the pixel limit) or `size` (the page size changed by at
+   * least the pixel limit). Empty when `changed` is false.
+   */
+  changeReasons?: VisualChangeReason[];
+  /** One plain sentence or two that say what differs, for people and for agents. */
+  summary?: string;
 };
 
 export type RouteDiffResult = {
@@ -71,6 +106,7 @@ export type RouteDiffResult = {
   existingLayoutIssues: LayoutIssue[];
   newConsoleIssues: ConsoleIssue[];
   existingConsoleIssues: ConsoleIssue[];
+  captureWarnings?: string[];
   networkDiff: {
     added: NetworkRequestSummary[];
     removed: NetworkRequestSummary[];
@@ -95,6 +131,8 @@ export type ReviewReport = {
   headUrl: string;
   routes: string[];
   viewports: ViewportPreset[];
+  visualThreshold?: number;
+  visualMinRegionPixels?: number;
   summary: ReviewSummary;
   results: RouteDiffResult[];
 };
@@ -107,6 +145,7 @@ export type InspectCheckResult = {
   layoutIssues: LayoutIssue[];
   consoleIssues: ConsoleIssue[];
   failedRequests: NetworkRequestSummary[];
+  captureWarnings?: string[];
   status: 'pass' | 'fail';
 };
 

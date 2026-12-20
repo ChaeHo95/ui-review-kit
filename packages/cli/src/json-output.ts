@@ -1,14 +1,18 @@
 import {
   DEFAULT_VISUAL_THRESHOLD,
   isCountedConsoleError,
+  isVisualChange,
   type ConsoleIssue,
+  type DiffRegion,
   type InspectReport,
   type InspectSummary,
   type LayoutIssue,
   type ReviewReport,
   type ReviewSummary,
   type RouteDiffResult,
+  type VerticalShift,
   type ViewportName,
+  type VisualChangeReason,
 } from '@ui-review-kit/core';
 import { ConfigError } from './config.js';
 import { ServerStartError } from './git-worktree.js';
@@ -58,8 +62,23 @@ export type AgentCheckEvidence = {
     paddingDiffPixels: number;
     baseDimensions: { width: number; height: number };
     headDimensions: { width: number; height: number };
+    /** Size of the diff mask: the union of the base and head screenshots, aligned top-left. */
+    canvas: { width: number; height: number };
+    /** Bounding boxes of changed pixel clusters in canvas pixels, top to bottom. */
+    regions: DiffRegion[];
+    regionCount: number;
+    maxRegionPixels: number;
+    /** Present when most of the overlap diff is content that only moved vertically. */
+    verticalShift?: VerticalShift;
+    /** Pixels excluded from the comparison by mask selectors. */
+    ignoredPixels?: number;
+    /** Why `changed` is true: `ratio`, `region` or `size`. Empty when it is false. */
+    changeReasons?: VisualChangeReason[];
+    /** What differs, in plain words. The report viewer shows the same sentence. */
+    summary?: string;
     images: CheckImagePaths;
   };
+  captureWarnings?: string[];
   layout: {
     horizontalOverflow: AgentHorizontalOverflow | null;
     brokenImages: string[];
@@ -102,6 +121,8 @@ export type AgentJsonSummary = {
   reportJsonPath: string;
   reportHtmlPath: string;
   markdownSummaryPath?: string;
+  /** What to do with this result, most urgent first. Written for an agent that reads only this object. */
+  nextSteps: string[];
   results: Array<{
     route: string;
     viewport: ViewportName;
@@ -119,6 +140,7 @@ export type AgentInspectCheck = {
   viewport: ViewportName;
   status: 'pass' | 'fail';
   screenshotPath: string;
+  captureWarnings?: string[];
   layout: {
     horizontalOverflow: AgentHorizontalOverflow | null;
     brokenImages: string[];
@@ -139,10 +161,15 @@ export type AgentInspectJsonSummary = {
   mode: 'inspect';
   url: string;
   summary: InspectSummary;
+  /** What to do with this result, most urgent first. */
+  nextSteps: string[];
   checks: AgentInspectCheck[];
 };
 
-function getCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' {
+function getCheckStatus(
+  result: RouteDiffResult,
+  visualThreshold: number,
+): 'pass' | 'warn' | 'fail' {
   const countedConsole = result.newConsoleIssues.filter(isCountedConsoleError).length;
   const networkRegressions = result.networkDiff.statusChanged.filter(
     (change) => change.isRegression,
@@ -157,11 +184,49 @@ function getCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' {
     result.networkDiff.removed.length > 0 ||
     result.networkDiff.responseKeysChanged.length > 0;
 
-  if (result.screenshots.diffRatio > DEFAULT_VISUAL_THRESHOLD || hasStructuralNetworkChange) {
+  if (isVisualChange(result.screenshots, visualThreshold) || hasStructuralNetworkChange) {
     return 'warn';
   }
 
   return 'pass';
+}
+
+const listChecks = (checks: AgentCheckEvidence[]): string => {
+  const names = checks.slice(0, 3).map((check) => `${check.route} [${check.viewport}]`);
+  return checks.length > 3 ? `${names.join(', ')} and ${checks.length - 3} more` : names.join(', ');
+};
+
+/** Turns the evidence into ordered instructions, so a reader does not have to infer the workflow. */
+export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): string[] {
+  const steps: string[] = [];
+  const failed = checks.filter((check) => check.status === 'fail');
+  if (failed.length > 0) {
+    steps.push(
+      `Fix ${failed.length === 1 ? 'the failing check' : `${failed.length} failing checks`} first: ${listChecks(failed)}. Each check lists its cause under layout, console and network.regressions.`,
+    );
+  }
+  const visual = checks.filter((check) => check.visual.changed);
+  if (visual.length > 0) {
+    steps.push(
+      `Review ${visual.length === 1 ? 'the visual change' : `${visual.length} visual changes`}: ${listChecks(visual)}. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind "overlay". Add "region" to zoom into one entry of visual.regions.`,
+    );
+  }
+  if (checks.some((check) => check.captureWarnings)) {
+    steps.push(
+      'Read captureWarnings: part of a page was not captured, so that part was not compared.',
+    );
+  }
+  if (steps.length === 0) {
+    return ['No action needed: no check has a regression or a visual change.'];
+  }
+  steps.push(
+    exitCode === 0
+      ? 'The run passed its policy (exit code 0). Visual changes still need a decision: intended or not.'
+      : failed.length > 0
+        ? 'Run the same command again after the fix. Exit code 0 means the policy passed.'
+        : 'This run fails on visual changes (exit code 1). Fix an unintended change and run the same command again. An intended change needs a person to accept it.',
+  );
+  return steps;
 }
 
 function parseOverflowMetrics(
@@ -229,9 +294,9 @@ export function buildAgentJsonSummary(
     return {
       route: result.route,
       viewport: result.viewport,
-      status: getCheckStatus(result),
+      status: getCheckStatus(result, report.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD),
       visual: {
-        changed: screenshots.diffRatio > DEFAULT_VISUAL_THRESHOLD,
+        changed: isVisualChange(screenshots, report.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD),
         diffPixels: screenshots.diffPixels,
         diffRatio: screenshots.diffRatio,
         overlapDiffPixels: screenshots.overlapDiffPixels ?? screenshots.diffPixels,
@@ -245,8 +310,19 @@ export function buildAgentJsonSummary(
           width: screenshots.headWidth ?? screenshots.width,
           height: screenshots.headHeight ?? screenshots.height,
         },
+        canvas: { width: screenshots.width, height: screenshots.height },
+        regions: screenshots.regions ?? [],
+        regionCount: screenshots.regionCount ?? screenshots.regions?.length ?? 0,
+        maxRegionPixels: screenshots.maxRegionPixels ?? 0,
+        ...(screenshots.verticalShift ? { verticalShift: screenshots.verticalShift } : {}),
+        ...(screenshots.ignoredPixels ? { ignoredPixels: screenshots.ignoredPixels } : {}),
+        ...(screenshots.changeReasons ? { changeReasons: screenshots.changeReasons } : {}),
+        ...(screenshots.summary ? { summary: screenshots.summary } : {}),
         images,
       },
+      ...(result.captureWarnings && result.captureWarnings.length > 0
+        ? { captureWarnings: result.captureWarnings }
+        : {}),
       layout: {
         horizontalOverflow: parseOverflowMetrics(result.newLayoutIssues, fallbackWidth),
         brokenImages: extractBrokenImageSources(result.newLayoutIssues),
@@ -296,6 +372,7 @@ export function buildAgentJsonSummary(
     reportJsonPath,
     reportHtmlPath,
     ...(markdownSummaryPath !== undefined ? { markdownSummaryPath } : {}),
+    nextSteps: buildNextSteps(checks, exitCode),
     results: report.results.map((result) => ({
       route: result.route,
       viewport: result.viewport,
@@ -307,6 +384,23 @@ export function buildAgentJsonSummary(
     })),
     checks,
   };
+}
+
+function buildInspectNextSteps(checks: AgentInspectCheck[]): string[] {
+  const failed = checks.filter((check) => check.status === 'fail');
+  const steps: string[] = [];
+  if (failed.length > 0) {
+    const names = failed.slice(0, 3).map((check) => `${check.route} [${check.viewport}]`);
+    const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
+    steps.push(
+      `Fix ${failed.length === 1 ? 'the failing check' : `${failed.length} failing checks`}: ${names.join(', ')}${more}. Each check lists its cause under layout, console and network.failed, and screenshotPath shows the page.`,
+      'Run the same command again after the fix. Exit code 0 means the policy passed.',
+    );
+  }
+  if (checks.some((check) => check.captureWarnings)) {
+    steps.push('Read captureWarnings: part of a page was not captured, so it was not checked.');
+  }
+  return steps.length > 0 ? steps : ['No action needed: no check has an issue.'];
 }
 
 export function buildInspectJsonSummary(
@@ -327,6 +421,9 @@ export function buildInspectJsonSummary(
       viewport: result.viewport,
       status: result.status,
       screenshotPath: screenshotPaths[index] ?? '',
+      ...(result.captureWarnings && result.captureWarnings.length > 0
+        ? { captureWarnings: result.captureWarnings }
+        : {}),
       layout: {
         horizontalOverflow: parseOverflowMetrics(result.layoutIssues, fallbackWidth),
         brokenImages: extractBrokenImageSources(result.layoutIssues),
@@ -352,12 +449,18 @@ export function buildInspectJsonSummary(
     mode: 'inspect',
     url: report.url,
     summary: report.summary,
+    nextSteps: buildInspectNextSteps(checks),
     checks,
   };
 }
 
+const ANSI_COLOR_CODES = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
 export function classifyCliError(error: unknown): AgentJsonError {
-  const message = error instanceof Error ? error.message : String(error);
+  // Playwright colors its call log for terminals. A JSON reader gets plain text.
+  const message = (error instanceof Error ? error.message : String(error))
+    .replace(ANSI_COLOR_CODES, '')
+    .trimEnd();
 
   if (error instanceof CliUsageError) {
     return {
@@ -407,6 +510,19 @@ export function classifyCliError(error: unknown): AgentJsonError {
         code: 'BROWSER_MISSING',
         message,
         hint: 'Install Playwright Chromium with: npx playwright install chromium',
+      },
+    };
+  }
+
+  // The page loaded, so the servers are fine: the hint points at the page itself.
+  if (message.startsWith('Failed to capture ')) {
+    return {
+      ok: false,
+      exitCode: 2,
+      error: {
+        code: 'RUNTIME_ERROR',
+        message,
+        hint: 'The page loaded but could not be captured in time. Open the URL in a browser and look for a web font request that never completes or a script that never finishes, or raise --timeout.',
       },
     };
   }

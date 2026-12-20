@@ -50,6 +50,13 @@ export const SAMPLE_REPORT: ReviewReport = {
         height: 900,
         diffPixels: 18420,
         diffRatio: 0.0142,
+        changed: true,
+        regions: [
+          { x: 58, y: 56, width: 1324, height: 128, pixels: 14200 },
+          { x: 101, y: 464, width: 378, height: 104, pixels: 4220 },
+        ],
+        regionCount: 2,
+        maxRegionPixels: 14200,
       },
       newLayoutIssues: [],
       existingLayoutIssues: [],
@@ -75,6 +82,13 @@ export const SAMPLE_REPORT: ReviewReport = {
         height: 812,
         diffPixels: 29110,
         diffRatio: 0.0956,
+        changed: true,
+        regions: [
+          { x: 15, y: 51, width: 345, height: 115, pixels: 22000 },
+          { x: 26, y: 419, width: 99, height: 93, pixels: 7110 },
+        ],
+        regionCount: 2,
+        maxRegionPixels: 22000,
       },
       newLayoutIssues: [
         {

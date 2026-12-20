@@ -1,6 +1,13 @@
 import { chromium, type Browser, type Response } from 'playwright';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
-import type { ConsoleIssue, LayoutIssue, NetworkRequestSummary, ViewportPreset } from './types.js';
+import { describeCaptureDrift } from './visual-diff.js';
+import type {
+  ConsoleIssue,
+  LayoutIssue,
+  NetworkRequestSummary,
+  PixelRect,
+  ViewportPreset,
+} from './types.js';
 
 const DISABLE_ANIMATIONS_CSS = `
 *,
@@ -14,8 +21,17 @@ const DISABLE_ANIMATIONS_CSS = `
 }
 `;
 
+// Neutral gray keeps masked boxes visually distinct from the magenta diff color.
+const MASK_COLOR = '#808080';
+const IMAGE_SETTLE_TIMEOUT_MS = 3000;
+const SCROLL_MAX_STEPS = 60;
+const SCROLL_PAUSE_MS = 100;
+const DRIFT_CHECK_GAP_MS = 250;
+
 export type CollectPageOptions = {
   mask?: string[];
+  /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
+  scrollPage?: boolean;
   storageState?: string;
   headers?: Record<string, string>;
 };
@@ -26,6 +42,10 @@ export type CollectedPageData = {
   layoutIssues: LayoutIssue[];
   consoleIssues: ConsoleIssue[];
   networkRequests: NetworkRequestSummary[];
+  /** Page-pixel rectangles covered by mask selectors at capture time. */
+  maskRects: PixelRect[];
+  /** Human-readable notes about content the screenshot could not cover. */
+  captureWarnings: string[];
 };
 
 export function validateTargetUrl(rawUrl: string, label: string): string {
@@ -113,6 +133,8 @@ export async function collectPageSnapshot(
   const hasHeaders = options.headers !== undefined && Object.keys(options.headers).length > 0;
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: 1,
+    colorScheme: 'light',
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
   });
@@ -192,33 +214,124 @@ export async function collectPageSnapshot(
       .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
       .catch(() => undefined);
 
-    await page
-      .evaluate(async () => {
-        if (document.fonts && document.fonts.ready) {
-          await document.fonts.ready;
-        }
-
-        const pendingImages = Array.from(document.querySelectorAll('img')).filter(
-          (img) => !img.complete,
-        );
-        if (pendingImages.length > 0) {
-          await Promise.race([
-            Promise.all(
-              pendingImages.map(
-                (img) =>
-                  new Promise<void>((resolve) => {
-                    img.addEventListener('load', () => resolve(), { once: true });
-                    img.addEventListener('error', () => resolve(), { once: true });
-                  }),
-              ),
+    // A page whose main thread never yields would hold every later step. This first script
+    // call is bounded, so such a page fails with an error that names it.
+    let respondTimer: ReturnType<typeof setTimeout> | undefined;
+    const noResponse = new Promise<never>((_resolve, reject) => {
+      respondTimer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `Failed to capture ${targetUrl}: the page did not respond within ${timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3} ms.`,
             ),
-            new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-          ]);
-        }
-      })
-      .catch(() => undefined);
+          ),
+        timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3,
+      );
+    });
+    // Content that appears only once it scrolls into view is missing from a full-page capture
+    // unless the page is walked first. The walk is opt-in because it makes a page with endless
+    // scrolling longer.
+    let scrollStoppedEarly = false;
+    if (options.scrollPage) {
+      const walked = page
+        .evaluate(
+          async ({ maxSteps, pauseMs }) => {
+            const pause = () => new Promise<void>((resolve) => setTimeout(resolve, pauseMs));
+            let y = 0;
+            let steps = 0;
+            let more = true;
+            while (more && steps < maxSteps) {
+              const max = document.documentElement.scrollHeight - window.innerHeight;
+              if (y >= max) {
+                more = false;
+                break;
+              }
+              y = Math.min(y + Math.max(200, window.innerHeight), max);
+              window.scrollTo(0, y);
+              await pause();
+              steps += 1;
+            }
+            const stoppedEarly =
+              more && y < document.documentElement.scrollHeight - window.innerHeight;
+            window.scrollTo(0, 0);
+            await pause();
+            return stoppedEarly;
+          },
+          { maxSteps: SCROLL_MAX_STEPS, pauseMs: SCROLL_PAUSE_MS },
+        )
+        .catch(() => false);
+      try {
+        scrollStoppedEarly = await Promise.race([walked, noResponse]);
+      } catch (error) {
+        clearTimeout(respondTimer);
+        throw error;
+      }
+      await page
+        .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
+        .catch(() => undefined);
+    }
 
-    await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS });
+    const settled = page
+      .evaluate(async (settleTimeoutMs) => {
+        const deadline = new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs));
+        // A font that never finishes loading must not hold this step.
+        if (document.fonts && document.fonts.ready) {
+          await Promise.race([document.fonts.ready, deadline]);
+        }
+
+        // A playing video shows a different frame in every capture. Each one is paused on its
+        // first frame.
+        const videos = Array.from(document.querySelectorAll('video'));
+        const rewound = videos.map((video) => {
+          video.pause();
+          if (video.readyState === 0 || video.currentTime === 0) {
+            return Promise.resolve();
+          }
+          const seeked = new Promise<void>((resolve) => {
+            video.addEventListener('seeked', () => resolve(), { once: true });
+          });
+          video.currentTime = 0;
+          return seeked;
+        });
+        await Promise.race([Promise.all(rewound), deadline]);
+
+        // Lazy images below the fold never start loading on their own in a full-page capture.
+        const images = Array.from(document.querySelectorAll('img'));
+        for (const img of images) {
+          if (img.loading === 'lazy') {
+            img.loading = 'eager';
+          }
+        }
+
+        const settle = (img: HTMLImageElement): Promise<void> => {
+          const loaded = img.complete
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                img.addEventListener('load', () => resolve(), { once: true });
+                img.addEventListener('error', () => resolve(), { once: true });
+              });
+          return loaded.then(() =>
+            img.naturalWidth > 0 && typeof img.decode === 'function'
+              ? img.decode().catch(() => undefined)
+              : undefined,
+          );
+        };
+
+        await Promise.race([
+          Promise.all(images.map(settle)),
+          new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs)),
+        ]);
+      }, IMAGE_SETTLE_TIMEOUT_MS)
+      .catch(() => undefined);
+    try {
+      await Promise.race([settled, noResponse]);
+    } finally {
+      clearTimeout(respondTimer);
+    }
+
+    // Best effort only: a strict style-src CSP rejects injected styles. The screenshot call
+    // below disables animations and the caret on its own, so capture still stays stable.
+    await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
 
     const layoutIssues = await page.evaluate((): LayoutIssue[] => {
       const issues: LayoutIssue[] = [];
@@ -285,16 +398,123 @@ export async function collectPageSnapshot(
       return issues;
     });
 
-    const maskLocators = (options.mask ?? [])
-      .map((selector) => selector.trim())
-      .filter((selector) => selector.length > 0)
-      .map((selector) => page.locator(selector));
+    const captureWarnings = await page
+      .evaluate((): string[] => {
+        const root = document.documentElement;
+        if (root.scrollHeight > window.innerHeight + 1) {
+          return [];
+        }
+        const warnings: string[] = [];
+        const elements = Array.from(document.querySelectorAll('body, body *')).slice(0, 5000);
+        for (const element of elements) {
+          const hidden = element.scrollHeight - element.clientHeight;
+          if (
+            hidden <= 100 ||
+            element.clientHeight < window.innerHeight * 0.5 ||
+            element.clientWidth < window.innerWidth * 0.5
+          ) {
+            continue;
+          }
+          const style = getComputedStyle(element);
+          if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') {
+            continue;
+          }
+          // An off-screen or invisible drawer does not hide any captured content.
+          const rect = element.getBoundingClientRect();
+          if (
+            style.visibility !== 'visible' ||
+            rect.bottom <= 0 ||
+            rect.right <= 0 ||
+            rect.top >= window.innerHeight ||
+            rect.left >= window.innerWidth
+          ) {
+            continue;
+          }
+          const tag = element.tagName.toLowerCase();
+          const selector = element.id ? `${tag}#${element.id}` : tag;
+          warnings.push(
+            `Inner scroll container "${selector}" holds ${element.scrollHeight}px of content, but only the visible ${element.clientHeight}px was captured and compared.`,
+          );
+          break;
+        }
+        return warnings;
+      })
+      .catch((): string[] => []);
 
-    const screenshot = await page.screenshot({
-      fullPage: true,
-      type: 'png',
-      ...(maskLocators.length > 0 ? { mask: maskLocators } : {}),
+    const maskSelectors = (options.mask ?? [])
+      .map((selector) => selector.trim())
+      .filter((selector) => selector.length > 0);
+    const maskLocators = maskSelectors.map((selector) => page.locator(selector));
+
+    const maskRects: PixelRect[] = [];
+    if (maskLocators.length > 0) {
+      const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+      for (let i = 0; i < maskLocators.length; i += 1) {
+        const locator = maskLocators[i];
+        if (!locator) {
+          continue;
+        }
+        try {
+          // boundingBox is relative to the main frame viewport, so elements inside iframes
+          // land where Playwright paints their mask.
+          for (const element of await locator.all()) {
+            const box = await element.boundingBox();
+            if (box && box.width > 0 && box.height > 0) {
+              maskRects.push({
+                x: box.x + scroll.x,
+                y: box.y + scroll.y,
+                width: box.width,
+                height: box.height,
+              });
+            }
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          // Only a selector that cannot be parsed is a usage error. Anything else, such as a
+          // navigation during capture, keeps its own message.
+          if (!/selector/i.test(message)) {
+            throw error;
+          }
+          throw new Error(
+            `Invalid mask selector "${maskSelectors[i] ?? ''}": ${message.split('\n')[0] ?? message}`,
+            { cause: error },
+          );
+        }
+      }
+    }
+
+    // Playwright waits for web fonts again before it captures, so a font request that never
+    // completes ends here. The navigation timeout bounds that wait and the error names the page.
+    const capture = () =>
+      page.screenshot({
+        fullPage: true,
+        type: 'png',
+        animations: 'disabled',
+        caret: 'hide',
+        timeout: timeoutMs,
+        ...(maskLocators.length > 0 ? { mask: maskLocators, maskColor: MASK_COLOR } : {}),
+      });
+    const screenshot = await capture().catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
     });
+
+    if (scrollStoppedEarly) {
+      captureWarnings.push(
+        `Scrolling stopped after ${SCROLL_MAX_STEPS} screens because the page kept growing. Content below that point may be missing.`,
+      );
+    }
+
+    // A second capture shows whether the page still moves. The first one is the result either
+    // way, and a failed second capture only skips the warning.
+    await page.waitForTimeout(DRIFT_CHECK_GAP_MS).catch(() => undefined);
+    const again = await capture().catch(() => undefined);
+    if (again) {
+      const drift = describeCaptureDrift(screenshot, again, DRIFT_CHECK_GAP_MS);
+      if (drift) {
+        captureWarnings.push(drift);
+      }
+    }
     await Promise.allSettled(pendingNetworkTasks);
 
     return {
@@ -303,6 +523,8 @@ export async function collectPageSnapshot(
       layoutIssues,
       consoleIssues,
       networkRequests,
+      maskRects,
+      captureWarnings,
     };
   } finally {
     await context.close();

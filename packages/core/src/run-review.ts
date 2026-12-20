@@ -13,13 +13,18 @@ import {
   diffConsoleIssues,
   diffLayoutIssues,
   diffNetworkRequests,
+  mergeCaptureWarnings,
 } from './diff.js';
 import type { ReviewReport, RouteDiffResult, ViewportPreset } from './types.js';
 import { DEFAULT_VIEWPORTS } from './viewports.js';
-import { compareScreenshots } from './visual-diff.js';
+import {
+  DEFAULT_VISUAL_MIN_REGION_PIXELS,
+  DEFAULT_VISUAL_THRESHOLD,
+  compareScreenshots,
+} from './visual-diff.js';
 
 export const DEFAULT_TIMEOUT_MS = 15000;
-export const DEFAULT_VISUAL_THRESHOLD = 0.001;
+export { DEFAULT_VISUAL_MIN_REGION_PIXELS, DEFAULT_VISUAL_THRESHOLD };
 
 export type RunReviewOptions = {
   baseUrl: string;
@@ -28,7 +33,10 @@ export type RunReviewOptions = {
   viewports?: ViewportPreset[];
   timeoutMs?: number;
   visualThreshold?: number;
+  /** A check also counts as a visual change when one dense diff region reaches this size. */
+  visualMinRegionPixels?: number;
   mask?: string[];
+  scrollPage?: boolean;
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
@@ -54,10 +62,12 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     options.viewports && options.viewports.length > 0 ? options.viewports : DEFAULT_VIEWPORTS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
+  const visualMinRegionPixels = options.visualMinRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
 
   const collectOptions: CollectPageOptions = {
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
+    ...(options.scrollPage ? { scrollPage: true } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
   };
@@ -103,7 +113,16 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         collectOptions,
       );
 
-      const screenshots = compareScreenshots(baseSnapshot.screenshot, headSnapshot.screenshot);
+      // A mask that exists on only one side still hides that area on both sides of the diff.
+      const screenshots = compareScreenshots(baseSnapshot.screenshot, headSnapshot.screenshot, {
+        ignoreRects: [...baseSnapshot.maskRects, ...headSnapshot.maskRects],
+        visualThreshold,
+        minRegionPixels: visualMinRegionPixels,
+      });
+      const captureWarnings = mergeCaptureWarnings(
+        baseSnapshot.captureWarnings,
+        headSnapshot.captureWarnings,
+      );
       const { newLayoutIssues, existingLayoutIssues } = diffLayoutIssues(
         baseSnapshot.layoutIssues,
         headSnapshot.layoutIssues,
@@ -127,6 +146,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         existingLayoutIssues,
         newConsoleIssues,
         existingConsoleIssues,
+        ...(captureWarnings.length > 0 ? { captureWarnings } : {}),
         networkDiff,
       };
     });
@@ -143,6 +163,8 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     headUrl: validatedHeadUrl,
     routes,
     viewports,
+    visualThreshold,
+    visualMinRegionPixels,
     summary,
     results,
   };

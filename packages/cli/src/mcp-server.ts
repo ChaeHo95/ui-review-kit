@@ -19,6 +19,7 @@ import {
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
+import { PNG } from 'pngjs';
 import { z } from 'zod';
 import { addViewport, type FailOnMode } from './config.js';
 import {
@@ -29,6 +30,14 @@ import {
 import { buildAgentJsonSummary, buildInspectJsonSummary, classifyCliError } from './json-output.js';
 import { CliUsageError } from './parse-args.js';
 import { loadViewerTemplate, renderReportHtml } from './render-html.js';
+import {
+  DIFF_LEGEND,
+  composeDiffOverlay,
+  cropPng,
+  findMaskRegions,
+  findSizeChangeRects,
+  resolveCropRect,
+} from './visual-overlay.js';
 import {
   imageKey,
   buildHashedCheckImageSlug,
@@ -46,7 +55,7 @@ export type McpServerDeps = {
   withGitWorktreeServersFn?: typeof withGitWorktreeServers;
 };
 
-type VisualDiffKind = 'inspect' | 'base' | 'head' | 'diff';
+type StoredImageKind = 'inspect' | 'base' | 'head' | 'diff';
 
 const DEFAULT_OUT_DIR = '.ui-review-kit';
 const VALID_VIEWPORT_SLUG = /^[a-zA-Z0-9_-]+$/;
@@ -216,7 +225,7 @@ export function resolveVisualDiffImagePath(options: {
   outDir: string;
   route: string;
   viewport: string;
-  kind: VisualDiffKind;
+  kind: StoredImageKind;
 }): { filePath: string; normalizedRoute: string; viewport: string } {
   const { cwd, outDir, route, viewport, kind } = options;
 
@@ -287,6 +296,12 @@ export function resolveVisualDiffImagePath(options: {
 const inspectUrlInputSchema = {
   url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -337,6 +352,12 @@ const compareUrlsInputSchema = {
   baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
   headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -380,6 +401,14 @@ const compareUrlsInputSchema = {
     .positive()
     .optional()
     .describe('Maximum concurrent route/viewport checks (default: 2).'),
+  visualMinRegionPixels: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Pixels at which one dense changed region counts as a visual change (default: 100). 0 uses the diff ratio only.',
+    ),
   out: z
     .string()
     .min(1)
@@ -420,6 +449,12 @@ const compareGitRefInputSchema = {
     .optional()
     .describe('Local server startup timeout in milliseconds (default: 30000).'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  scrollPage: z
+    .boolean()
+    .optional()
+    .describe(
+      'Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end.',
+    ),
   crawl: z
     .boolean()
     .optional()
@@ -463,6 +498,14 @@ const compareGitRefInputSchema = {
     .positive()
     .optional()
     .describe('Maximum concurrent route/viewport checks (default: 2).'),
+  visualMinRegionPixels: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Pixels at which one dense changed region counts as a visual change (default: 100). 0 uses the diff ratio only.',
+    ),
   out: z
     .string()
     .min(1)
@@ -484,8 +527,16 @@ const getVisualDiffInputSchema = {
     .min(1)
     .describe('Viewport name used in the check (for example "desktop", "mobile", or "tablet").'),
   kind: z
-    .enum(['inspect', 'base', 'head', 'diff'])
-    .describe('Image variant to return: inspect, base, head, or diff.'),
+    .enum(['inspect', 'base', 'head', 'diff', 'overlay'])
+    .describe(
+      'Image variant to return: inspect, base, head, diff (transparent mask), or overlay (mask and region outlines drawn over a faded grayscale head screenshot; best for locating a change).',
+    ),
+  region: z
+    .union([z.number().int().min(0), z.literal('size')])
+    .optional()
+    .describe(
+      'Index into the regions list of a compare check, or "size" for the area that only one screenshot covers after the page grew or shrank. Returns a 1:1 crop around that area instead of the full page.',
+    ),
   out: z
     .string()
     .min(1)
@@ -510,7 +561,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     {
       title: 'Inspect single URL',
       description:
-        'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths.',
+        'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths. Read nextSteps first.',
       inputSchema: inspectUrlInputSchema,
     },
     async (args) => {
@@ -537,6 +588,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
+          ...(args.scrollPage ? { scrollPage: true } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -575,7 +627,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     {
       title: 'Compare base and head URLs',
       description:
-        'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence.',
+        'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence. Read nextSteps first, then visual.summary on each check: it says in plain words what differs and where.',
       inputSchema: compareUrlsInputSchema,
     },
     async (args) => {
@@ -605,8 +657,12 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           headUrl: validatedHeadUrl,
           timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
           concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
+          ...(args.visualMinRegionPixels !== undefined
+            ? { visualMinRegionPixels: args.visualMinRegionPixels }
+            : {}),
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
+          ...(args.scrollPage ? { scrollPage: true } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -663,7 +719,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     {
       title: 'Compare git ref against working tree',
       description:
-        'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree.',
+        'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree. Read nextSteps first, then visual.summary on each check.',
       inputSchema: compareGitRefInputSchema,
     },
     async (args) => {
@@ -704,8 +760,12 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
               headUrl,
               timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
               concurrency: args.concurrency ?? DEFAULT_CONCURRENCY,
+              ...(args.visualMinRegionPixels !== undefined
+                ? { visualMinRegionPixels: args.visualMinRegionPixels }
+                : {}),
               ...(routes !== undefined ? { routes } : {}),
               ...(args.crawl ? { crawl: true } : {}),
+              ...(args.scrollPage ? { scrollPage: true } : {}),
               ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
               ...(viewports !== undefined ? { viewports } : {}),
               ...(mask !== undefined ? { mask } : {}),
@@ -764,20 +824,91 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     {
       title: 'Get visual diff image',
       description:
-        'Load a saved PNG screenshot (inspect, base, head, or diff) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly.',
+        'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
       inputSchema: getVisualDiffInputSchema,
     },
     async (args) => {
       try {
-        const resolved = resolveVisualDiffImagePath({
-          cwd,
-          outDir: args.out ?? DEFAULT_OUT_DIR,
-          route: args.route,
-          viewport: args.viewport,
-          kind: args.kind,
-        });
+        const stored = (kind: StoredImageKind) =>
+          resolveVisualDiffImagePath({
+            cwd,
+            outDir: args.out ?? DEFAULT_OUT_DIR,
+            route: args.route,
+            viewport: args.viewport,
+            kind,
+          });
 
-        const buffer = readFileSync(resolved.filePath);
+        if (args.kind === 'inspect' && args.region !== undefined) {
+          throw new CliUsageError('"region" is only available for compare images, not "inspect".');
+        }
+
+        const resolved = stored(args.kind === 'overlay' ? 'diff' : args.kind);
+        let buffer: Buffer = readFileSync(resolved.filePath);
+        let regions: ReturnType<typeof findMaskRegions> | undefined;
+        let sizeChange: ReturnType<typeof findSizeChangeRects> | undefined;
+        let crop: ReturnType<typeof resolveCropRect>;
+        let composedFrom: string[] | undefined;
+
+        if (args.kind === 'diff' && args.region === undefined) {
+          // Region metadata is a convenience here, so an unreadable mask still returns the file.
+          try {
+            regions = findMaskRegions(PNG.sync.read(buffer));
+          } catch {
+            regions = undefined;
+          }
+        } else if (args.kind === 'overlay' || args.region !== undefined) {
+          const diffPng = PNG.sync.read(
+            args.kind === 'overlay' || args.kind === 'diff'
+              ? buffer
+              : readFileSync(stored('diff').filePath),
+          );
+          let image: PNG | undefined;
+
+          if (args.kind === 'overlay') {
+            const headPath = stored('head').filePath;
+            const basePath = stored('base').filePath;
+            const composed = composeDiffOverlay(
+              PNG.sync.read(readFileSync(basePath)),
+              PNG.sync.read(readFileSync(headPath)),
+              diffPng,
+            );
+            image = composed.png;
+            regions = composed.regions;
+            composedFrom = [headPath, resolved.filePath];
+          } else {
+            regions = findMaskRegions(diffPng);
+          }
+
+          const baseSize = readPngDimensions(readFileSync(stored('base').filePath));
+          const headSize = readPngDimensions(readFileSync(stored('head').filePath));
+          sizeChange = baseSize && headSize ? findSizeChangeRects(baseSize, headSize) : [];
+
+          if (args.region !== undefined) {
+            const region = args.region === 'size' ? sizeChange[0] : regions[args.region];
+            if (!region) {
+              throw new CliUsageError(
+                args.region === 'size'
+                  ? 'Base and head have the same size, so there is no size change to crop to.'
+                  : regions.length === 0
+                    ? `This check has no changed region to crop to.${sizeChange.length > 0 ? ' The page changed size: request "region": "size" to see that area.' : ''}`
+                    : `Invalid "region" ${args.region}. This check has ${regions.length} changed region(s), indexed from 0.`,
+              );
+            }
+            image ??= args.kind === 'diff' ? diffPng : PNG.sync.read(buffer);
+            crop = resolveCropRect(region, image);
+            if (!crop) {
+              throw new CliUsageError(
+                `Region ${args.region} lies outside the ${args.kind} screenshot (${image.width}x${image.height}). Request kind "overlay", which covers both screenshots.`,
+              );
+            }
+            image = cropPng(image, crop);
+          }
+
+          if (image) {
+            buffer = PNG.sync.write(image);
+          }
+        }
+
         const dimensions = readPngDimensions(buffer);
 
         return {
@@ -790,12 +921,16 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
             {
               type: 'text' as const,
               text: JSON.stringify({
-                path: resolved.filePath,
+                ...(composedFrom ? { composedFrom } : { path: resolved.filePath }),
                 route: resolved.normalizedRoute,
                 viewport: resolved.viewport,
                 kind: args.kind,
                 bytes: buffer.length,
                 ...(dimensions !== undefined ? dimensions : {}),
+                ...(crop ? { crop } : {}),
+                ...(regions ? { regions } : {}),
+                ...(sizeChange && sizeChange.length > 0 ? { sizeChange } : {}),
+                ...(args.kind === 'overlay' ? { legend: DIFF_LEGEND } : {}),
               }),
             },
           ],

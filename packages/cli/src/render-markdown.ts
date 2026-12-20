@@ -1,5 +1,6 @@
 import {
   DEFAULT_VISUAL_THRESHOLD,
+  isVisualChange,
   isCountedConsoleError,
   type ReviewReport,
   type RouteDiffResult,
@@ -11,7 +12,10 @@ function escapeMarkdownCell(value: string): string {
   return value.replaceAll('|', '\\|').replaceAll('\r\n', ' ').replaceAll('\n', ' ');
 }
 
-function getRouteCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' {
+function getRouteCheckStatus(
+  result: RouteDiffResult,
+  visualThreshold: number,
+): 'pass' | 'warn' | 'fail' {
   const consoleErrors = result.newConsoleIssues.filter(isCountedConsoleError).length;
   const networkRegressions = result.networkDiff.statusChanged.filter(
     (change) => change.isRegression,
@@ -26,7 +30,7 @@ function getRouteCheckStatus(result: RouteDiffResult): 'pass' | 'warn' | 'fail' 
     result.networkDiff.removed.length > 0 ||
     result.networkDiff.responseKeysChanged.length > 0;
 
-  if (result.screenshots.diffRatio > DEFAULT_VISUAL_THRESHOLD || hasNetworkChanges) {
+  if (isVisualChange(result.screenshots, visualThreshold) || hasNetworkChanges) {
     return 'warn';
   }
 
@@ -75,12 +79,40 @@ export function renderMarkdownSummary(
       const networkCount = result.networkDiff.statusChanged.filter(
         (change) => change.isRegression,
       ).length;
-      const routeStatus = getRouteCheckStatus(result);
+      const routeStatus = getRouteCheckStatus(
+        result,
+        report.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD,
+      );
 
       lines.push(
         `| \`${escapeMarkdownCell(result.route)}\` | \`${result.viewport}\` | ${diffPct} | ${layoutCount} | ${consoleCount} | ${networkCount} | ${routeStatus} |`,
       );
     }
+  }
+
+  // The table gives the numbers; these lines say what they mean for each changed check.
+  const visualNotes = report.results
+    .filter(
+      (result) =>
+        result.screenshots.summary !== undefined &&
+        isVisualChange(result.screenshots, report.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD),
+    )
+    .map(
+      (result) =>
+        `- \`${escapeMarkdownCell(result.route)}\` (\`${result.viewport}\`): ${escapeMarkdownCell(result.screenshots.summary ?? '')}`,
+    );
+  if (visualNotes.length > 0) {
+    lines.push('', '### Visual changes', '', ...visualNotes);
+  }
+
+  const captureWarnings = report.results.flatMap((result) =>
+    (result.captureWarnings ?? []).map(
+      (warning) =>
+        `- \`${escapeMarkdownCell(result.route)}\` (\`${result.viewport}\`): ${escapeMarkdownCell(warning)}`,
+    ),
+  );
+  if (captureWarnings.length > 0) {
+    lines.push('', '### Capture warnings', '', ...captureWarnings);
   }
 
   return `${lines.join('\n')}\n`;

@@ -484,12 +484,16 @@ describe('ui-review-kit CLI', () => {
       ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],
       async () => {
         throw new Error(
-          'Failed to navigate to http://127.0.0.1:4173/: net::ERR_CONNECTION_REFUSED',
+          'Failed to navigate to http://127.0.0.1:4173/: net::ERR_CONNECTION_REFUSED\nCall log:\n\u001b[2m  - navigating\u001b[22m\n',
         );
       },
     );
     expect(navFailed.code).toBe(2);
     expect(navFailed.payload.error.code).toBe('NAVIGATION_FAILED');
+    // Terminal color codes from the browser driver never reach the JSON reader.
+    expect(navFailed.payload.error.message).toBe(
+      'Failed to navigate to http://127.0.0.1:4173/: net::ERR_CONNECTION_REFUSED\nCall log:\n  - navigating',
+    );
     expect(navFailed.payload.error.hint).toBe(
       'Verify that both base and head servers are running over http: or https:.',
     );
@@ -503,6 +507,19 @@ describe('ui-review-kit CLI', () => {
     expect(runtimeErr.code).toBe(2);
     expect(runtimeErr.payload.error.code).toBe('RUNTIME_ERROR');
     expect(runtimeErr.payload.error.message).toContain('Unexpected disk write failure');
+
+    // A page that loaded but could not be captured gets a hint about the page, not the servers.
+    const captureErr = await runJsonError(
+      ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],
+      async () => {
+        throw new Error(
+          'Failed to capture http://127.0.0.1:4174/: page.screenshot: Timeout 15000ms exceeded.',
+        );
+      },
+    );
+    expect(captureErr.code).toBe(2);
+    expect(captureErr.payload.error.code).toBe('RUNTIME_ERROR');
+    expect(captureErr.payload.error.hint).toContain('The page loaded but could not be captured');
   });
 
   it('forwards sensitive headers and storageState to core without leaking them into outputs', async () => {

@@ -1,6 +1,7 @@
 export type {
   BuiltInViewportName,
   ConsoleIssue,
+  DiffRegion,
   InspectCheckResult,
   InspectReport,
   InspectSummary,
@@ -8,11 +9,14 @@ export type {
   NetworkKeyChange,
   NetworkRequestSummary,
   NetworkStatusChange,
+  PixelRect,
   ReviewReport,
   ReviewSummary,
   RouteDiffResult,
   ScreenshotComparison,
+  VerticalShift,
   ViewportName,
+  VisualChangeReason,
   ViewportPreset,
 } from './types.js';
 
@@ -41,16 +45,28 @@ export {
   diffLayoutIssues,
   diffNetworkRequests,
   isCountedConsoleError,
+  isVisualChange,
   normalizeConsoleFingerprint,
 } from './diff.js';
 export { computeInspectSummary, runInspect, type RunInspectOptions } from './run-inspect.js';
 export {
   DEFAULT_TIMEOUT_MS,
+  DEFAULT_VISUAL_MIN_REGION_PIXELS,
   DEFAULT_VISUAL_THRESHOLD,
   runReview,
   type RunReviewOptions,
 } from './run-review.js';
 export { DEFAULT_VIEWPORTS, VIEWPORT_PRESETS, parseViewportSpec } from './viewports.js';
-export { compareScreenshots, padPng } from './visual-diff.js';
+export {
+  DIFF_MASK_COLOR,
+  DIFF_PADDING_ALPHA,
+  DIFF_PADDING_COLOR,
+  MAX_DIFF_REGIONS,
+  compareScreenshots,
+  detectVerticalShift,
+  findDiffRegions,
+  padPng,
+  type CompareScreenshotsOptions,
+} from './visual-diff.js';
 
 export const SCHEMA_VERSION = '0.1' as const;

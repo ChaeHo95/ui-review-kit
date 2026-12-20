@@ -492,4 +492,43 @@ describe('config file loading and CLI merging', () => {
     );
     expect(() => loadConfigFile(conflictPath)).toThrow(ConfigError);
   });
+
+  it('reads visualMinRegionPixels from the config file for URL and git ref comparisons', () => {
+    const dir = createTempDir();
+    const write = (value: unknown, extra: object = {}) =>
+      writeFileSync(
+        path.join(dir, 'ui-review-kit.config.json'),
+        JSON.stringify({
+          base: 'http://127.0.0.1:4173',
+          head: 'http://127.0.0.1:4174',
+          visualMinRegionPixels: value,
+          ...extra,
+        }),
+        'utf8',
+      );
+    const parse = (argv: string[] = []) =>
+      parseCliArgs(argv, { cwd: dir, isCI: true, isTTY: false });
+
+    write(0);
+    const disabled = parse();
+    expect(disabled.kind === 'run' && disabled.visualMinRegionPixels).toBe(0);
+
+    write(400);
+    const gitRef = parse(['--base-ref', 'main', '--serve-cmd', 'pnpm dev']);
+    expect(gitRef.kind === 'git-ref' && gitRef.visualMinRegionPixels).toBe(400);
+
+    // The CLI flag overrides the file, and 0 is a valid value.
+    const flag = parse(['--visual-min-region-pixels', '0']);
+    expect(flag.kind === 'run' && flag.visualMinRegionPixels).toBe(0);
+    for (const invalid of ['-1', '1.5', 'many']) {
+      expect(() => parse(['--visual-min-region-pixels', invalid])).toThrow(
+        `Invalid --visual-min-region-pixels value "${invalid}". Provide a non-negative integer.`,
+      );
+    }
+
+    for (const invalid of [-1, 1.5, '100', null]) {
+      write(invalid);
+      expect(() => parse()).toThrow('"visualMinRegionPixels" must be a non-negative integer.');
+    }
+  });
 });

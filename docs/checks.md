@@ -1,0 +1,51 @@
+# What the checks measure
+
+## Screenshots
+
+Chromium captures the full page at a device scale factor of 1 with the light color scheme. Before the capture, the collector does the following:
+
+- It waits up to three seconds for network idle and for web fonts.
+- It loads lazy images and waits up to three seconds for them to decode.
+- It jumps animations and transitions to their end state and hides the text caret.
+- It pauses each video on its first frame.
+
+Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
+
+A failed second capture leaves the first screenshot available and adds a stability warning. The collector also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
+
+The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
+
+A check lists these warnings under `captureWarnings`:
+
+| Warning                                          | Meaning                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `Inner scroll container ... holds Npx`           | The content scrolls inside a container, and only the visible part is captured. |
+| `Content changed between two captures ...`       | Something in that rectangle still moves. Mask it.                              |
+| `The page changed size between two captures ...` | The page is still loading or moving.                                           |
+| `Scrolling stopped after 60 screens ...`         | The page extends past the scroll limit. Check for missing content below it.    |
+
+A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
+
+A page with a web font request that never completes, or a script that never yields, stops the run with a `Failed to capture` error that names the page. Fonts and text rendering differ between operating systems, so capture base and head on the same machine.
+
+Each check carries `visual.summary`, a plain sentence such as `1 region changed: 10,000 px at x=600, y=4000, 100x100.` The terminal summary, the Markdown summary, the `--json` output, MCP results and the Visual tab all show that sentence, so a person and an agent read the same explanation.
+
+The base and head images are saved at their own sizes. The diff image covers the shared canvas, which is the larger width and the larger height. Pixelmatch compares only the area both screenshots cover, with a threshold of `0.1`, and excludes pixels it identifies as anti-aliased. Every pixel outside that area counts as changed. Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
+
+The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when one dense changed region or the size change covers at least 100 pixels. The second rule catches a broken button on a very tall page. `visual.changeReasons` names the rule that applied: `ratio`, `region` or `size`. A region is dense where a 16-pixel tile holds at least six changed pixels, so stray pixels spread thinly over a large area do not count. `visual.regions` lists up to 50 changed regions in canvas pixels. When most of the difference comes from content that moved up or down, `visual.verticalShift` reports where the moved content starts, the offset, and how little differs after realignment. The columns under a `--mask` rectangle are left out of that match, so a masked element does not hide the move.
+
+A `--mask` selector hides its elements with a gray box in both screenshots. The comparison ignores the masked rectangles of both sides, so an element that exists on only one side does not count as a change. A selector that is not valid CSS stops the run with an error. `visual.ignoredPixels` reports how many pixels the masks excluded. Masked pixels are left out of `diffRatio` and `overlapDiffRatio`, so a large mask does not dilute a change in the rest of the page.
+
+## Layout and console
+
+A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken.
+
+Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. A warning that becomes an error counts as a new error. Ordinary warnings remain available in the report.
+
+## Requests and routes
+
+The collector groups fetch and XHR responses by method and pathname. A status change from below 400 to 400 or above counts as a regression. JSON comparisons cover top-level object keys. They skip nested fields and top-level arrays. The collector waits up to three seconds per JSON body for those keys. It compares keys only when every response in the group on both sides yields a JSON object. An empty object has zero keys. If a body takes longer, the collector skips the key comparison for that group and still compares HTTP status codes.
+
+The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. List routes explicitly when a page requires a button click or form submission to reach it.
+
+[Back to the guides](../README.md#guides)

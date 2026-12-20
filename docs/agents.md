@@ -1,0 +1,82 @@
+# Review with an agent
+
+Ask the agent to check one route and show the evidence before it changes the app.
+
+> Compare the two running builds at http://127.0.0.1:4173 and http://127.0.0.1:4174 on /pricing at mobile width. Read the capture warnings. Show me the changed region and the report path. After a fix, repeat the same check and list any remaining differences.
+
+For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read `ok` and `checks` in the first text block. The [version table](upgrading.md) lists the additional fields in 0.5.0. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
+
+Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the output directory, route and viewport from that run to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
+
+## Install the agent guide
+
+Version 0.5.0 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
+
+```bash
+guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
+mkdir -p .agents/skills/ui-review-kit/scripts
+cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
+cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
+```
+
+Antigravity CLI and the desktop app can read this [workspace skill](https://antigravity.google/docs/skills/). To use the MCP tools alone, skip this step.
+
+## Check design tokens and shared components
+
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+
+In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
+
+```bash
+node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
+```
+
+The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Check aliases, wrappers and computed styles before you decide whether two controls share an implementation.
+
+> Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
+
+## Connect an MCP client
+
+For a project installation, run `pnpm add -D ui-review-kit@0.5.0` and install Chromium before the first check. From the project root, register one local stdio server in your chosen client.
+
+```bash
+# Antigravity CLI
+agy mcp add ui-review-kit "$(node -p 'process.execPath')" "$(node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')")" mcp
+agy mcp list
+
+# Codex CLI
+codex mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+
+# Claude Code
+claude mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+```
+
+In Antigravity CLI, check that `agy mcp list` shows `ui-review-kit` as enabled. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
+
+For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
+
+If your client can launch pnpm and you want the published CLI, use this `mcpServers` configuration. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
+
+```json
+{
+  "mcpServers": {
+    "ui-review-kit": {
+      "command": "pnpm",
+      "args": ["dlx", "ui-review-kit", "mcp"]
+    }
+  }
+}
+```
+
+| Tool              | When to call it                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `inspect_url`     | Check one `url` and read the screenshot paths.                                                     |
+| `compare_urls`    | Compare `baseUrl` with `headUrl` and save both reports.                                            |
+| `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
+| `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
+
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
+
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.5.0/SKILL.md) for the repair loop and error codes.
+
+[Back to the guides](../README.md#guides)

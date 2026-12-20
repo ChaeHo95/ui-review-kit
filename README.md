@@ -89,7 +89,7 @@ Save this example as `ui-review-kit.config.json` in your working directory. Run 
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/ChaeHo95/ui-review-kit/main/packages/cli/ui-review-kit.schema.json",
+  "$schema": "https://raw.githubusercontent.com/chaeho95/ui-review-kit/main/packages/cli/ui-review-kit.schema.json",
   "base": "http://127.0.0.1:4173",
   "head": "http://127.0.0.1:4174",
   "routes": ["/", "/pricing"],
@@ -176,14 +176,14 @@ Use this configuration in a client that supports `mcpServers` and stdio. The ser
 
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head` and `inspect`. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
-Read the [agent guide](https://github.com/ChaeHo95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/main/SKILL.md) for the repair loop and error codes.
 
 ## Add a GitHub Actions step
 
 Add this step to a job after both servers respond on the runner. The example uses the published `v0.3` action and leaves PR comments off.
 
 ```yaml
-- uses: ChaeHo95/ui-review-kit@v0.3
+- uses: chaeho95/ui-review-kit@v0.3
   with:
     base-url: http://127.0.0.1:4173
     head-url: http://127.0.0.1:4174
@@ -194,7 +194,7 @@ Add this step to a job after both servers respond on the runner. The example use
 
 The action appends a job summary and uploads the reports, Markdown and PNGs by default. Set `upload-artifact: 'false'` to skip the upload. For a sticky PR comment, set `comment: 'true'` and grant the job `pull-requests: write`. A fork may have a read-only token. A 403 on the comment produces a warning and preserves the CLI exit code.
 
-The [action definition](https://github.com/ChaeHo95/ui-review-kit/blob/main/action.yml) lists all inputs and outputs on `main`. The action revision and the CLI package version are separate. Set `version` to choose a published CLI or `cli-path` to test a local build.
+The [action definition](https://github.com/chaeho95/ui-review-kit/blob/main/action.yml) lists all inputs and outputs on `main`. The action revision and the CLI package version are separate. Set `version` to choose a published CLI or `cli-path` to test a local build.
 
 ## Run the repository demo
 

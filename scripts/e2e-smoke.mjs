@@ -470,6 +470,9 @@ try {
     const mcpInspectRaw = mcpInspectRes.content[0].text;
     assert.ok(!mcpInspectRaw.includes('data:image/png;base64'));
     const mcpInspectJson = JSON.parse(mcpInspectRaw);
+    assert.ok(mcpInspectJson.nextSteps.length);
+    assert.ok(path.isAbsolute(mcpInspectJson.out));
+    assert.equal(mcpInspectJson.exitCode, mcpInspectJson.ok ? 0 : 1);
     assert.equal(mcpInspectJson.ok, true);
     assert.equal(mcpInspectJson.status, 'pass');
     assert.equal(mcpInspectJson.checks.length, 1);
@@ -501,6 +504,9 @@ try {
     const mcpCompareRaw = mcpCompareRes.content[0].text;
     assert.ok(!mcpCompareRaw.includes('data:image/png;base64'));
     const mcpCompareJson = JSON.parse(mcpCompareRaw);
+    assert.ok(mcpCompareJson.nextSteps.length);
+    assert.ok(path.isAbsolute(mcpCompareJson.out));
+    assert.equal(mcpCompareJson.exitCode, mcpCompareJson.ok ? 0 : 1);
     assert.equal(mcpCompareJson.ok, false);
     assert.equal(mcpCompareJson.status, 'fail');
     assert.ok(existsSync(mcpCompareJson.reportHtmlPath));
@@ -512,7 +518,7 @@ try {
         route: '/pricing',
         viewport: 'mobile',
         kind: 'diff',
-        out: mcpCompareOut,
+        out: mcpCompareJson.out,
       },
     });
     assert.ok(
@@ -628,6 +634,9 @@ try {
     const mcpGitRefRaw = mcpGitRefRes.content[0].text;
     assert.ok(!mcpGitRefRaw.includes('data:image/png;base64'));
     const mcpGitRefJson = JSON.parse(mcpGitRefRaw);
+    assert.ok(mcpGitRefJson.nextSteps.length);
+    assert.ok(path.isAbsolute(mcpGitRefJson.out));
+    assert.equal(mcpGitRefJson.exitCode, mcpGitRefJson.ok ? 0 : 1);
     assert.equal(mcpGitRefJson.baseRef, 'main');
     assert.ok(mcpGitRefJson.summary.visualChanges > 0);
     assert.ok(existsSync(mcpGitRefJson.reportHtmlPath));

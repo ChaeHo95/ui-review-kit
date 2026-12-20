@@ -361,6 +361,11 @@ describe('MCP server tools', () => {
         }>;
       };
       expect(parsed.ok).toBe(true);
+      expect(parsed).toMatchObject({
+        out: expect.stringMatching(/^.+/),
+        exitCode: parsed.ok ? 0 : 1,
+        nextSteps: expect.arrayContaining([expect.any(String)]),
+      });
       expect(parsed.status).toBe('pass');
       expect(parsed.summary.totalChecks).toBe(1);
       expect(parsed.checks).toHaveLength(1);
@@ -410,6 +415,11 @@ describe('MCP server tools', () => {
         checks: Array<{ route: string; viewport: string; visual: { images: { diff: string } } }>;
       };
       expect(parsed.ok).toBe(false);
+      expect(parsed).toMatchObject({
+        out: expect.stringMatching(/^.+/),
+        exitCode: parsed.ok ? 0 : 1,
+        nextSteps: expect.arrayContaining([expect.any(String)]),
+      });
       expect(parsed.status).toBe('fail');
       expect(existsSync(parsed.reportHtmlPath)).toBe(true);
       expect(existsSync(parsed.reportJsonPath)).toBe(true);
@@ -648,6 +658,11 @@ describe('MCP server tools', () => {
         checks: Array<{ route: string; viewport: string }>;
       };
       expect(parsed.ok).toBe(false);
+      expect(parsed).toMatchObject({
+        out: expect.stringMatching(/^.+/),
+        exitCode: parsed.ok ? 0 : 1,
+        nextSteps: expect.arrayContaining([expect.any(String)]),
+      });
       expect(parsed.status).toBe('fail');
       expect(parsed.baseRef).toBe('main');
       expect(existsSync(parsed.reportHtmlPath)).toBe(true);

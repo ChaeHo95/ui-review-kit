@@ -191,7 +191,7 @@ function getCheckStatus(
   return 'pass';
 }
 
-const listChecks = (checks: AgentCheckEvidence[]): string => {
+const listChecks = (checks: Array<{ route: string; viewport: string }>): string => {
   const names = checks.slice(0, 3).map((check) => `${check.route} [${check.viewport}]`);
   return checks.length > 3 ? `${names.join(', ')} and ${checks.length - 3} more` : names.join(', ');
 };
@@ -211,17 +211,29 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
       `Review ${visual.length === 1 ? 'the visual change' : `${visual.length} visual changes`}: ${listChecks(visual)}. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind "overlay". Add "region" to zoom into one entry of visual.regions.`,
     );
   }
-  if (checks.some((check) => check.captureWarnings)) {
+  const partial = checks.filter((check) => check.captureWarnings?.length);
+  if (partial.length)
     steps.push(
-      'Read captureWarnings: part of a page was not captured, so that part was not compared.',
+      `Review captureWarnings for ${listChecks(partial)}. Confirm coverage before you accept the result.`,
     );
-  }
+  const network = checks.filter(
+    (check) =>
+      check.network.added.length ||
+      check.network.removed.length ||
+      check.network.responseKeysChanged.length,
+  );
+  if (network.length)
+    steps.push(
+      `Review network changes for ${listChecks(network)}. Check the added and removed requests and response keys.`,
+    );
   if (steps.length === 0) {
     return ['No action needed: no check has a regression or a visual change.'];
   }
   steps.push(
     exitCode === 0
-      ? 'The run passed its policy (exit code 0). Visual changes still need a decision: intended or not.'
+      ? visual.length
+        ? 'The run passed its policy (exit code 0). Visual changes still need a decision: intended or not.'
+        : 'The run passed its policy (exit code 0).'
       : failed.length > 0
         ? 'Run the same command again after the fix. Exit code 0 means the policy passed.'
         : 'This run fails on visual changes (exit code 1). Fix an unintended change and run the same command again. An intended change needs a person to accept it.',
@@ -397,9 +409,11 @@ function buildInspectNextSteps(checks: AgentInspectCheck[]): string[] {
       'Run the same command again after the fix. Exit code 0 means the policy passed.',
     );
   }
-  if (checks.some((check) => check.captureWarnings)) {
-    steps.push('Read captureWarnings: part of a page was not captured, so it was not checked.');
-  }
+  const partial = checks.filter((check) => check.captureWarnings?.length);
+  if (partial.length)
+    steps.push(
+      `Review captureWarnings for ${listChecks(partial)}. Confirm coverage before you accept the result.`,
+    );
   return steps.length > 0 ? steps : ['No action needed: no check has an issue.'];
 }
 

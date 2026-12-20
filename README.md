@@ -222,6 +222,8 @@ Chromium captures the full page at a device scale factor of 1 with the light col
 
 Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
 
+A failed second capture leaves the first screenshot available and adds a stability warning. Incomplete link discovery and unreadable JSON objects also appear in `captureWarnings`. These warnings do not change the exit policy.
+
 The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.
 
 A check lists these warnings under `captureWarnings`:
@@ -257,7 +259,29 @@ The collector groups fetch and XHR responses by method and pathname. A status ch
 
 The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. List routes explicitly when a page requires a button click or form submission to reach it.
 
+## Review with an agent
+
+Ask the agent to check one route, explain the result and show the evidence before it changes the app. For example:
+
+> Compare the two running builds at http://127.0.0.1:4173 and http://127.0.0.1:4174 on /pricing at mobile width. Read the capture warnings. Show me the changed region and the report path. After a fix, repeat the same check and list any remaining differences.
+
+For a CLI agent, add `--json --no-open` to a comparison. Keep stdout even when the process exits 1. For an MCP client, read the JSON in the first text block. Each check tool returns `ok`, `exitCode`, `nextSteps`, `checks` and an absolute `out` directory. A tool error has `isError` and a recovery hint. A completed check can fail its policy without a tool error.
+
+Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an inspection. Pass the returned `out`, route and viewport to `get_visual_diff`. For a size change use `"region": "size"`. Use a numeric region only when it appears in `visual.regions`. Confirm intentional changes with the reviewer. Save each run in a separate directory if you need both reports.
+
 ## Connect an MCP client
+
+For a project installation, run `pnpm add -D ui-review-kit` and install Chromium before the first check. From the project root, register one local stdio server in your chosen client.
+
+```bash
+# Codex CLI
+codex mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+
+# Claude Code
+claude mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+```
+
+For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 
 Use this configuration in a client that supports `mcpServers` and stdio. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
 

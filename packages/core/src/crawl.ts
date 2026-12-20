@@ -44,6 +44,7 @@ export type DiscoverRoutesOptions = {
   storageState?: string;
   headers?: Record<string, string>;
   browser?: Browser;
+  onIncomplete?: (route: string) => void;
 };
 
 function hasStaticExtension(pathname: string): boolean {
@@ -179,6 +180,7 @@ export async function discoverRoutes(
             const message = error instanceof Error ? error.message : String(error);
             throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });
           }
+          options.onIncomplete?.(currentRoute);
           continue;
         }
 
@@ -199,7 +201,10 @@ export async function discoverRoutes(
               ),
             ),
           )
-          .catch(() => [] as string[]);
+          .catch(() => {
+            options.onIncomplete?.(currentRoute);
+            return [];
+          });
 
         const foundRoutes = extractSameOriginRoutes(page.url(), rawHrefs, { baseOrigin });
         for (const found of foundRoutes) {

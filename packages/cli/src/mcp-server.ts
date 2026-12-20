@@ -541,7 +541,9 @@ const getVisualDiffInputSchema = {
     .string()
     .min(1)
     .optional()
-    .describe('Report output directory containing images/ (default: ".ui-review-kit").'),
+    .describe(
+      'Use the absolute out returned by the check, especially when compare_git_ref uses cwd. Defaults to ".ui-review-kit".',
+    ),
 };
 
 export function createMcpServer(deps: McpServerDeps = {}): McpServer {
@@ -603,6 +605,9 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
 
         const responsePayload = {
           ok: summaryPayload.ok,
+          exitCode,
+          out: outDir,
+          nextSteps: summaryPayload.nextSteps,
           status: report.summary.status,
           summary: report.summary,
           checks: summaryPayload.checks,
@@ -693,6 +698,9 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
 
         const responsePayload = {
           ok: summaryPayload.ok,
+          exitCode,
+          out: outDir,
+          nextSteps: summaryPayload.nextSteps,
           status: report.summary.status,
           summary: report.summary,
           reportHtmlPath,
@@ -797,6 +805,9 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
 
         const responsePayload = {
           ok: summaryPayload.ok,
+          exitCode,
+          out: outDir,
+          nextSteps: summaryPayload.nextSteps,
           status: report.summary.status,
           baseRef,
           summary: report.summary,

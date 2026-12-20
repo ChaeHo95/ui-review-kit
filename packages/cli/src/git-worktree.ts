@@ -215,7 +215,10 @@ function startServerProcess(
 
 export async function killProcessTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
-  if (!pid || child.exitCode !== null || child.signalCode !== null) {
+  if (
+    !pid ||
+    (process.platform === 'win32' && (child.exitCode !== null || child.signalCode !== null))
+  ) {
     return;
   }
 
@@ -266,9 +269,21 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
     }
   }
 
-  const exitedGracefully = await waitForStop(1500);
-
-  if (!exitedGracefully) {
+  // A detached shell can exit before its descendants release their sockets.
+  async function groupStopped(group: number, ms: number) {
+    const until = Date.now() + ms;
+    await waitForStop(ms);
+    while (true) {
+      try {
+        process.kill(-group, 0);
+      } catch (error) {
+        return error instanceof Error && 'code' in error && error.code === 'ESRCH';
+      }
+      if (Date.now() >= until) return false;
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  if (!(await groupStopped(pid, 1500))) {
     try {
       process.kill(-pid, 'SIGKILL');
     } catch {
@@ -278,7 +293,25 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
         // Process already exited.
       }
     }
-    await waitForStop(1000);
+    await groupStopped(pid, 1000);
+  }
+}
+
+function assertServerRunning(managed: ManagedServer, usedSymlinkedNodeModules: boolean): void {
+  const exitInfo = managed.getExitInfo();
+  if (exitInfo.exited) {
+    const tail = managed.getStderrTail();
+    const depMismatch = DEPENDENCY_ERROR_PATTERN.test(tail);
+    const hint = tail.includes('EADDRINUSE')
+      ? 'The server port is already in use. Make sure the server uses PORT or {port} and retry.'
+      : managed.label === 'base' && (depMismatch || usedSymlinkedNodeModules)
+        ? 'The base worktree may have different dependencies. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
+        : 'Check --serve-cmd and ensure it binds to 127.0.0.1 using PORT or {port}.';
+    const detail = tail ? ` Last output:\n${tail}` : '';
+    throw new ServerStartError(
+      `${managed.label} server exited before both servers were ready (code=${String(exitInfo.code)}, signal=${String(exitInfo.signal)}).${detail}`,
+      hint,
+    );
   }
 }
 
@@ -292,20 +325,7 @@ async function waitForServerReady(
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
-    const exitInfo = managed.getExitInfo();
-    if (exitInfo.exited) {
-      const tail = managed.getStderrTail();
-      const depMismatch = DEPENDENCY_ERROR_PATTERN.test(tail);
-      const hint =
-        managed.label === 'base' && (depMismatch || usedSymlinkedNodeModules)
-          ? 'The base worktree may have different dependencies. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
-          : 'Check --serve-cmd and ensure it binds to 127.0.0.1 using PORT or {port}.';
-      const detail = tail ? ` Last output:\n${tail}` : '';
-      throw new ServerStartError(
-        `${managed.label} server exited before becoming ready (code=${String(exitInfo.code)}, signal=${String(exitInfo.signal)}).${detail}`,
-        hint,
-      );
-    }
+    assertServerRunning(managed, usedSymlinkedNodeModules);
 
     const remaining = Math.max(100, deadline - Date.now());
     try {
@@ -504,6 +524,9 @@ export async function withGitWorktreeServers<T>(
       waitForServerReady(headServer, readyPath, readyTimeoutMs, false),
     ]);
 
+    // The first server may have exited while its peer was still starting.
+    assertServerRunning(baseServer, usedSymlinkedNodeModules);
+    assertServerRunning(headServer, false);
     return await callback({
       baseUrl: baseServer.url,
       headUrl: headServer.url,

@@ -264,3 +264,84 @@ describe('git worktree local auto-compare runner', () => {
     expect(countWorktrees(repoDir)).toBe(1);
   });
 });
+
+it('rejects a port conflict after the first readiness probe while the other server starts', async () => {
+  const cwd = createTempGitRepo();
+  const script = path.join(cwd, 'conflict.mjs');
+  writeFileSync(
+    script,
+    [
+      "import {readFileSync} from 'node:fs';",
+      "import {createServer} from 'node:http';",
+      "const head=readFileSync('index.html','utf8').includes('Head Working Tree');",
+      'const port=Number(process.env.PORT);',
+      'const start=()=>createServer((req,res)=>{',
+      "res.end('ready');",
+      "if(head)setTimeout(()=>createServer().listen(port,'127.0.0.1'),40);",
+      "}).listen(port,'127.0.0.1');",
+      'if(head)start();else setTimeout(start,1200);',
+    ].join('\n'),
+  );
+  const listeners = () => [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];
+  const before = listeners();
+  let called = false;
+  await expect(
+    withGitWorktreeServers(
+      {
+        cwd,
+        baseRef: 'main',
+        serveCmd: '"' + process.execPath + '" "' + script + '"',
+        readyTimeoutMs: 6000,
+      },
+      async () => {
+        called = true;
+      },
+    ),
+  ).rejects.toThrow(/EADDRINUSE/);
+  expect(called).toBe(false);
+  expect(countWorktrees(cwd)).toBe(1);
+  expect(listeners()).toEqual(before);
+}, 12000);
+
+it.skipIf(process.platform === 'win32')(
+  'stops a server that ignores SIGTERM after its shell exits',
+  async () => {
+    const cwd = createTempGitRepo();
+    const script = path.join(cwd, 'stubborn.mjs');
+    writeFileSync(
+      script,
+      [
+        "import {createServer} from 'node:http';",
+        "process.on('SIGTERM',()=>{});",
+        'setTimeout(()=>process.exit(0),12000).unref();',
+        "createServer((req,res)=>{res.end('ready');if(req.url==='/stop')process.exit(0)}).listen(Number(process.env.PORT),'127.0.0.1');",
+      ].join('\n'),
+    );
+
+    const urls: string[] = [];
+    try {
+      await withGitWorktreeServers(
+        {
+          cwd,
+          baseRef: 'main',
+          serveCmd: '"' + process.execPath + '" "' + script + '" & wait',
+          readyTimeoutMs: 5000,
+        },
+        async ({ baseUrl, headUrl }) => {
+          for (const url of [baseUrl, headUrl]) {
+            urls.push(url);
+            expect(await (await fetch(url)).text()).toBe('ready');
+          }
+        },
+      );
+      expect(countWorktrees(cwd)).toBe(1);
+      for (const url of urls)
+        await expect(fetch(url, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
+    } finally {
+      for (const url of urls) {
+        await fetch(url + '/stop', { signal: AbortSignal.timeout(500) }).catch(() => undefined);
+      }
+    }
+  },
+  15000,
+);

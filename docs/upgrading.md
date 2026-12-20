@@ -1,13 +1,15 @@
 # Choose a version
 
-| Task                                                | npm 0.4.0                                             | npm 0.5.0                                                                  |
+| Task                                                | npm 0.4.0                                             | npm 0.5.1                                                                  |
 | --------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
 | Inspect, compare, use Git or run the four MCP tools | Available                                             | Available                                                                  |
 | Read MCP check results                              | Read `ok` and `checks`. Reuse the `out` you supplied. | Also read `exitCode`, `nextSteps` and the absolute `out`.                  |
 | Review a signed-in page                             | Check the screenshot against the expected screen.     | Also check warnings for HTTP 401, HTTP 403 and a different destination.    |
 | Trace design tokens and JSX imports                 | Requires a separate source checkout.                  | [Install the bundled guide and helper](agents.md#install-the-agent-guide). |
 
-To upgrade a project from 0.4.0, run `pnpm add -D ui-review-kit@0.5.0`. Restart your MCP client and refresh any local copy of the agent guide. The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) covers the previous release.
+Version 0.5.1 fixes JSX import matches, mixed-case CSS functions, linked helper scripts, and the selected route after a window resize.
+
+To upgrade a project from 0.4.0 or 0.5.0, run `pnpm add -D ui-review-kit@0.5.1`. Restart your MCP client and refresh any local copy of the agent guide. The [0.4.0 README](https://github.com/chaeho95/ui-review-kit/blob/v0.4.0/README.md) covers the previous release.
 
 ## Upgrade from 0.3
 

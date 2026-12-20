@@ -123,6 +123,11 @@
       "type": "integer",
       "minimum": 1,
       "description": "Maximum number of route/viewport checks to run concurrently (default: 2)."
+    },
+    "visualMinRegionPixels": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "A check counts as a visual change when one dense changed region or the page size change covers at least this many pixels, even below the 0.1% ratio (default: 100). Set 0 to use the ratio rule only."
     }
   }
 }

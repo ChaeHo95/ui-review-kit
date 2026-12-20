@@ -228,6 +228,11 @@ describe('MCP server tools', () => {
 
       const compareTool = result.tools.find((t) => t.name === 'compare_urls');
       expect(compareTool?.inputSchema.required).toEqual(['baseUrl', 'headUrl']);
+      for (const tool of [compareTool, result.tools.find((t) => t.name === 'compare_git_ref')]) {
+        expect(tool?.inputSchema.properties).toMatchObject({
+          visualMinRegionPixels: { type: 'integer', minimum: 0 },
+        });
+      }
 
       const compareGitRefTool = result.tools.find((t) => t.name === 'compare_git_ref');
       expect(compareGitRefTool?.inputSchema.required).toEqual(['serveCmd']);

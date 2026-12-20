@@ -34,6 +34,7 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'storageState',
   'headers',
   'concurrency',
+  'visualMinRegionPixels',
 ]);
 
 const VALID_FAIL_ON = new Set<FailOnMode>(['none', 'regressions', 'visual']);
@@ -59,6 +60,8 @@ export type ReviewConfig = {
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
+  /** Size in pixels at which one dense changed region counts as a visual change. 0 turns it off. */
+  visualMinRegionPixels?: number;
 };
 
 export type LoadedConfig = {
@@ -374,6 +377,15 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   }
   if (hasOwn(record, 'concurrency')) {
     config.concurrency = validatePositiveIntField(record.concurrency, 'concurrency', filePath);
+  }
+  if (hasOwn(record, 'visualMinRegionPixels')) {
+    const value = record.visualMinRegionPixels;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new ConfigError(
+        `Invalid config file "${filePath}": "visualMinRegionPixels" must be a non-negative integer.`,
+      );
+    }
+    config.visualMinRegionPixels = value;
   }
 
   return config;

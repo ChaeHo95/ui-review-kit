@@ -32,6 +32,7 @@ export type ParsedRunArgs = {
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
+  visualMinRegionPixels?: number;
 };
 
 export type ParsedGitRefArgs = {
@@ -55,6 +56,7 @@ export type ParsedGitRefArgs = {
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
+  visualMinRegionPixels?: number;
 };
 
 export type ParsedInspectArgs = {
@@ -496,6 +498,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   let cliStorageState: string | undefined;
   let cliHeaders: Record<string, string> | undefined;
   let cliConcurrency: number | undefined;
+  let cliVisualMinRegionPixels: number | undefined;
   let cliConfigPath: string | undefined;
   let noConfig = false;
   let json = false;
@@ -630,6 +633,16 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       case '--concurrency':
         cliConcurrency = parsePositiveInt(readValue(), '--concurrency');
         break;
+      case '--visual-min-region-pixels': {
+        const raw = readValue();
+        if (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(Number.parseInt(raw.trim(), 10))) {
+          throw new CliUsageError(
+            `Invalid --visual-min-region-pixels value "${raw}". Provide a non-negative integer.`,
+          );
+        }
+        cliVisualMinRegionPixels = Number.parseInt(raw.trim(), 10);
+        break;
+      }
       case '--config':
       case '-c': {
         const value = readValue();
@@ -704,6 +717,8 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   const mask = cliMask ?? loadedConfig?.config.mask;
   const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
   const concurrency = cliConcurrency ?? loadedConfig?.config.concurrency;
+  const visualMinRegionPixels =
+    cliVisualMinRegionPixels ?? loadedConfig?.config.visualMinRegionPixels;
   const crawl = cliCrawl ?? loadedConfig?.config.crawl;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
@@ -747,6 +762,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       ...(storageState !== undefined ? { storageState } : {}),
       ...(headers !== undefined ? { headers } : {}),
       ...(concurrency !== undefined ? { concurrency } : {}),
+      ...(visualMinRegionPixels !== undefined ? { visualMinRegionPixels } : {}),
     };
   }
 
@@ -794,5 +810,6 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     ...(storageState !== undefined ? { storageState } : {}),
     ...(headers !== undefined ? { headers } : {}),
     ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(visualMinRegionPixels !== undefined ? { visualMinRegionPixels } : {}),
   };
 }

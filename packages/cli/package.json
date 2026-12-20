@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
     "@ui-review-kit/core": "workspace:*",
     "tsup": "^9.0.0",
     "vitest": "^5.1.2"

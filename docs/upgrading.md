@@ -1,8 +1,15 @@
 # Choose a version
 
-## Upgrade to 0.7.0
+## Upgrade to 0.7.1
 
-Run `pnpm add -D ui-review-kit@0.7.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.1` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+- Keep the previous [page review](audit.md) if a viewport fails. A successful rerun removes surplus audit images from the previous report. Give concurrent runs separate output folders.
+- Check each viewport for a warning if network requests or fonts take longer than three seconds. Read the error hint on exit 2 before you retry.
+- Review long screenshots with the keyboard and open online rule guides from the [offline report](audit.md#navigate-the-offline-report).
+- Recheck [component policies](agents.md#check-a-design-policy) after you refresh the helper. A nested JSX member can now return `unverified`. The typography check uses rendered lines and the report lists up to 20 design observations per viewport.
+
+## Features from 0.7.0
 
 - Run [a page review](audit.md) to check accessibility with axe and inspect design observations in an offline report. The new command adds the axe Playwright adapter as a runtime dependency.
 - Check [failed scenario steps](auth.md#compare-roles-and-interactions) by build and role. The JSON includes a recovery hint.

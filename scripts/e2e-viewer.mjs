@@ -25,7 +25,8 @@ const WINDOW_SIZES = [
   { width: 1024, height: 768 },
   { width: 768, height: 900 },
 ];
-const MANY_ROUTES = Array.from({ length: 30 }, (_, index) => `/item-${index}`);
+const large = process.argv.includes('--large');
+const MANY_ROUTES = Array.from({ length: large ? 100 : 30 }, (_, index) => `/item-${index}`);
 
 function page(body, extraHead = '') {
   return `<!doctype html><html><head><meta charset="utf-8"><title>fixture</title><style>body{margin:0;font-family:sans-serif}${extraHead}</style></head><body>${body}</body></html>`;
@@ -330,6 +331,8 @@ try {
   ];
 
   for (const scenario of scenarios) {
+    if (large && scenario.name !== 'many-regressions') continue;
+    const started = performance.now();
     const outDir = path.join(tempDir, scenario.name);
     const run = await runCli([
       '--base',
@@ -345,6 +348,16 @@ try {
     const report = JSON.parse(readFileSync(path.join(outDir, 'report.json'), 'utf8'));
     assert.equal(report.summary.status, scenario.status, `${scenario.name}: summary status`);
     const html = readFileSync(path.join(outDir, 'report.html'), 'utf8');
+    if (large) {
+      assert.equal(report.results.length, 200);
+      console.log(
+        JSON.stringify({
+          checks: report.results.length,
+          htmlBytes: Buffer.byteLength(html),
+          captureAndReadMs: Math.round(performance.now() - started),
+        }),
+      );
+    }
     assert.ok(!/<link[^>]+href="https?:/i.test(html), `${scenario.name}: external stylesheet`);
     assert.ok(!/<script[^>]+src=/i.test(html), `${scenario.name}: external script`);
 

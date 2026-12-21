@@ -41,6 +41,12 @@ The source test traces aliases and cycles. Check the active theme and [CSS fallb
 
 A quiet network can precede the final render. Follow [Playwright's guidance on readiness](https://playwright.dev/docs/api/class-page#page-wait-for-load-state) and check [image decoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode) before capture. For more examples, see the [study of visual test instability](https://www.sciencedirect.com/science/article/abs/pii/S0164121226000609).
 
+## Check large reports
+
+Run `node scripts/e2e-viewer.mjs --large` after the build. The CLI compares 100 local routes at two viewport sizes. The test checks all 200 entries, opens the report offline and exercises keyboard navigation and route selection. It prints the HTML size in bytes and the elapsed time through capture and file reads. Viewer interaction time is separate from this measurement.
+
+Start the CI workflow manually to run this check twice after the standard suite. Each run creates a new report. A failure stops the job. Push and pull request runs keep the 30-route fixture.
+
 ## Measure screenshot comparisons
 
 Run `pnpm --filter @ui-review-kit/core test visual-diff` to check decode counts, mask totals and alternate encodings. The [PNG specification](https://www.w3.org/TR/png/) describes the lossless filters that allow different files to represent the same pixels.

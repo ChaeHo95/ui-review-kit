@@ -1,10 +1,14 @@
 # Choose a version
 
-## Upgrade to 0.7.9
+## Upgrade to 0.7.10
 
-Run `pnpm add -D ui-review-kit@0.7.9` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.10` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
 
-Regenerate [comparison reports](reports.md) to use the updated offline viewer. On phones, the tabs show counts below their labels and the Network table keeps the result next to the status codes. Number shortcuts move focus with the selected tab when you work in the detail pane.
+Regenerate [comparison reports](reports.md) to use the faster offline viewer. When you switch detail tabs, the viewer reuses the route list and skips repeated validation of the same report. Existing HTML files keep their embedded viewer.
+
+## Fixes in 0.7.9
+
+On phones, the tabs show counts below their labels and the Network table keeps the result next to the status codes. Number shortcuts move focus with the selected tab when you work in the detail pane.
 
 ## Fixes in 0.7.8
 

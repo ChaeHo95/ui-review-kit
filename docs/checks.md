@@ -38,6 +38,8 @@ The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when 
 
 A `--mask` selector hides its elements with a gray box in both screenshots. The comparison ignores the masked rectangles of both sides, so an element that exists on only one side does not count as a change. A selector that is not valid CSS stops the run with an error. `visual.ignoredPixels` reports how many pixels the masks excluded. Masked pixels are left out of `diffRatio` and `overlapDiffRatio`, so a large mask does not dilute a change in the rest of the page.
 
+When both PNG files contain identical bytes, the comparison decodes the image once and produces a transparent diff. The report still counts masked pixels. If the files differ, the comparison checks the pixels. Two encodings of the same image can produce a zero diff.
+
 ## Layout and console
 
 A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken.

@@ -53,6 +53,39 @@ function decodeDataUrlPng(dataUrl: string): PNG {
 }
 
 describe('visual-diff', () => {
+  it('decodes equal PNG bytes once and preserves mask accounting', () => {
+    const base = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
+    const head = Buffer.from(base);
+    const read = vi.spyOn(PNG.sync, 'read');
+    try {
+      const result = compareScreenshots(base, head, {
+        ignoreRects: [{ x: 2, y: 3, width: 4, height: 2 }],
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(result.ignoredPixels).toBe(8);
+      expect(result.headDataUrl).toBe(result.baseDataUrl);
+      expect(result.changed).toBe(false);
+      expect(decodeDataUrlPng(result.diffDataUrl).data.every((byte) => byte === 0)).toBe(true);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('preserves distinct encodings of the same pixels', () => {
+    const base = createSolidPngBuffer(32, 32, [1, 2, 3, 255]);
+    const head = PNG.sync.write(PNG.sync.read(base), { deflateLevel: 0, filterType: 0 });
+    expect(head.equals(base)).toBe(false);
+    const result = compareScreenshots(base, head);
+    expect(result.diffPixels).toBe(0);
+    expect(result.headDataUrl).toBe(`data:image/png;base64,${head.toString('base64')}`);
+    expect(result.baseDataUrl).not.toBe(result.headDataUrl);
+  });
+
+  it('still rejects matching invalid PNG bytes', () => {
+    const bad = Buffer.from('invalid');
+    expect(() => compareScreenshots(bad, Buffer.from(bad))).toThrow('Failed to decode base');
+  });
+
   it('encodes only the mask when neither screenshot needs padding', () => {
     const input = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
     const write = vi.spyOn(PNG.sync, 'write');

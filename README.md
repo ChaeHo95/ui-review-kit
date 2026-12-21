@@ -13,7 +13,7 @@ Check a web page for layout problems, console errors, and failed requests in Chr
 Use Node.js 20 or later and pnpm. In your project, install the CLI and Chromium. Replace the URL with your app's address.
 
 ```bash
-pnpm add -D ui-review-kit@0.6.0
+pnpm add -D ui-review-kit@0.7.0
 pnpm exec urk --version
 pnpm dlx playwright install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /
@@ -21,6 +21,8 @@ pnpm exec urk inspect http://127.0.0.1:3000 --routes /
 
 > **Results**
 > Read the findings in your terminal and open `.ui-review-kit/images/` to check the desktop and mobile screenshots. `urk` is short for `ui-review-kit`.
+
+For an [accessibility and design review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md), run `pnpm exec urk audit http://127.0.0.1:3000`. Open `.ui-review-kit/audit.html` to see the screenshots, axe results and manual checklist.
 
 ## Compare two builds
 
@@ -49,7 +51,7 @@ Open `.ui-review-kit/report.html` and select a route and viewport. The overlay h
 
 | I want to                                                       | Read                                                                                                     |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Check accessibility and visual hierarchy (source build)         | [Page review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md)                         |
+| Check accessibility and visual hierarchy                        | [Page review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md)                         |
 | Understand a change or compare report history                   | [Reports and examples](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md)              |
 | Compare a Git branch, set routes, or reuse a configuration      | [CLI reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md)                         |
 | Compare guest and member screens after clicks                   | [Sign-in states and roles](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md)             |

@@ -1,9 +1,9 @@
 # Review accessibility and design
 
-Use the current source build until the next release. Run the command from the workspace root after `pnpm run build`. Start the app first.
+[Install the CLI and Chromium](../README.md#check-a-running-app), then start your app. Replace the URL with the page you want to review.
 
 ```bash
-node packages/cli/dist/index.js audit http://localhost:3000/pricing \
+pnpm exec urk audit http://localhost:3000/pricing \
   --viewports desktop,mobile --out review/pricing --json
 ```
 

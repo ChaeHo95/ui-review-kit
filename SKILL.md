@@ -147,6 +147,8 @@ Use the helper only in a trusted checkout. It loads the project's installed Type
 
 If the project supplies a design policy, run the helper with `HEAD --policy policy.json` and check the returned source locations against visible IDs. Keep unresolved bindings separate from mismatches. See the [policy format](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#check-a-design-policy).
 
+The token list includes referenced aliases and fallback candidates. Confirm which branch the browser used before you recommend a change.
+
 Write a review table from `tokens` and `components` without asking the user to locate the files. Include one row per relevant token or control with its declaration or import, use sites, rendered evidence, verdict and recommended action. Group repeated uses. Verify every candidate against the project rules before you call it a violation. Distinguish a confirmed match, a confirmed deviation and an unverified candidate. Keep the raw inventory local.
 
 1. Read the project's design guidelines and the changed files. Locate the theme definitions, token aliases, shared component exports and relevant examples. Use the project's own conventions to decide which values and controls require reuse.

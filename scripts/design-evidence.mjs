@@ -105,6 +105,8 @@ export function collectEvidence(root, base, ts, rules) {
   ]);
   const report = { revision, files: [], tokens: [], components: [], unverified: [] };
   const tokens = new Map();
+  const aliases = new Map();
+  const relevant = new Set();
   const candidates = new Set([...files('ls-files', '-z', '--', '*.css'), ...changed]);
   const ids = rules && new Set(rules.map((rule) => rule.id));
   if (ids) {
@@ -131,27 +133,38 @@ export function collectEvidence(root, base, ts, rules) {
         (m) => m.replace(/[^\n]/g, ' '),
       );
       let line = 1,
-        offset = 0;
+        offset = 0,
+        owner;
       for (const match of css.matchAll(
-        /(?<![\w-])(--[\w-]+)\s*:|(?<![\w-])[vV][aA][rR]\(\s*(--[\w-]+)/g,
+        /(?<=[{};])\s*(--[\w\u0080-\uFFFF-]+)\s*:|(?<![\w\u0080-\uFFFF-])[vV][aA][rR]\(\s*(--[\w\u0080-\uFFFF-]+)|[{};]/g,
       )) {
-        line += css.slice(offset, match.index).split('\n').length - 1;
-        offset = match.index;
         const name = match[1] ?? match[2];
-        if (!tokens.has(name))
-          tokens.set(name, { name, definitions: [], uses: [], touched: false });
+        if (!name) {
+          owner = undefined;
+          continue;
+        }
+        const index = match.index + (match[1] ? match[0].indexOf(name) : 0);
+        for (; offset < index; offset++) if (css[offset] === '\n') line++;
+        if (!tokens.has(name)) tokens.set(name, { name, definitions: [], uses: [] });
         const entry = tokens.get(name);
-        entry.touched ||= touched;
+        if (touched) relevant.add(name);
         entry[match[1] ? 'definitions' : 'uses'].push(file + ':' + line);
+        if (match[1]) owner = name;
+        else if (owner) {
+          if (!aliases.has(owner)) aliases.set(owner, new Set());
+          aliases.get(owner).add(name);
+        }
       }
     } else if (/\.[jt]sx?$/.test(file)) {
       if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
       else report.unverified.push(file + ' needs the project TypeScript parser');
     } else report.unverified.push(file + ' needs manual source inspection');
   }
-  for (const { name, definitions, uses, touched } of tokens.values()) {
-    if (touched) report.tokens.push({ name, definitions, uses });
+  // Set iteration visits new references once, even when aliases form a cycle.
+  for (const name of relevant) {
+    for (const referenced of aliases.get(name) ?? []) relevant.add(referenced);
   }
+  for (const entry of tokens.values()) if (relevant.has(entry.name)) report.tokens.push(entry);
   return report;
 }
 

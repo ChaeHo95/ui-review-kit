@@ -31,6 +31,8 @@ In a trusted Git checkout, the agent can run the source helper to collect CSS cu
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
+The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. It records candidate definitions and references from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
+
 The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Use these limits to decide what you can report.
 
 | Evidence                   | What to verify                                                                                                                      |

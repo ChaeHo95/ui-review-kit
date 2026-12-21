@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { waitForRegistry } from './wait-for-registry.mjs';
 import { checkCli, checkFiles, checkReadme } from './verify-published.mjs';
 
 test('requires the exact package version even when help succeeds', () => {
@@ -44,4 +45,67 @@ test('verifies the published README after resolving the package image links', ()
   assert.doesNotThrow(() => checkReadme(local, published));
   assert.throws(() => checkReadme(local, local), /README/);
   assert.throws(() => checkReadme(local, 'outdated'), /README/);
+});
+
+function registryFixture(headStatus = 200) {
+  let elapsed = 0;
+  const calls = [];
+  return {
+    calls,
+    now: () => elapsed,
+    pause: async (ms) => {
+      elapsed += ms;
+    },
+    log: () => {},
+    request: async (url, init) => {
+      calls.push([url, init.method]);
+      if (init.method === 'HEAD') return { status: headStatus };
+      return {
+        status: 200,
+        json: async () => ({
+          versions: elapsed >= 540000 ? { '0.7.1': { version: '0.7.1' } } : {},
+        }),
+      };
+    },
+  };
+}
+
+test('waits through a nine-minute publication delay and checks the exact tarball', async () => {
+  const probe = registryFixture();
+  await waitForRegistry('0.7.1', probe);
+  assert.equal(probe.now(), 540000);
+  assert.deepEqual(probe.calls.at(-1), [
+    'https://registry.npmjs.org/ui-review-kit/-/ui-review-kit-0.7.1.tgz',
+    'HEAD',
+  ]);
+});
+
+test('bounds missing tarball retries and rejects permanent responses immediately', async () => {
+  const delayed = registryFixture(404);
+  await assert.rejects(waitForRegistry('0.7.1', delayed), /not available/);
+  assert.equal(delayed.now(), 900000);
+  const denied = registryFixture();
+  let calls = 0;
+  denied.request = async () => {
+    calls++;
+    return { status: 403 };
+  };
+  await assert.rejects(waitForRegistry('0.7.1', denied), /403/);
+  assert.equal(calls, 1);
+  await assert.rejects(waitForRegistry('latest', denied), /version/i);
+  assert.equal(calls, 1);
+});
+
+test('retries only transient registry failures before a successful lookup', async () => {
+  const probe = registryFixture();
+  const responses = [404, 429, 503, 'timeout', 'network', 200];
+  probe.request = async (_url, { method }) => {
+    if (method === 'HEAD') return { status: 200 };
+    const status = responses.shift();
+    if (status === 'timeout') throw new DOMException('deadline', 'TimeoutError');
+    if (status === 'network') throw new TypeError('fetch failed');
+    return { status, json: async () => ({ versions: { '0.7.1': { version: '0.7.1' } } }) };
+  };
+  await waitForRegistry('0.7.1', probe);
+  assert.equal(probe.now(), 150000);
 });

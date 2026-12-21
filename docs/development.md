@@ -44,3 +44,9 @@ pnpm --filter ui-review-kit pack --dry-run
 To [report a bug](https://github.com/chaeho95/ui-review-kit/issues/new), include the CLI version, operating system, Node.js version, a minimal reproduction and the expected and actual results. Replace private URLs and account data with test values. Keep authentication files, headers and private screenshots out of public issues. Review reports before you attach them.
 
 [Back to the guides](../README.md#guides)
+
+## Verify a published version
+
+The Verify published CLI workflow waits up to 15 minutes for the exact version and its tarball on npm. It checks every 30 seconds and retries temporary network failures. It runs installation and browser checks once after both resources are available.
+
+If publication succeeds but verification fails, check the failed step. Rerun only Verify published CLI with the same version after the registry catches up. Investigate installation or browser errors before you retry. Keep the existing tag and published version.

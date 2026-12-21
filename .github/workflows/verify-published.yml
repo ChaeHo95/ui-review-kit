@@ -19,7 +19,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,17 +28,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - name: Wait for npm metadata and tarball
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/wait-for-registry.mjs "$VERSION"
       - name: Install and check the exact published version
         env:
           VERSION: ${{ inputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in {1..12}; do
-            echo "Registry check ${attempt}/12 for ui-review-kit@${VERSION}"
-            if node scripts/verify-published.mjs "$VERSION" --browser; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 12 ]; then sleep 15; fi
-          done
-          exit 1
+        run: node scripts/verify-published.mjs "$VERSION" --browser

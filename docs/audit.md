@@ -29,13 +29,13 @@ The default policy returns 0 after a successful run. Add `--fail-on accessibilit
 
 ## Review design decisions
 
-| Observation           | When to inspect the screenshot                                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Heading scale         | The first visible H1 is at most the font size of the first visible paragraph with at least 80 characters.                        |
-| Line spacing          | A paragraph of at least 80 characters spans about two lines or more and has a numeric line height below 1.3 times its font size. |
-| Alignment and spacing | Four or more visible list items form a vertical stack and their leading edges or vertical gaps vary by at least 8 CSS pixels.    |
+| Observation           | When to inspect the screenshot                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Heading scale         | The first visible H1 is at most the font size of the first visible paragraph with at least 80 characters.                         |
+| Line spacing          | A paragraph of at least 80 characters has text on at least two lines and has a numeric line height below 1.3 times its font size. |
+| Alignment and spacing | Four or more visible list items form a vertical stack and their leading edges or vertical gaps vary by at least 8 CSS pixels.     |
 
-Treat each observation as a prompt. Compare the primary action, visual hierarchy, rhythm and grouping with the design brief and shared components. Record the viewport, evidence, expected result and decision. An intentional indent can explain a difference. The report samples observations and gives no aesthetic score.
+Treat each observation as a prompt. Compare the primary action, visual hierarchy, rhythm and grouping with the design brief and shared components. Record the viewport, evidence, expected result and decision. An intentional indent can explain a difference. The report lists up to 20 observations per viewport and gives no aesthetic score.
 
 ## Finish the review in the live app
 

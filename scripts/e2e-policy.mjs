@@ -76,6 +76,20 @@ test('checks a project policy against a live page and a static JSX import', asyn
   const [bad] = await run(['cancel'], 1);
   assert.equal(bad.component, 'fail');
   assert.equal(bad.color, 'fail');
+  if (!process.argv[2] || process.argv[3] === 'patch') {
+    for (const [tag, expected] of [
+      ['Save.Icon', 2],
+      ['UI.Button.Icon', 2],
+      ['UI.Button', 0],
+    ]) {
+      writeFileSync(
+        path.join(cwd, 'Controls.tsx'),
+        `import {Button as Save} from './ui';import * as UI from './ui';const a=<${tag} id="save"/>;`,
+      );
+      const [check] = await run(['save'], expected);
+      assert.equal(check.component, expected === 0 ? 'pass' : 'unverified');
+    }
+  }
   const unknown = await run(['absent', 'duplicate'], 2);
   assert.ok(unknown.every((item) => item.status === 'unverified'));
 });

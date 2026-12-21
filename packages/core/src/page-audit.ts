@@ -38,14 +38,25 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
         'Check whether weight, placement, and spacing make the main heading easy to find.',
       );
     }
+    const spansLines = (p: Element, line: number) => {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      let top: number | undefined;
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height) continue;
+        top ??= rect.top;
+        if (Math.abs(rect.top - top) >= line * 0.9) return true;
+      }
+      return false;
+    };
     for (const p of paragraphs) {
       const line = parseFloat(getComputedStyle(p).lineHeight);
       if (
         line > 0 &&
-        box(p).height >= line * 1.9 &&
         size(p) > 0 &&
         line / size(p) < 1.3 &&
-        (p.textContent?.trim().length ?? 0) >= 80
+        (p.textContent?.trim().length ?? 0) >= 80 &&
+        spansLines(p, line)
       ) {
         add(
           'line-spacing',
@@ -63,9 +74,8 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
       if (rows.length < 4) continue;
       const gaps = rows.slice(1).map((r, i) => Math.round(r.top - rows[i].bottom));
       if (gaps.some((gap) => gap < 0)) continue;
-      const edges = rows.map((r) =>
-        Math.round(getComputedStyle(list).direction === 'rtl' ? r.right : r.left),
-      );
+      const rtl = getComputedStyle(list).direction === 'rtl';
+      const edges = rows.map((r) => Math.round(rtl ? r.right : r.left));
       for (const [id, values] of [
         ['alignment', edges],
         ['spacing', gaps],
@@ -80,8 +90,8 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
             (id === 'alignment' ? 'Leading edges' : 'Vertical gaps') + ' vary by ' + spread + 'px',
             'Check whether the difference communicates grouping or needs alignment.',
           );
+        if (notes.length >= 20) return notes;
       }
-      if (notes.length >= 20) break;
     }
     return notes;
   });

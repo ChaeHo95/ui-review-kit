@@ -93,7 +93,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
             [
               fileURLToPath(new URL(fixture, import.meta.url)),
               installed,
-              ...(fixture === 'e2e-audit.mjs' && version !== '0.7.0' ? ['patch'] : []),
+              ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-policy.mjs') &&
+              (major > 0 || minor > 7 || (minor === 7 && version !== '0.7.0'))
+                ? ['patch']
+                : []),
               ...(fixture === 'e2e-scenario.mjs' && (major > 0 || minor >= 7)
                 ? ['diagnostics']
                 : []),

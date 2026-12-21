@@ -44,6 +44,16 @@ function collectJsx(ts, file, text, report, ids) {
       const symbol = checker.getSymbolAtLocation(root);
       const binding = symbol && bindings.get(symbol);
       if (ids) {
+        const directMember =
+          ts.isPropertyAccessExpression(node.tagName) &&
+          node.tagName.expression === root &&
+          binding?.imported === '*';
+        const component =
+          node.tagName === root
+            ? binding
+            : directMember
+              ? { ...binding, imported: node.tagName.name.text }
+              : undefined;
         // The last id or spread determines whether a static id is reliable.
         const attrs = node.attributes.properties;
         for (let i = attrs.length - 1; i >= 0; i--) {
@@ -54,10 +64,14 @@ function collectJsx(ts, file, text, report, ids) {
           const value = init && ts.isJsxExpression(init) ? init.expression : init;
           if (value && ts.isStringLiteral(value) && ids.has(value.text)) {
             report.elements.push({
-              ...binding,
+              ...component,
               id: value.text,
               at: at(node),
-              kind: binding ? 'import' : /^[a-z]/.test(name) ? 'native' : undefined,
+              kind: component
+                ? 'import'
+                : node.tagName === root && /^[a-z]/.test(name)
+                  ? 'native'
+                  : undefined,
             });
           }
           break;

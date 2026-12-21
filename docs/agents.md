@@ -31,7 +31,7 @@ In a trusted Git checkout, the agent can run the source helper to collect CSS cu
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
-The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. It records candidate definitions and references from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
+The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. For definitions in edited files, it also lists aliases that depend on them and where those aliases appear. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
 
 The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Use these limits to decide what you can report.
 
@@ -66,7 +66,7 @@ Install the CLI and TypeScript in the target Git project and copy the matching g
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs HEAD --policy policy.json
 ```
 
-Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. The helper recognizes named aliases and a direct namespace export such as `UI.Button`. A nested component such as `Button.Icon`, a dynamic ID, a duplicate match or an unresolved binding requires manual review.
+Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. An ID can use a quoted string, a template literal without substitutions, parentheses or a TypeScript `as const` assertion. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. The color check uses the target element's color scheme for `light-dark()`. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. The helper recognizes named aliases and a direct namespace export such as `UI.Button`. A nested component such as `Button.Icon`, a dynamic ID, a duplicate match or an unresolved binding requires manual review.
 
 The helper waits up to three seconds for all targets together. A missing, transparent or duplicate target stays `unverified`. A redirect to another origin or path stops the check. Verify the role in the live app if the sign-in screen uses the same address.
 

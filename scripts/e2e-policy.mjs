@@ -37,6 +37,12 @@ test('checks a project policy against a live page and a static JSX import', asyn
   );
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/theme') {
+      res.end(
+        '<style>span { color-scheme: light } #save { color-scheme: dark; --accent: var(--missing, light-dark(red, blue)); color: var(--accent) }</style><button id="save">Save</button>',
+      );
+      return;
+    }
     if (['/late', '/role', '/hidden'].includes(req.url)) {
       res.end(
         `<style>:root{--primary:#123456;--accent:var(--missing,var(--primary))}button{color:var(--accent)}</style><main></main><script>setTimeout(()=>{${req.url === '/role' ? "history.replaceState({},'', '/login');" : ''}document.querySelector('main').innerHTML='<button id="save" style="opacity:${req.url === '/hidden' ? 0 : 1}">Save</button>'},${req.url === '/hidden' ? 0 : 450})</script>`,
@@ -84,6 +90,10 @@ test('checks a project policy against a live page and a static JSX import', asyn
   }
   const [ok] = await run(['save'], 0);
   assert.deepEqual(ok.locations, ['Controls.tsx:2']);
+  if (!process.argv[2] || process.argv.includes('theme')) {
+    const [themed] = await run(['save'], 0, '/theme');
+    assert.equal(themed.color, 'pass');
+  }
   const [bad] = await run(['cancel'], 1);
   assert.equal(bad.component, 'fail');
   assert.equal(bad.color, 'fail');

@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.11
+## Upgrade to 0.7.12
 
-Run `pnpm add -D ui-review-kit@0.7.11` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.12` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Rerun [role checks](auth.md) for apps that use hash routes. A change such as `#/workspace` to `#/sign-in` adds a warning to captures and audits. The [design policy helper](agents.md#check-a-design-policy) stops if the hash route changes. It also checks `currentColor` against the correct reference color and recognizes literal JSX IDs inside TypeScript `satisfies` expressions.
+
+## Fixes in 0.7.11
 
 Check the [MCP connection](agents.md#connect-an-mcp-client) after you restart. The tools now name the fields to change when you [retry a failed call](agents.md#retry-a-failed-tool-call). The image tool reads each PNG once per overlay or crop request. Existing reports and screenshots still work.
 

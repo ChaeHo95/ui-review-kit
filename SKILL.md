@@ -38,17 +38,17 @@ For a single-server check, call `inspect_url` with these arguments.
 }
 ```
 
-If the client has no MCP connection, run the corresponding command in a terminal. These examples assume Chromium is installed and the project uses pnpm. Check `pnpm exec urk --version` before you start. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.7.9`. Otherwise, use the pinned commands below.
+If the client has no MCP connection, run the corresponding command in a terminal. These examples assume Chromium is installed and the project uses pnpm. Check `pnpm exec urk --version` before you start. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.7.10`. Otherwise, use the pinned commands below.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.9 inspect http://127.0.0.1:3000 \
+pnpm dlx ui-review-kit@0.7.10 inspect http://127.0.0.1:3000 \
   --routes /pricing --viewports mobile --out .ui-review-kit/pricing --json
 ```
 
 For two servers, pass both URLs.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.9 \
+pnpm dlx ui-review-kit@0.7.10 \
   --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 \
   --routes /pricing --no-open --json
 ```
@@ -56,7 +56,7 @@ pnpm dlx ui-review-kit@0.7.9 \
 For a Vite project with a `dev` script, compare the working tree with a local Git ref.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.9 \
+pnpm dlx ui-review-kit@0.7.10 \
   --base-ref main \
   --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
   --routes /pricing --no-open --json
@@ -113,7 +113,7 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 | `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                                                                                                                                                          |
 | `SERVER_START_FAILED` | Read the server output. Check the Git ref, package directory, port and readiness path. Use `--base-setup-cmd` if the base package needs its own dependencies.                                                                                    |
 | `CONFIG_ERROR`        | Check JSON keys and types. Keep `baseRef` separate from `base` and `head`. Use `--no-config` to isolate CLI options.                                                                                                                             |
-| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.7.9 --help`.                                                                                                                                                                              |
+| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.7.10 --help`.                                                                                                                                                                             |
 | `RUNTIME_ERROR`       | Read `error.hint`. A message that starts with `Failed to capture` means the page loaded but a web font or script never finished: check the page, or raise `--timeout`. Otherwise check the reported cause and output directory before you retry. |
 
 ## Review sign-in and role-specific screens

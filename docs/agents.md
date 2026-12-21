@@ -84,13 +84,15 @@ agy mcp add ui-review-kit "$(node -p 'process.execPath')" "$(node -p "require('n
 agy mcp list
 
 # Codex CLI
-codex mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+codex mcp add ui-review-kit -- "$(node -p 'process.execPath')" "$(node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')")" mcp
+codex mcp get ui-review-kit
 
 # Claude Code
-claude mcp add ui-review-kit -- pnpm exec ui-review-kit mcp
+claude mcp add ui-review-kit -- "$(node -p 'process.execPath')" "$(node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')")" mcp
+claude mcp get ui-review-kit
 ```
 
-In Antigravity CLI, check that `agy mcp list` shows `ui-review-kit` as enabled. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
+Check the command and arguments in Codex, the connection status in Claude Code or the enabled state in Antigravity CLI. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
 
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 
@@ -117,6 +119,12 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.10/SKILL.md) for the repair loop and error codes.
+
+## Retry a failed tool call
+
+If the client rejects an argument, check the tool schema. For a tool error, read the first text block for `code`, `message` and `hint`. Correct the cause and repeat one route at one viewport before you expand the check.
+
+For `compare_git_ref`, verify `cwd`, `serveCmd` and `readyPath` first. The server startup limit is `readyTimeout` (30000 ms). Each page has a separate `timeout` (15000 ms). Allow enough time in the client for setup, startup and all captures. If the client stops waiting, confirm the previous run has finished before you reuse its output directory.
 
 ## Share a read-only report
 

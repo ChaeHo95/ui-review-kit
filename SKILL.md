@@ -107,6 +107,8 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 ## Recover from an execution error
 
+For MCP, read `code`, `message` and `hint` in the first error text block. Use the tool fields `timeout`, `readyTimeout` and `baseSetupCmd` for page capture, server startup and base setup. Retry one route and viewport first. Use the CLI flags below for shell commands.
+
 | Code                  | Next step                                                                                                                                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BROWSER_MISSING`     | Run `pnpm dlx playwright install chromium` in the CLI environment.                                                                                                                                                                               |

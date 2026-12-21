@@ -83,7 +83,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (browser) {
       await checkAgentReview(cwd);
       if (workflows)
-        for (const fixture of ['e2e-policy.mjs', 'e2e-scenario.mjs']) {
+        for (const fixture of [
+          'e2e-policy.mjs',
+          'e2e-scenario.mjs',
+          ...(major > 0 || minor >= 7 ? ['e2e-audit.mjs'] : []),
+        ]) {
           execFileSync(
             process.execPath,
             [fileURLToPath(new URL(fixture, import.meta.url)), installed],

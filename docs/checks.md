@@ -1,5 +1,7 @@
 # What the checks measure
 
+Use the [page review guide](audit.md) for accessibility checks and design observations.
+
 ## Screenshots
 
 Chromium captures the full page at a device scale factor of 1 with the light color scheme. Before the capture, the collector does the following:

@@ -126,7 +126,7 @@ function parseRoutes(raw: string): string[] {
   return [...new Set(parts.map(normalizeRoute))];
 }
 
-function parseViewports(raw: string): ViewportPreset[] {
+export function parseViewports(raw: string): ViewportPreset[] {
   const parts = raw
     .split(',')
     .map((item) => item.trim())

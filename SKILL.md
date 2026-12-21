@@ -13,6 +13,10 @@ For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/re
 
 For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#share-a-read-only-report), call `get_review_summary` first. Request one image by index with `get_visual_diff`. Use the local CLI or stdio server for a new run.
 
+## Review accessibility and design
+
+Check that the CLI help lists `audit`. Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
+
 ## Choose a check
 
 | Available inputs     | MCP tool          | Required input                                                                          |

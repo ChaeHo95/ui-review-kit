@@ -1,5 +1,7 @@
 # CLI and configuration
 
+Use the [page review guide](audit.md) for accessibility checks and design observations.
+
 ## Compare your working tree with Git
 
 Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.

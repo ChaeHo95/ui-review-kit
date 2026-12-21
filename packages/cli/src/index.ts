@@ -1,6 +1,7 @@
 import { serveReport } from './report-http.js';
 import { runHistory } from './history.js';
 import { runScenario } from './scenario.js';
+import { runAudit } from './audit.js';
 import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -42,6 +43,8 @@ export function formatHelp(): string {
   return [
     'Usage: ui-review-kit --base <url> --head <url> [options]',
     '       ui-review-kit --base-ref <ref> --serve-cmd <cmd> [options]',
+    '       ui-review-kit audit <url> [--out DIR] [--viewports LIST] [--storage-state FILE]',
+    '                           [--fail-on none|accessibility] [--json]',
     '       ui-review-kit inspect <url> [options]',
     '       ui-review-kit scenario FILE --out DIR',
     '       ui-review-kit history OLD.json NEW.json [MORE.json...]',
@@ -50,6 +53,7 @@ export function formatHelp(): string {
     'Alias: urk',
     '',
     'Subcommands:',
+    '  audit <url>              Check accessibility with axe and review design observations.',
     '  mcp-http FILE --port N   Share a saved report on loopback. Set UI_REVIEW_KIT_MCP_TOKEN.',
     '  history FILE FILE ...    Compare saved reports in argument order and print JSON trends.',
     '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
@@ -273,6 +277,7 @@ export async function runCli(
   if (argv[0] === 'mcp-http') return serveReport(argv, io, CLI_VERSION);
   if (argv[0] === 'history') return runHistory(argv.slice(1), io);
   if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
+  if (argv[0] === 'audit') return runAudit(argv.slice(1), io);
   const jsonRequested = argv.includes('--json');
 
   let parsed;

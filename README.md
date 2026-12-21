@@ -49,6 +49,7 @@ Open `.ui-review-kit/report.html` and select a route and viewport. The overlay h
 
 | I want to                                                       | Read                                                                                                     |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Check accessibility and visual hierarchy (source build)         | [Page review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md)                         |
 | Understand a change or compare report history                   | [Reports and examples](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md)              |
 | Compare a Git branch, set routes, or reuse a configuration      | [CLI reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md)                         |
 | Compare guest and member screens after clicks                   | [Sign-in states and roles](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md)             |

@@ -1,0 +1,88 @@
+import type { Page } from 'playwright';
+
+export type DesignObservation = { id: string; selector: string; evidence: string; review: string };
+
+export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
+  return page.evaluate(() => {
+    const notes: DesignObservation[] = [];
+    const box = (el: Element) => el.getBoundingClientRect();
+    const visible = (el: Element) =>
+      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+      box(el).width > 0 &&
+      box(el).height > 0;
+    const selector = (el: Element) => {
+      const parts: string[] = [];
+      for (
+        let node: Element | null = el;
+        node && node !== document.body;
+        node = node.parentElement
+      ) {
+        const index = node.parentElement
+          ? Array.from(node.parentElement.children).indexOf(node) + 1
+          : 1;
+        parts.unshift(node.localName + ':nth-child(' + index + ')');
+      }
+      return parts.join(' > ') || 'body';
+    };
+    const add = (id: string, el: Element, evidence: string, review: string) =>
+      notes.push({ id, selector: selector(el), evidence, review });
+    const paragraphs = Array.from(document.querySelectorAll('p')).filter(visible);
+    const heading = Array.from(document.querySelectorAll('h1')).find(visible);
+    const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
+    const body = paragraphs.find((p) => (p.textContent?.trim().length ?? 0) >= 80);
+    if (heading && body && size(heading) <= size(body)) {
+      add(
+        'heading-scale',
+        heading,
+        'Heading ' + size(heading) + 'px, body ' + size(body) + 'px',
+        'Check whether weight, placement, and spacing make the main heading easy to find.',
+      );
+    }
+    for (const p of paragraphs) {
+      const line = parseFloat(getComputedStyle(p).lineHeight);
+      if (
+        line > 0 &&
+        box(p).height >= line * 1.9 &&
+        size(p) > 0 &&
+        line / size(p) < 1.3 &&
+        (p.textContent?.trim().length ?? 0) >= 80
+      ) {
+        add(
+          'line-spacing',
+          p,
+          'Line height ' + line + 'px at ' + size(p) + 'px',
+          'Review reading comfort and space between lines.',
+        );
+        break;
+      }
+    }
+    for (const list of document.querySelectorAll('ul,ol,[role=list]')) {
+      const rows = Array.from(list.children)
+        .filter((el) => el.matches('li,[role=listitem]') && visible(el))
+        .map(box);
+      if (rows.length < 4) continue;
+      const gaps = rows.slice(1).map((r, i) => Math.round(r.top - rows[i].bottom));
+      if (gaps.some((gap) => gap < 0)) continue;
+      const edges = rows.map((r) =>
+        Math.round(getComputedStyle(list).direction === 'rtl' ? r.right : r.left),
+      );
+      for (const [id, values] of [
+        ['alignment', edges],
+        ['spacing', gaps],
+      ] as const) {
+        const spread =
+          values.reduce((max, n) => Math.max(max, n), -Infinity) -
+          values.reduce((min, n) => Math.min(min, n), Infinity);
+        if (spread >= 8)
+          add(
+            id,
+            list,
+            (id === 'alignment' ? 'Leading edges' : 'Vertical gaps') + ' vary by ' + spread + 'px',
+            'Check whether the difference communicates grouping or needs alignment.',
+          );
+      }
+      if (notes.length >= 20) break;
+    }
+    return notes;
+  });
+}

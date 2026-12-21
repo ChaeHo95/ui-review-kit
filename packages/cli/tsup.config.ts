@@ -29,7 +29,14 @@ export default defineConfig({
   target: 'node20',
   clean: true,
   noExternal: ['@ui-review-kit/core'],
-  external: ['playwright', 'pixelmatch', 'pngjs', 'zod', '@modelcontextprotocol/sdk'],
+  external: [
+    '@axe-core/playwright',
+    'playwright',
+    'pixelmatch',
+    'pngjs',
+    'zod',
+    '@modelcontextprotocol/sdk',
+  ],
   banner: {
     js: '#!/usr/bin/env node',
   },

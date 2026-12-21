@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { runReview } from '@ui-review-kit/core';
+import { runReview, ScenarioStepError } from '@ui-review-kit/core';
 import type { CliIo, runCli } from './index.js';
 
 const url = z.url({ protocol: /^https?$/ }).refine((value) => {
@@ -63,6 +63,7 @@ export async function runScenario(
   for (const role of plan.roles) {
     const out = path.resolve(cwd, argv[3], role.name);
     let message = '';
+    let failure: ScenarioStepError['failure'] | undefined;
     const code = await execute(
       [
         '--no-config',
@@ -90,11 +91,30 @@ export async function runScenario(
           message = value;
         },
         stderr: () => {},
-        runReviewFn: (options) => (io.runReviewFn ?? runReview)({ ...options, steps: role.steps }),
+        runReviewFn: async (options) => {
+          try {
+            return await (io.runReviewFn ?? runReview)({ ...options, steps: role.steps });
+          } catch (error) {
+            if (error instanceof ScenarioStepError) failure = error.failure;
+            throw error;
+          }
+        },
       },
     );
     results.push({
       role: role.name,
+      ...(code === 2 && failure
+        ? {
+            failure: {
+              ...failure,
+              hint: {
+                TIMEOUT: 'Check the expected role and page state before this step.',
+                WRONG_ORIGIN: 'Check the sign-in redirect and renew the test state for this build.',
+                STEP_FAILED: 'Check that the CSS selector is valid and matches one element.',
+              }[failure.reason],
+            },
+          }
+        : {}),
       exitCode: code,
       ...(code === 2
         ? { error: 'Check the state file, target page and ordered steps.' }

@@ -120,6 +120,8 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 On npm 0.4.0, check the image directly for sign-in and access notices. Version 0.5.0 also warns about HTTP 401, HTTP 403 and destination changes.
 
+For failed scenarios, check each role for `failure.side`, `failure.step` and `failure.hint`. Confirm the role before you retry a click.
+
 Build a route-by-role table from the product requirements, route guards and test fixtures. Include a guest, a permitted role and a restricted role when the project defines them. Record the expected destination and a visible landmark for each row. Mark expectations without a source as unverified.
 
 1. Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP. Use `--no-config` for a guest CLI run so the project config cannot supply a signed-in state.
@@ -128,6 +130,8 @@ Build a route-by-role table from the product requirements, route guards and test
 4. Give the reviewer the role label, route, viewport, expected and observed screen, warnings, verdict and local evidence path. Use `get_visual_diff` with the matching output folder. If a required fixture is missing or has expired, report that row as unverified. Never substitute a different role.
 
 ## Check design tokens and shared components
+
+Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element.
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
 

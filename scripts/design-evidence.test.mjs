@@ -136,3 +136,21 @@ test('links static JSX ids to rendered tokens and reports uncertain matches', as
     ],
   );
 });
+
+test('respects JSX id overrides and literal expressions', (t) => {
+  const { root, write, git } = fixture(t);
+  write(
+    'Buttons.tsx',
+    `import {Button} from './ui';
+ const a=<Button id="old" {...props}/>;
+ const b=<Button {...props} id={'save'}/>;
+ const c=<Button id="other" id={dynamic}/>;
+ const d=<Button id="prior" id="last"/>;`,
+  );
+  git('add', 'Buttons.tsx');
+  const rules = ['old', 'other', 'save', 'prior', 'last'].map((id) => ({ id }));
+  assert.deepEqual(
+    collectEvidence(root, 'HEAD', ts, rules).elements.map((e) => e.id),
+    ['save', 'last'],
+  );
+});

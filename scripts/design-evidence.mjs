@@ -44,21 +44,23 @@ function collectJsx(ts, file, text, report, ids) {
       const symbol = checker.getSymbolAtLocation(root);
       const binding = symbol && bindings.get(symbol);
       if (ids) {
-        for (const attr of node.attributes.properties) {
-          if (
-            !ts.isJsxAttribute(attr) ||
-            attr.name.getText(tree) !== 'id' ||
-            !attr.initializer ||
-            !ts.isStringLiteral(attr.initializer) ||
-            !ids.has(attr.initializer.text)
-          )
-            continue;
-          report.elements.push({
-            ...binding,
-            id: attr.initializer.text,
-            at: at(node),
-            kind: binding ? 'import' : /^[a-z]/.test(name) ? 'native' : undefined,
-          });
+        // The last id or spread determines whether a static id is reliable.
+        const attrs = node.attributes.properties;
+        for (let i = attrs.length - 1; i >= 0; i--) {
+          const attr = attrs[i];
+          if (ts.isJsxSpreadAttribute(attr)) break;
+          if (attr.name.getText(tree) !== 'id') continue;
+          const init = attr.initializer;
+          const value = init && ts.isJsxExpression(init) ? init.expression : init;
+          if (value && ts.isStringLiteral(value) && ids.has(value.text)) {
+            report.elements.push({
+              ...binding,
+              id: value.text,
+              at: at(node),
+              kind: binding ? 'import' : /^[a-z]/.test(name) ? 'native' : undefined,
+            });
+          }
+          break;
         }
       }
       if (binding) {

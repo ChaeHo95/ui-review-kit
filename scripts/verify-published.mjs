@@ -90,7 +90,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         ]) {
           execFileSync(
             process.execPath,
-            [fileURLToPath(new URL(fixture, import.meta.url)), installed],
+            [
+              fileURLToPath(new URL(fixture, import.meta.url)),
+              installed,
+              ...(fixture === 'e2e-scenario.mjs' && (major > 0 || minor >= 7)
+                ? ['diagnostics']
+                : []),
+            ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );
         }

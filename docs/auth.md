@@ -48,4 +48,6 @@ Use unique lowercase role names. The state path is relative to the scenario file
 
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. The command ignores the default project config.
 
+When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
+
 [Back to the guides](../README.md#guides)

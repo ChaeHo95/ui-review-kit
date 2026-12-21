@@ -28,7 +28,21 @@ const SCROLL_MAX_STEPS = 60;
 const SCROLL_PAUSE_MS = 100;
 const DRIFT_CHECK_GAP_MS = 250;
 
+export class ScenarioStepError extends Error {
+  constructor(
+    readonly failure: {
+      side: 'base' | 'head';
+      step: number;
+      action: 'click' | 'visible';
+      reason: 'TIMEOUT' | 'WRONG_ORIGIN' | 'STEP_FAILED';
+    },
+  ) {
+    super('Scenario step failed.');
+  }
+}
+
 export type CollectPageOptions = {
+  side?: 'base' | 'head';
   steps?: { action: 'click' | 'visible'; selector: string }[];
   mask?: string[];
   /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
@@ -220,15 +234,27 @@ export async function collectPageSnapshot(
     }
 
     const deadline = Date.now() + timeoutMs;
-    for (const step of options.steps ?? []) {
+    for (const [index, step] of (options.steps ?? []).entries()) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('Scenario timed out.');
-      const element = page.locator('css=' + step.selector);
-      if (step.action === 'click') {
-        if (new URL(page.url()).origin !== new URL(targetUrl).origin)
-          throw new Error('Unexpected origin before scenario click.');
-        await element.click({ timeout: remaining });
-      } else await element.waitFor({ state: 'visible', timeout: remaining });
+      const failed = (reason: ScenarioStepError['failure']['reason']) =>
+        new ScenarioStepError({
+          side: options.side ?? 'base',
+          step: index + 1,
+          action: step.action,
+          reason,
+        });
+      if (remaining <= 0) throw failed('TIMEOUT');
+      if (step.action === 'click' && new URL(page.url()).origin !== new URL(targetUrl).origin)
+        throw failed('WRONG_ORIGIN');
+      try {
+        const element = page.locator('css=' + step.selector);
+        if (step.action === 'click') await element.click({ timeout: remaining });
+        else await element.waitFor({ state: 'visible', timeout: remaining });
+      } catch (error) {
+        throw failed(
+          error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'STEP_FAILED',
+        );
+      }
     }
     await page
       .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })

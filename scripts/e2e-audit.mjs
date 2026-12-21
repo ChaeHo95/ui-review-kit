@@ -26,6 +26,13 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
     if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
+    if (req.url === '/single' || req.url === '/many') {
+      const rows = '<ul><li>A</li><li style="margin:18px 0 0 12px">B</li><li>C</li><li>D</li></ul>';
+      res.end(
+        `<!doctype html><html lang="en"><title>Reading</title><main><h1>Text</h1><p style="font:16px/17px sans-serif;padding:18px;height:60px;white-space:nowrap">${'word '.repeat(9)}<strong>${'word '.repeat(10)}</strong></p>${req.url === '/many' ? '<p style="font:16px/17px sans-serif;width:240px">' + 'text '.repeat(24) + '</p>' + rows.repeat(13) : ''}</main></html>`,
+      );
+      return;
+    }
     const bad = req.url === '/bad';
     res.end(
       `<!doctype html><html lang="en"><title>Page review</title><style>h1{font-size:16px}p{font:18px/19px sans-serif}li{height:20px;margin-bottom:8px}li:nth-child(2){margin-left:14px;margin-bottom:24px}</style><main><h1>Review</h1><p>${'Reading text '.repeat(18)}</p><ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>${bad ? '<button></button><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="private-fixture">' : ''}</main></html>`,
@@ -109,6 +116,13 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   assert.ok(clean.checks[0].design.length > 0);
   assert.equal(clean.checks[0].accessibility.violations.length, 0);
   await invoke('/bad', ['--viewports', 'mobile'], 0);
+  if (current) {
+    const single = await invoke('/single', ['--viewports', 'desktop'], 0);
+    assert.deepEqual(single.checks[0].design, []);
+    const many = await invoke('/many', ['--viewports', 'desktop'], 0);
+    assert.equal(many.checks[0].design.length, 20);
+    assert.equal(many.checks[0].design[0].id, 'line-spacing');
+  }
   await invoke('/denied', [], 2);
   await invoke('/', ['--fail-on', 'wrong'], 2);
 });

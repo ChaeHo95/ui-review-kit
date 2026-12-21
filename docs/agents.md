@@ -64,7 +64,7 @@ Install the CLI and TypeScript in the target Git project and copy the matching g
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs HEAD --policy policy.json
 ```
 
-Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. Dynamic IDs, duplicate matches, and unresolved bindings require manual review.
+Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. The helper recognizes named aliases and a direct namespace export such as `UI.Button`. A nested component such as `Button.Icon`, a dynamic ID, a duplicate match or an unresolved binding requires manual review.
 
 Read `checks[].locations` for source lines and `component` and `color` for separate verdicts. The command exits with 0 for agreement, 1 for a mismatch, or 2 for an incomplete check or execution error. An incomplete check takes precedence.
 

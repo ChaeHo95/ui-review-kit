@@ -352,9 +352,14 @@ export function App({ report }: { report?: ViewerReport }) {
       case '2':
       case '3':
       case '4':
-      case '5':
-        setActiveTab(DETAIL_TABS[Number(event.key) - 1] ?? 'visual');
+      case '5': {
+        const next = DETAIL_TABS[Number(event.key) - 1] ?? 'visual';
+        setActiveTab(next);
+        if (document.activeElement?.closest('.tabs-bar, #detail-panel')) {
+          document.getElementById('tab-' + next)?.focus();
+        }
         break;
+      }
       default:
         return;
     }

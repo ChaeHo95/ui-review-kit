@@ -109,6 +109,8 @@ describe('@ui-review-kit/viewer App', () => {
       ['ArrowRight', 0],
       ['End', 4],
       ['Home', 0],
+      ['5', 4],
+      ['2', 1],
     ] as const) {
       pressKey(key, {}, document.activeElement ?? window);
       expect(document.activeElement).toBe(tabs[index]);

@@ -1,8 +1,14 @@
 # Choose a version
 
-## Upgrade to 0.7.2
+## Upgrade to 0.7.3
 
-Run `pnpm add -D ui-review-kit@0.7.2` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.3` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+- Refresh the [source helper](agents.md#install-the-agent-guide) to trace CSS aliases across files. Confirm which theme and fallback the browser uses.
+- Recheck [component policies](agents.md#check-a-design-policy) for delayed controls. Verify the final page after sign-in and inspect hidden or ambiguous targets marked `unverified`.
+- Check [audit screenshots](audit.md) for images below the viewport. Review image warnings and scroll manually if your app creates content on scroll.
+
+## Fixes in 0.7.2
 
 - Use a separate `--out` directory for each concurrent [page review](audit.md). A second audit now exits with code 2 if the first still owns the folder. Run `pnpm exec urk audit --help` to check the available options.
 - Maintainers can [verify a published version](development.md#verify-a-published-version) separately from publication. The workflow waits for npm before it tests the installed package.

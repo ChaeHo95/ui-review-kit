@@ -27,6 +27,20 @@ Run this command in a third terminal. The demo intentionally fails the compariso
 node packages/cli/dist/index.js --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 --routes /,/pricing --no-open
 ```
 
+## Check rendering changes
+
+After the build, run these checks from the repository root.
+
+```bash
+node --test scripts/design-evidence.test.mjs
+node scripts/e2e-policy.mjs
+node scripts/e2e-audit.mjs
+```
+
+The source test traces aliases and cycles. Check the active theme and [CSS fallback rules](https://www.w3.org/TR/css-variables/) in the browser. The policy test waits for a delayed control. The audit test checks a pixel below the viewport and the warning for a missing image.
+
+A quiet network can precede the final render. Follow [Playwright's guidance on readiness](https://playwright.dev/docs/api/class-page#page-wait-for-load-state) and check [image decoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode) before capture. For more examples, see the [study of visual test instability](https://www.sciencedirect.com/science/article/abs/pii/S0164121226000609).
+
 ## Contribute
 
 Start with the [development guidelines](https://github.com/chaeho95/ui-review-kit/blob/main/AGENTS.md). Fork the repository, create a branch for one change and add a regression test for a bug fix. Use the [pull request template](https://github.com/chaeho95/ui-review-kit/blob/main/.github/pull_request_template.md) to explain what changed, how you tested it and which cases remain unverified.

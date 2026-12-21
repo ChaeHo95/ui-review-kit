@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.8
+## Upgrade to 0.7.9
 
-Run `pnpm add -D ui-review-kit@0.7.8` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.9` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Regenerate [comparison reports](reports.md) to use the updated offline viewer. On phones, the tabs show counts below their labels and the Network table keeps the result next to the status codes. Number shortcuts move focus with the selected tab when you work in the detail pane.
+
+## Fixes in 0.7.8
 
 After you refresh the helper, rerun [design policy checks](agents.md#check-a-design-policy). The helper follows aliases that depend on token definitions in edited files. It recognizes more literal JSX IDs and uses each element's color scheme for `light-dark()`. Confirm the active declaration before you report a mismatch.
 

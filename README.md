@@ -22,7 +22,7 @@ pnpm exec urk inspect http://127.0.0.1:3000 --routes /
 > **Results**
 > Read the findings in your terminal and open `.ui-review-kit/images/` to check the desktop and mobile screenshots. `urk` is short for `ui-review-kit`.
 
-For an [accessibility and design review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md), run `pnpm exec urk audit http://127.0.0.1:3000`. Open `.ui-review-kit/audit.html` to see the screenshots, axe results and manual checklist.
+For an [accessibility and design review](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md), run `pnpm exec urk audit http://127.0.0.1:3000`. Open `.ui-review-kit/audit.html` offline to inspect screenshots, expand axe findings and follow the manual checklist. Add `--fail-on accessibility` to return exit code 1 for violations.
 
 ## Compare two builds
 

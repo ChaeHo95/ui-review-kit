@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.7
+## Upgrade to 0.7.8
 
-Run `pnpm add -D ui-review-kit@0.7.7` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.8` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+After you refresh the helper, rerun [design policy checks](agents.md#check-a-design-policy). The helper follows aliases that depend on token definitions in edited files. It recognizes more literal JSX IDs and uses each element's color scheme for `light-dark()`. Confirm the active declaration before you report a mismatch.
+
+## Fixes in 0.7.7
 
 Review [the final screen for each role](auth.md#verify-the-final-screen). Scenarios with no steps or a final click now add a capture warning to JSON and HTML. Exit codes stay the same. End each role with a `visible` step for an element unique to the expected screen.
 

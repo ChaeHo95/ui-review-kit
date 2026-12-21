@@ -1,8 +1,13 @@
 # Choose a version
 
-## Upgrade to 0.7.1
+## Upgrade to 0.7.2
 
-Run `pnpm add -D ui-review-kit@0.7.1` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.2` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+- Use a separate `--out` directory for each concurrent [page review](audit.md). A second audit now exits with code 2 if the first still owns the folder. Run `pnpm exec urk audit --help` to check the available options.
+- Maintainers can [verify a published version](development.md#verify-a-published-version) separately from publication. The workflow waits for npm before it tests the installed package.
+
+## Fixes in 0.7.1
 
 - Keep the previous [page review](audit.md) if a viewport fails. A successful rerun removes surplus audit images from the previous report. Give concurrent runs separate output folders.
 - Check each viewport for a warning if network requests or fonts take longer than three seconds. Read the error hint on exit 2 before you retry.

@@ -37,6 +37,15 @@ test('checks a project policy against a live page and a static JSX import', asyn
   );
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/current' || req.url === '/hash') {
+      res.end(
+        '<style>body{color:blue}button{--accent:currentColor;color:red;background-color:currentColor}</style><button id="save">Save</button>' +
+          (req.url === '/hash'
+            ? '<script>location.replace("#/login?next=private-fixture")</script>'
+            : ''),
+      );
+      return;
+    }
     if (req.url === '/theme') {
       res.end(
         '<style>span { color-scheme: light } #save { color-scheme: dark; --accent: var(--missing, light-dark(red, blue)); color: var(--accent) }</style><button id="save">Save</button>',
@@ -56,13 +65,13 @@ test('checks a project policy against a live page and a static JSX import', asyn
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  async function run(ids, expected, route = '/') {
+  async function run(ids, expected, route = '/', property = 'color') {
     const rules = ids.map((id) => ({
       id,
       source: './ui',
       imported: 'Button',
       token: '--accent',
-      property: 'color',
+      property,
     }));
     writeFileSync(
       path.join(cwd, 'policy.json'),
@@ -81,7 +90,8 @@ test('checks a project policy against a live page and a static JSX import', asyn
       { cwd, timeout: 25000 },
     ).catch((e) => e);
     assert.equal(response.code ?? 0, expected, response.stderr);
-    if (route === '/role') {
+    if (route === '/role' || route === '/hash#/workspace') {
+      assert.doesNotMatch(response.stderr, /private-fixture/);
       assert.equal(response.stdout, '');
       assert.match(response.stderr, /Design check failed/);
       return;
@@ -93,6 +103,13 @@ test('checks a project policy against a live page and a static JSX import', asyn
   if (!process.argv[2] || process.argv.includes('theme')) {
     const [themed] = await run(['save'], 0, '/theme');
     assert.equal(themed.color, 'pass');
+  }
+  if (!process.argv[2] || process.argv.includes('policy-context')) {
+    const [foreground] = await run(['save'], 1, '/current');
+    assert.equal(foreground.color, 'fail');
+    const [background] = await run(['save'], 0, '/current', 'background-color');
+    assert.equal(background.color, 'pass');
+    await run(['save'], 2, '/hash#/workspace', 'background-color');
   }
   const [bad] = await run(['cancel'], 1);
   assert.equal(bad.component, 'fail');

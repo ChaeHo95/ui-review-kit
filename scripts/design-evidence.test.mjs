@@ -215,9 +215,11 @@ test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => 
       '<Save id={("apply")} />;',
       '<Save id={`item-${id}`} />;',
       '<Save id={dynamic as "other"} />;',
+      '<Save id={("confirm" satisfies string)!} />;',
+      '<Save id={dynamic satisfies string} />;',
     ].join('\n'),
   );
-  const rules = ['save', 'cancel', 'apply', 'item-1', 'other'].map((id) => ({ id }));
+  const rules = ['save', 'cancel', 'apply', 'item-1', 'other', 'confirm'].map((id) => ({ id }));
   const { elements } = collectEvidence(root, 'HEAD', ts, rules);
   assert.deepEqual(
     elements.map((el) => [el.id, el.source, el.imported, el.at]),
@@ -225,6 +227,7 @@ test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => 
       ['save', '@/ui', 'Button', 'Panel.tsx:2'],
       ['cancel', '@/ui', 'Button', 'Panel.tsx:3'],
       ['apply', '@/ui', 'Button', 'Panel.tsx:4'],
+      ['confirm', '@/ui', 'Button', 'Panel.tsx:7'],
     ],
   );
 });

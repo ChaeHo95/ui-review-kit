@@ -62,7 +62,13 @@ function collectJsx(ts, file, text, report, ids) {
           if (attr.name.getText(tree) !== 'id') continue;
           const init = attr.initializer;
           let value = init && ts.isJsxExpression(init) ? init.expression : init;
-          while (value && (ts.isParenthesizedExpression(value) || ts.isAsExpression(value))) {
+          while (
+            value &&
+            (ts.isParenthesizedExpression(value) ||
+              ts.isAsExpression(value) ||
+              ts.isNonNullExpression(value) ||
+              ts.isSatisfiesExpression?.(value))
+          ) {
             value = value.expression;
           }
           if (
@@ -237,10 +243,18 @@ async function evaluatePolicy(page, report, rules) {
         if (!value || !win.CSS.supports('color', value)) return 'fail';
         const probe = el.ownerDocument.createElement('span');
         probe.style.setProperty('color-scheme', computed.colorScheme, 'important');
-        probe.style.setProperty('color', value, 'important');
+        // On color, currentColor refers to the inherited color. Other properties use the element's color.
+        const reference =
+          property === 'color'
+            ? el.parentElement
+              ? win.getComputedStyle(el.parentElement).color
+              : 'initial'
+            : computed.color;
+        probe.style.setProperty('color', reference, 'important');
+        probe.style.setProperty('background-color', value, 'important');
         el.appendChild(probe);
         try {
-          return win.getComputedStyle(probe).color === actual ? 'pass' : 'fail';
+          return win.getComputedStyle(probe).backgroundColor === actual ? 'pass' : 'fail';
         } finally {
           probe.remove();
         }
@@ -310,9 +324,17 @@ async function runPolicy(root, base, ts, load, file) {
     page.setDefaultTimeout(10000);
     const response = await page.goto(policy.url);
     const expected = new URL(policy.url);
+    const hashPath = (url) =>
+      /^#!?\//.test(url.hash)
+        ? url.hash.slice(1).split(/[?#]/, 1)[0].replace(/\/$/, '')
+        : undefined;
     const onTarget = () => {
       const actual = new URL(page.url());
-      return actual.origin === expected.origin && actual.pathname === expected.pathname;
+      return (
+        actual.origin === expected.origin &&
+        actual.pathname === expected.pathname &&
+        hashPath(actual) === hashPath(expected)
+      );
     };
     if (!response?.ok() || !onTarget()) throw Error('Unexpected destination');
     const checks = await evaluatePolicy(page, report, policy.rules);

@@ -80,6 +80,18 @@ export function validateTargetUrl(rawUrl: string, label: string): string {
   return parsed.toString();
 }
 
+function hashPath(url: URL): string | undefined {
+  if (!/^#!?\//.test(url.hash)) return undefined;
+  return url.hash.slice(1).split(/[?#]/, 1)[0]?.replace(/\/$/, '');
+}
+
+export function hashRouteWarning(requested: URL, captured: URL): string | undefined {
+  if (hashPath(requested) !== hashPath(captured)) {
+    return 'The hash route changed. Verify the expected screen and sign-in state for this role.';
+  }
+  return undefined;
+}
+
 export function normalizeRoute(route: string): string {
   const trimmed = route.trim();
   if (!trimmed) {
@@ -572,6 +584,8 @@ export async function collectPageSnapshot(
         'The captured page has a different origin or path. Verify the expected destination and sign-in state for this role.',
       );
     }
+    const hashWarning = hashRouteWarning(requested, captured);
+    if (hashWarning) captureWarnings.push(hashWarning);
     if (scrollStoppedEarly) {
       captureWarnings.push(
         `Scrolling stopped after ${SCROLL_MAX_STEPS} screens before the bottom of the page. Content that loads on scroll below that point may be missing.`,

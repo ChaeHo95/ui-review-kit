@@ -11,6 +11,7 @@ import {
 import { parseArgs } from 'node:util';
 import {
   DEFAULT_VIEWPORTS,
+  hashRouteWarning,
   inspectDesign,
   waitForAuditPage,
   launchReviewBrowser,
@@ -153,7 +154,7 @@ async function collectAudit(
         progress.step = 'destination';
         verifyDestination(page.url(), target);
         progress.step = 'capture';
-        const warning = await waitForAuditPage(page);
+        const loadingWarning = await waitForAuditPage(page);
         progress.step = 'destination';
         verifyDestination(page.url(), target);
         progress.step = 'capture';
@@ -169,6 +170,9 @@ async function collectAudit(
         const result = await new AxeBuilder({ page }).analyze();
         progress.step = 'destination';
         verifyDestination(page.url(), target);
+        const warning = [loadingWarning, hashRouteWarning(target, new URL(page.url()))]
+          .filter(Boolean)
+          .join(' ');
         checks.push({
           ...(warning ? { warning } : {}),
           viewport,

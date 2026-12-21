@@ -112,6 +112,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 7 || (minor === 7 && patch >= 7))
                 ? ['coverage']
                 : []),
+              ...(fixture === 'e2e-audit.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 12))
+                ? ['hash-route']
+                : []),
               ...(fixture === 'e2e-policy.mjs' &&
               (major > 0 || minor > 7 || (minor === 7 && patch >= 8))
                 ? ['theme']

@@ -19,6 +19,11 @@ for (let i = 0; i < redSquare.data.length; i += 4) {
 const redSquareBytes = PNG.sync.write(redSquare);
 
 const PAGES = {
+  '/spa': `<main>App</main><script>
+    const hash = location.hash;
+    location.replace(hash === '#details' ? '#section' : hash.startsWith('#/admin')
+      ? '#/admin/?tab=account' : '#/sign-in?next=private-destination');
+  </script>`,
   '/tall': '<style>body{margin:0;height:13000px}</style><body>finite</body>',
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
@@ -180,6 +185,12 @@ try {
   assert.equal(guest.summary.status, 'pass');
   assert.match(guest.results[0].captureWarnings?.join(' ') ?? '', /different origin or path/);
   assert.ok(!JSON.stringify(guest).includes('private-destination'));
+  for (const hash of ['#/workspace', '#!/workspace', '#details', '#/admin?tab=settings']) {
+    const snapshot = await collectPageSnapshot(browser, origin + '/spa' + hash, viewport, 8000);
+    const warnings = snapshot.captureWarnings.join(' ');
+    assert.equal(warnings.includes('hash route'), hash.endsWith('workspace'), hash);
+    assert.doesNotMatch(warnings, /sign-in\?|private-destination/);
+  }
   const asRole = (role) =>
     collectPageSnapshot(browser, origin + '/workspace', viewport, 8000, {
       headers: { 'x-test-view': role },

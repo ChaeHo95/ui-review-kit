@@ -48,7 +48,7 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     }
     const bad = req.url === '/bad';
     res.end(
-      `<!doctype html><html lang="en"><title>Page review</title><style>h1{font-size:16px}p{font:18px/19px sans-serif}li{height:20px;margin-bottom:8px}li:nth-child(2){margin-left:14px;margin-bottom:24px}</style><main><h1>Review</h1><p>${'Reading text '.repeat(18)}</p><ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>${bad ? '<button></button><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="private-fixture">' : ''}</main></html>`,
+      `<!doctype html><html lang="en"><title>Page review</title><style>${bad ? 'body{min-height:6000px}' : ''}h1{font-size:16px}p{font:18px/19px sans-serif}li{height:20px;margin-bottom:8px}li:nth-child(2){margin-left:14px;margin-bottom:24px}</style><main><h1>Review</h1><p>${'Reading text '.repeat(18)}</p><ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>${bad ? '<button></button><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="private-fixture">' : ''}</main></html>`,
     );
   });
   server.listen(0, '127.0.0.1');
@@ -99,6 +99,40 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     ),
   );
   const current = !process.argv[2] || process.argv[3] === 'patch';
+  if (current) {
+    const img = page.locator('img').first();
+    for (const width of [320, 375, 390]) {
+      await page.setViewportSize({ width, height: 812 });
+      const metrics = await img.evaluate((el) => ({
+        width: el.width,
+        source: el.naturalHeight,
+        overflow: el.ownerDocument.documentElement.scrollWidth > globalThis.innerWidth,
+      }));
+      assert.ok(metrics.source >= 6000);
+      assert.ok(metrics.width >= width * 0.72, JSON.stringify(metrics));
+      assert.equal(metrics.overflow, false);
+    }
+    const region = page.getByRole('region', { name: /desktop/ }).first();
+    await region.focus();
+    await page.keyboard.press('PageDown');
+    await page.waitForFunction(() => globalThis.document.activeElement.scrollTop > 0, undefined, {
+      timeout: 3000,
+    });
+    const summary = page.locator('summary').first();
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    const link = page.getByRole('link').first();
+    assert.ok(await link.evaluate((el) => el === el.ownerDocument.activeElement));
+    assert.equal(
+      await link.getAttribute('href'),
+      bad.checks[0].accessibility.violations[0].helpUrl,
+    );
+    assert.ok(await page.locator('details[open]').count());
+    await page.getByRole('checkbox').first().focus();
+    await page.keyboard.press('Space');
+    assert.ok(await page.getByRole('checkbox').first().isChecked());
+  }
   const images = path.dirname(bad.checks[0].screenshotPath);
   const userFile = path.join(images, 'audit-99.png');
   writeFileSync(userFile, 'keep');

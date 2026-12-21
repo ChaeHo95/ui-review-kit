@@ -11,6 +11,10 @@ Open `review/pricing/audit.html` offline to compare each screenshot with the fin
 
 Use a separate output folder for each run you want to keep. A completed audit replaces the previous reports and removes surplus images listed in the previous audit. If a viewport fails, the previous reports and captures stay in place. Check the exit code before you use them.
 
+## Navigate the offline report
+
+Press Tab to focus a screenshot and Page Down to scroll through a long page. Focus a rule and press Enter to expand its affected elements. The rule guide opens online in a new tab. Screenshots, findings and the checklist work offline. Press Space on a checklist item to mark it for the current session.
+
 ## Choose a page state
 
 Pass the final URL. The command opens a fresh Chromium context per viewport and waits up to three seconds after load for network idle and font readiness. If the wait expires, check the screenshot and the viewport warning before you rely on the findings. Content can still change later. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.

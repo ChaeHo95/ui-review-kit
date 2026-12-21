@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.5
+## Upgrade to 0.7.6
 
-Run `pnpm add -D ui-review-kit@0.7.5` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.6` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Keep your current masks and thresholds. Identical PNGs reuse the decoded buffer for the transparent diff. Equal-size screenshots share one mask count for both ratios. See [Measure screenshot comparisons](development.md#measure-screenshot-comparisons) to run the benchmark.
+
+## Fixes in 0.7.5
 
 Rerun [role scenarios](auth.md#compare-roles-and-interactions) that open a new document after a click. HTTP 401 and 403 warnings now reflect the main document at capture time. Earlier versions could miss an access denial or keep a warning after access returned. If a sign-in page returns HTTP 200 at the same URL, check a visible element specific to the role.
 

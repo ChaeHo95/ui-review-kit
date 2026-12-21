@@ -120,7 +120,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Use th
 
 ## Review sign-in and role-specific screens
 
-After a scenario click, read `captureWarnings` for HTTP 401 or 403 on the new main document and check the destination. If a sign-in page returns HTTP 200 at the same URL, use a `visible` step for a role-specific element and inspect the screenshot.
+Check for a hash route warning when a single-page app switches screens. Confirm the role with a visible element unique to the expected screen. After a scenario click, read `captureWarnings` for HTTP 401 or 403 on the new main document and check the destination. If a sign-in page returns HTTP 200 at the same URL, use a `visible` step for a role-specific element and inspect the screenshot.
 
 End each role's plan with a `visible` step for its expected screen. Read `review.checks[].captureWarnings` even on exit 0. If the final check is missing, mark coverage as unverified until you confirm both screenshots. Rerun with a specific landmark in a fresh output directory.
 

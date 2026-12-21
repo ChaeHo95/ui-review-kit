@@ -22,6 +22,7 @@ export type {
 
 export {
   collectPageSnapshot,
+  hashRouteWarning,
   launchReviewBrowser,
   normalizeRoute,
   resolveRouteUrl,

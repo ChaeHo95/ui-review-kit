@@ -27,6 +27,12 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   let attempts = 0;
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/app') {
+      res.end(
+        '<!doctype html><html lang="en"><title>App</title><main>Sign in</main><img src="/broken.svg" alt="Sample"><script>location.replace("#/login?next=private-fixture")</script></html>',
+      );
+      return;
+    }
     if (req.url === '/hold') {
       server.emit('held', res);
       return;
@@ -133,6 +139,14 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     const broken = await invoke('/broken', ['--viewports', 'mobile'], 0);
     assert.match(broken.checks[0].warning, /image/i);
     assert.match(readFileSync(broken.reportHtmlPath, 'utf8'), /image could not/i);
+  }
+  if (!process.argv[2] || process.argv.includes('hash-route')) {
+    const moved = await invoke('/app#/workspace', ['--viewports', 'mobile'], 0);
+    assert.match(moved.checks[0].warning, /hash route/);
+    assert.match(moved.checks[0].warning, /image/i);
+    const html = readFileSync(moved.reportHtmlPath, 'utf8');
+    assert.match(html, /hash route/);
+    assert.doesNotMatch(html, /private-fixture/);
   }
   const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
   assert.equal(bad.checks.length, 2);

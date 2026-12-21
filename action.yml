@@ -57,7 +57,7 @@ inputs:
   version:
     description: Version of the ui-review-kit npm package to run when cli-path is not set.
     required: false
-    default: 0.7.6
+    default: 0.7.7
   install-browsers:
     description: Whether to install Playwright Chromium before running the review.
     required: false

@@ -1,4 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import type * as NodeFs from 'node:fs';
+import { PNG } from 'pngjs';
+import {
+  mkdirSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -7,9 +17,14 @@ import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLI_VERSION, formatHelp } from './index.js';
 import { ServerStartError } from './git-worktree.js';
-import { writeInspectImages } from './write-images.js';
+import { buildPrimaryCheckImageSlug, writeInspectImages } from './write-images.js';
 import { resolveVisualDiffImagePath, createMcpServer, type McpServerDeps } from './mcp-server.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
+
+vi.mock('node:fs', async (load) => {
+  const fs = await load<typeof NodeFs>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const tempDirs: string[] = [];
 
@@ -468,6 +483,44 @@ describe('MCP server tools', () => {
         expect(meta.bytes).toBeGreaterThan(24);
       }
     } finally {
+      await close();
+    }
+  });
+
+  it.each(['overlay', 'head', 'base'])('reads each PNG once for %s size crops', async (kind) => {
+    const dir = createTempDir();
+    const images = path.join(dir, 'images');
+    mkdirSync(images);
+    const slug = buildPrimaryCheckImageSlug('/pricing', 'mobile');
+    for (const name of ['base', 'head', 'diff']) {
+      const png = new PNG({
+        width: 6,
+        height: name === (kind === 'base' ? 'head' : 'base') ? 3 : 5,
+      });
+      writeFileSync(path.join(images, `${slug}-${name}.png`), PNG.sync.write(png));
+    }
+    const { client, close } = await connectTestMcp({ cwd: dir });
+    const reads = vi.mocked(readFileSync).mockClear();
+    try {
+      const result = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: dir, route: '/pricing', viewport: 'mobile', kind, region: 'size' },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.content).toMatchObject([
+        { type: 'image', mimeType: 'image/png' },
+        {
+          type: 'text',
+          text: expect.stringContaining('"sizeChange":[{"x":0,"y":3,"width":6,"height":2}]'),
+        },
+      ]);
+      const paths = reads.mock.calls
+        .map(([file]) => String(file))
+        .filter((file) => file.endsWith('.png'));
+      expect(paths).toHaveLength(3);
+      expect(new Set(paths).size).toBe(3);
+    } finally {
+      reads.mockClear();
       await close();
     }
   });

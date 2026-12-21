@@ -1846,6 +1846,78 @@ kbd {
   }
 }
 
+@media (max-width: 480px) {
+  .topbar {
+    padding: var(--s3);
+  }
+  .topbar-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: var(--s2);
+  }
+  .topbar-row h1 {
+    grid-column: span 2;
+  }
+  .topbar-row .status-badge {
+    justify-self: end;
+  }
+  .topbar-spacer {
+    display: none;
+  }
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric-card {
+    align-items: center;
+    padding: var(--s1) var(--s2);
+    text-align: left;
+    gap: var(--s1);
+  }
+  .metric-value {
+    min-width: 2ch;
+    text-align: center;
+  }
+  .tab-button {
+    flex-direction: column;
+    gap: var(--s1);
+    padding: var(--s2) 0;
+    min-height: 44px;
+  }
+  .tab-button--active {
+    background: var(--surface);
+  }
+  .diff-table th,
+  .diff-table td {
+    padding: var(--s1);
+  }
+  .mode-switcher {
+    width: 100%;
+  }
+  .mode-button {
+    padding: 0 var(--s1);
+    flex: auto;
+    min-height: 32px;
+  }
+  .diff-table .pill,
+  .diff-table .http-badge,
+  .diff-table .method-badge {
+    padding: 0 var(--s1);
+  }
+  .status-transition {
+    gap: var(--s1);
+  }
+}
+@media (max-width: 375px) {
+  .status-transition {
+    flex-direction: column;
+    gap: 0;
+  }
+  .status-arrow {
+    transform: rotate(90deg);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .region-box--active {
     animation: region-pulse 0.6s ease-out 1;

@@ -25,7 +25,7 @@ const WINDOW_SIZES = [
   { width: 1024, height: 768 },
   { width: 768, height: 900 },
 ];
-const MANY_ROUTES = Array.from({ length: 26 }, (_, index) => `/item-${index}`);
+const MANY_ROUTES = Array.from({ length: 30 }, (_, index) => `/item-${index}`);
 
 function page(body, extraHead = '') {
   return `<!doctype html><html><head><meta charset="utf-8"><title>fixture</title><style>body{margin:0;font-family:sans-serif}${extraHead}</style></head><body>${body}</body></html>`;
@@ -290,6 +290,26 @@ async function assertMaskPixels(viewerPage, diffPng, label) {
   await viewerPage.getByRole('button', { name: 'Fit', exact: true }).click();
 }
 
+async function checkNarrowTabs(page) {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('#tab-visual').focus();
+    await page.keyboard.press('5');
+    await page.locator('#tab-network[aria-selected="true"]').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-network');
+    for (const id of ['network', 'issues']) {
+      await page.locator('#tab-' + id).click();
+      await page.locator('.diff-row--regression').first().waitFor();
+      const clipped = await page
+        .locator('.tabs-bar, .table-scroll')
+        .evaluateAll((elements) =>
+          elements.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
+        );
+      assert.deepEqual(clipped, [], 'Clipped controls at ' + width);
+    }
+  }
+}
+
 const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-viewer-'));
 const [base, head] = await Promise.all([startFixtureServer('base'), startFixtureServer('head')]);
 const browser = await chromium.launch();
@@ -432,7 +452,7 @@ try {
       }
 
       if (scenario.name === 'many-regressions') {
-        assert.ok(report.results.length >= 50, 'Expected at least 50 checks');
+        assert.equal(report.results.length, MANY_ROUTES.length * 2);
         // The sidebar list scrolls on its own; the document does not grow.
         const list = await viewerPage.locator('.route-list').evaluate((element) => ({
           scrolls: element.scrollHeight > element.clientHeight,
@@ -551,6 +571,13 @@ try {
       await context.close();
     }
     console.log(`viewer ok: ${scenario.name} (${report.results.length} checks)`);
+
+    if (scenario.name === 'many-regressions') {
+      const narrow = await browser.newPage({ offline: true });
+      await narrow.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
+      await checkNarrowTabs(narrow);
+      await narrow.close();
+    }
 
     // Touch input on a phone-sized screen: taps reach the controls, a horizontal drag moves the
     // slider, and the page itself does not scroll sideways.

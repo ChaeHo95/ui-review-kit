@@ -62,7 +62,7 @@ export function NetworkDiffTables({
                   <th>Method</th>
                   <th>Path</th>
                   <th>Status</th>
-                  <th>Classification</th>
+                  <th>Result</th>
                 </tr>
               </thead>
               <tbody>

@@ -7,6 +7,8 @@ import { once } from 'node:events';
 import {
   writeFileSync,
   readdirSync,
+  mkdirSync,
+  renameSync,
   realpathSync,
   mkdtempSync,
   rmSync,
@@ -25,6 +27,10 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   let attempts = 0;
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/hold') {
+      server.emit('held', res);
+      return;
+    }
     if (req.url === '/hang') return;
     if (['/late', '/move', '/pending'].includes(req.url)) {
       const script =
@@ -65,6 +71,37 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
     return JSON.parse(response.stdout);
   };
+  if (!process.argv[2] || process.argv.includes('exclusive')) {
+    const started = once(server, 'held', { signal: AbortSignal.timeout(15000) });
+    const first = invoke('/hold', ['--viewports', 'desktop'], 0);
+    const [held] = await started;
+    let second;
+    try {
+      second = await invoke('/bad', ['--viewports', 'desktop'], 2);
+    } finally {
+      held.end('<html lang="en"><title>Test</title><main><h1>Original</h1></main></html>');
+      await first;
+    }
+    assert.match(second.error, /another audit/i);
+    const saved = JSON.parse(readFileSync(path.join(cwd, 'review/audit.json')));
+    assert.equal(saved.checks[0].accessibility.violations.length, 0);
+    assert.deepEqual(readdirSync(path.join(cwd, 'review')).sort(), [
+      'audit.html',
+      'audit.json',
+      'images',
+    ]);
+    const html = saved.reportHtmlPath;
+    const original = readFileSync(saved.checks[0].screenshotPath);
+    renameSync(html, html + '.previous');
+    mkdirSync(html);
+    await invoke('/bad', ['--viewports', 'desktop'], 2);
+    assert.ok(original.equals(readFileSync(saved.checks[0].screenshotPath)));
+    assert.deepEqual(readdirSync(html), []);
+    rmSync(html, { recursive: true });
+    renameSync(html + '.previous', html);
+    const help = await promisify(execFile)(process.execPath, [cli, 'audit', '--help'], { cwd });
+    assert.match(help.stdout, /--fail-on none\|accessibility/);
+  }
   const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
   assert.equal(bad.checks.length, 2);
   for (const check of bad.checks) {

@@ -15,7 +15,7 @@ For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/a
 
 ## Review accessibility and design
 
-Check that the CLI help lists `audit`. Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. On exit 2, follow the `error` hint and skip previously saved files. Check each viewport for a `warning` about pending content. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
+Check that the CLI help lists `audit`. Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. Give each concurrent audit a separate `--out` directory. On exit 2, follow the `error` hint and skip previously saved files. Check each viewport for a `warning` about pending content. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
 
 ## Choose a check
 

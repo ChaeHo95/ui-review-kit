@@ -45,7 +45,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cwd = mkdtempSync(path.join(tmpdir(), 'urk-published-'));
   try {
     writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ private: true }));
-    const [major, minor] = version.split('.').map(Number);
+    const [major, minor, patch] = version.split('.').map(Number);
     const workflows = major > 0 || minor >= 6;
     const browser = process.argv.includes('--browser');
     execFileSync(
@@ -94,8 +94,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               fileURLToPath(new URL(fixture, import.meta.url)),
               installed,
               ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-policy.mjs') &&
-              (major > 0 || minor > 7 || (minor === 7 && version !== '0.7.0'))
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 1))
                 ? ['patch']
+                : []),
+              ...(fixture === 'e2e-audit.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 2))
+                ? ['exclusive']
                 : []),
               ...(fixture === 'e2e-scenario.mjs' && (major > 0 || minor >= 7)
                 ? ['diagnostics']

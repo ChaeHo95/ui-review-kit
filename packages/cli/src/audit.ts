@@ -3,7 +3,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -51,6 +50,7 @@ const hints = {
   options: 'Check audit options. Use one URL and --fail-on none or accessibility.',
   url: 'Provide an HTTP or HTTPS URL without credentials.',
   viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
+  busy: 'Another audit is using this output directory or was interrupted. Use a different --out directory.',
   output: 'Check available space and write access to the output directory.',
   browser: 'Check the Playwright installation and install Chromium.',
   state: 'Check the storage state file and Chromium context settings.',
@@ -100,7 +100,14 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
     ? path.resolve(cwd, values['storage-state'])
     : undefined;
   mkdirSync(out, { recursive: true });
-  const stage = mkdtempSync(path.join(out, '.audit-'));
+  const stage = path.join(out, '.audit-in-progress');
+  try {
+    mkdirSync(stage, { mode: 0o700 });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST')
+      progress.step = 'busy';
+    throw error;
+  }
   try {
     const report = await collectAudit(
       target,

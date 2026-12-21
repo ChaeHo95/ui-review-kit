@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { statSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkAgentReview } from './verify-agent-review.mjs';
+
+export function checkReadme(source, published) {
+  const expected = source.replaceAll(
+    'docs/assets/',
+    'https://raw.githubusercontent.com/chaeho95/ui-review-kit/main/docs/assets/',
+  );
+  if (expected !== published) throw new Error('Installed README differs from the release source.');
+}
 
 export function checkFiles(hasFile) {
   for (const file of [
@@ -37,10 +45,23 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cwd = mkdtempSync(path.join(tmpdir(), 'urk-published-'));
   try {
     writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ private: true }));
-    execFileSync('pnpm', ['add', '--save-exact', '--ignore-scripts', `ui-review-kit@${version}`], {
-      cwd,
-      stdio: 'inherit',
-    });
+    const [major, minor] = version.split('.').map(Number);
+    const workflows = major > 0 || minor >= 6;
+    const browser = process.argv.includes('--browser');
+    execFileSync(
+      'pnpm',
+      [
+        'add',
+        '--save-exact',
+        '--ignore-scripts',
+        `ui-review-kit@${version}`,
+        ...(browser && workflows ? ['typescript@5.9.3'] : []),
+      ],
+      {
+        cwd,
+        stdio: 'inherit',
+      },
+    );
     checkFiles((file) =>
       statSync(path.join(cwd, 'node_modules', 'ui-review-kit', file), {
         throwIfNoEntry: false,
@@ -50,7 +71,26 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       const cli = path.join(cwd, 'node_modules', '.bin', name);
       checkCli(version, (flag) => execFileSync(cli, [flag], { cwd, encoding: 'utf8' }));
     }
-    if (process.argv.includes('--browser')) await checkAgentReview(cwd);
+    const installed = path.join(cwd, 'node_modules/ui-review-kit');
+    const sourceVersion = JSON.parse(
+      readFileSync(new URL('../packages/cli/package.json', import.meta.url), 'utf8'),
+    ).version;
+    if (sourceVersion === version)
+      checkReadme(
+        readFileSync(new URL('../README.md', import.meta.url), 'utf8'),
+        readFileSync(path.join(installed, 'README.md'), 'utf8'),
+      );
+    if (browser) {
+      await checkAgentReview(cwd);
+      if (workflows)
+        for (const fixture of ['e2e-policy.mjs', 'e2e-scenario.mjs']) {
+          execFileSync(
+            process.execPath,
+            [fileURLToPath(new URL(fixture, import.meta.url)), installed],
+            { cwd, stdio: 'inherit', timeout: 120000 },
+          );
+        }
+    }
     console.log(`Verified ui-review-kit@${version} from the registry.`);
   } finally {
     rmSync(cwd, { recursive: true, force: true });

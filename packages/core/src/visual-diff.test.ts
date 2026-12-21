@@ -71,6 +71,28 @@ describe('visual-diff', () => {
     }
   });
 
+  it('reuses decoded storage for a blank diff without carrying over gamma', () => {
+    const source = new PNG({ width: 4, height: 3 });
+    source.gamma = 0.45;
+    source.data.fill(255);
+    const input = PNG.sync.write(source);
+    const original = Buffer.from(input);
+    const decoded = PNG.sync.read(input);
+    const read = vi.spyOn(PNG.sync, 'read').mockReturnValueOnce(decoded);
+    const write = vi.spyOn(PNG.sync, 'write');
+    try {
+      const result = compareScreenshots(input, Buffer.from(input));
+      expect(input.equals(original)).toBe(true);
+      expect(write.mock.calls[0]?.[0].data).toBe(decoded.data);
+      const mask = decodeDataUrlPng(result.diffDataUrl);
+      expect(mask.gamma).toBe(0);
+      expect(mask.data.every((byte) => byte === 0)).toBe(true);
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it('preserves distinct encodings of the same pixels', () => {
     const base = createSolidPngBuffer(32, 32, [1, 2, 3, 255]);
     const head = PNG.sync.write(PNG.sync.read(base), { deflateLevel: 0, filterType: 0 });
@@ -506,6 +528,22 @@ describe('visual-diff', () => {
       y >= 50 && y < 150 && x < 100 ? [255, 0, 0] : [y, y, y],
     );
     expect(compareScreenshots(base, head).verticalShift).toBeUndefined();
+  });
+
+  it.each([8, 10])('counts overlapping masks once with a %ipx head', (width) => {
+    const base = createPngBuffer(10, 8, () => WHITE);
+    const head = createPngBuffer(width, 8, (x, y) => (x < 8 && y >= 6 ? [0, 0, 0] : WHITE));
+    const result = compareScreenshots(base, head, {
+      ignoreRects: [
+        { x: 6, y: 0, width: 4, height: 4 },
+        { x: 7, y: 2, width: 5, height: 4 },
+      ],
+    });
+    expect(result.ignoredPixels).toBe(22);
+    expect(result.overlapDiffPixels).toBe(16);
+    expect(result.paddingDiffPixels).toBe(width === 8 ? 4 : 0);
+    expect(result.diffRatio).toBe((width === 8 ? 20 : 16) / 58);
+    expect(result.overlapDiffRatio).toBe(16 / (width === 8 ? 54 : 58));
   });
 
   it('ignores masked rectangles on both sides, including in padding', () => {

@@ -45,7 +45,16 @@ A quiet network can precede the final render. Follow [Playwright's guidance on r
 
 Run `pnpm --filter @ui-review-kit/core test visual-diff` to check decode counts, mask totals and alternate encodings. The [PNG specification](https://www.w3.org/TR/png/) describes the lossless filters that allow different files to represent the same pixels.
 
-For a local benchmark, encode a solid white 1440 x 3000 PNG with pngjs. Compare it with a separate copy of the same bytes. For a control, clear the first 40 rows to transparent black and encode the result. Time only `compareScreenshots`. Warm up once per pair and report the median of seven runs. Expect zero changed pixels for the copy and 57,600 for the control. This measures comparison time only. Browser startup and capture time vary by page.
+Run the benchmark on an idle machine. Use the same Node.js version and hardware for both revisions.
+
+```bash
+pnpm --filter @ui-review-kit/core build
+node scripts/benchmark-visual.mjs
+```
+
+Each JSON line describes one case in a fresh process. The script checks changed pixels, mask totals and overlap ratios on every run. It times only `compareScreenshots` and reports the median of seven runs after one warmup. The white 1440 x 3000 control has 57,600 changed pixels before masks. The masks occupy the top of the page.
+
+The largest case uses a 1440 x 10000 image. Allow at least 1 GiB of free memory. The peak resident memory figure includes fixture setup and the Node.js runtime. It excludes browser capture. Compare several runs before you draw conclusions about memory use.
 
 ## Contribute
 

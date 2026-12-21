@@ -25,6 +25,19 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   let attempts = 0;
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/hang') return;
+    if (['/late', '/move', '/pending'].includes(req.url)) {
+      const script =
+        req.url === '/move'
+          ? "history.replaceState({},'', '/sign-in')"
+          : req.url === '/pending'
+            ? "fetch('/hang')"
+            : "document.querySelector('h1').style.fontSize='10px';document.querySelector('main').append(document.createElement('button'))";
+      res.end(
+        `<!doctype html><html lang="en"><title>Dynamic</title><main><h1>Page</h1><p>${'word '.repeat(30)}</p></main><script>setTimeout(()=>{${script}},${req.url === '/late' ? 450 : 10})</script></html>`,
+      );
+      return;
+    }
     if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
     if (req.url === '/single' || req.url === '/many') {
       const rows = '<ul><li>A</li><li style="margin:18px 0 0 12px">B</li><li>C</li><li>D</li></ul>';
@@ -122,6 +135,23 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     const many = await invoke('/many', ['--viewports', 'desktop'], 0);
     assert.equal(many.checks[0].design.length, 20);
     assert.equal(many.checks[0].design[0].id, 'line-spacing');
+  }
+  if (current) {
+    const desktop = ['--viewports', 'desktop'];
+    const late = await invoke('/late', [...desktop, '--fail-on', 'accessibility'], 1);
+    assert.ok(late.checks[0].accessibility.violations.some((rule) => rule.id === 'button-name'));
+    assert.ok(late.checks[0].design.some((d) => d.id === 'heading-scale'));
+    const pending = await invoke('/pending', desktop, 0);
+    assert.match(pending.checks[0].warning, /settle/);
+    assert.match(readFileSync(pending.reportHtmlPath, 'utf8'), /settle/);
+    for (const [url, flags, hint] of [
+      ['/move', desktop, /destination/i],
+      ['/denied', desktop, /HTTP/i],
+      ['/', ['--viewports', 'private-fixture'], /viewport/i],
+      ['/', ['--fail-on', 'private-fixture'], /options/i],
+      ['/', ['--storage-state', 'private-fixture'], /state/i],
+    ])
+      assert.match((await invoke(url, flags, 2)).error, hint);
   }
   await invoke('/denied', [], 2);
   await invoke('/', ['--fail-on', 'wrong'], 2);

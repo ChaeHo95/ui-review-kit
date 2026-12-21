@@ -47,7 +47,29 @@ export const manualChecks = [
   'Repeat for signed-in, empty, loading, error, and interactive states.',
 ];
 
-async function audit(argv: string[], cwd: string) {
+const hints = {
+  options: 'Check audit options. Use one URL and --fail-on none or accessibility.',
+  url: 'Provide an HTTP or HTTPS URL without credentials.',
+  viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
+  output: 'Check available space and write access to the output directory.',
+  browser: 'Check the Playwright installation and install Chromium.',
+  state: 'Check the storage state file and Chromium context settings.',
+  navigation: 'Check the HTTP response, server availability and sign-in state.',
+  destination: 'Unexpected destination. Check redirects and sign-in state.',
+  capture: 'Check that the page responds and the screenshot directory is writable.',
+  axe: 'Accessibility analysis failed. Verify the page is stable and retry.',
+};
+type Progress = { step: keyof typeof hints };
+function verifyDestination(url: string, target: URL) {
+  const actual = new URL(url);
+  if (
+    actual.origin !== target.origin ||
+    actual.pathname.replace(/\/$/, '') !== target.pathname.replace(/\/$/, '')
+  )
+    throw Error('Unexpected destination');
+}
+
+async function audit(argv: string[], cwd: string, progress: Progress) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -66,10 +88,13 @@ async function audit(argv: string[], cwd: string) {
     values['storage-state']?.trim() === ''
   )
     throw Error('Invalid options');
+  progress.step = 'url';
   const target = new URL(validateTargetUrl(positionals[0], 'audit'));
   if (target.username || target.password) throw Error('Invalid URL');
+  progress.step = 'viewport';
   const sizes =
     values.viewports === undefined ? DEFAULT_VIEWPORTS : parseViewports(values.viewports);
+  progress.step = 'output';
   const out = path.resolve(cwd, values.out);
   const storageState = values['storage-state']
     ? path.resolve(cwd, values['storage-state'])
@@ -84,7 +109,9 @@ async function audit(argv: string[], cwd: string) {
       storageState,
       stage,
       values['fail-on'] === 'accessibility',
+      progress,
     );
+    progress.step = 'output';
     return { report, text: publishAudit(report, stage) };
   } finally {
     rmSync(stage, { recursive: true, force: true });
@@ -97,25 +124,43 @@ async function collectAudit(
   storageState: string | undefined,
   stage: string,
   failOnAccessibility: boolean,
+  progress: Progress,
 ) {
+  progress.step = 'browser';
   const { AxeBuilder } = await import('@axe-core/playwright');
   const browser = await launchReviewBrowser();
   const checks = [];
   try {
     for (const viewport of sizes) {
+      progress.step = 'state';
       const context = await browser.newContext({
         viewport: { width: viewport.width, height: viewport.height },
         storageState,
       });
       try {
         const page = await context.newPage();
+        progress.step = 'navigation';
         const response = await page.goto(target.href, { waitUntil: 'load', timeout: 20000 });
-        if (
-          !response?.ok() ||
-          new URL(page.url()).origin !== target.origin ||
-          new URL(page.url()).pathname.replace(/\/$/, '') !== target.pathname.replace(/\/$/, '')
-        )
-          throw Error('Unexpected destination');
+        if (!response?.ok()) throw Error('HTTP error');
+        progress.step = 'destination';
+        verifyDestination(page.url(), target);
+        progress.step = 'capture';
+        let warning: string | undefined;
+        try {
+          await Promise.all([
+            page.waitForLoadState('networkidle', { timeout: 3000 }),
+            page.waitForFunction("document.fonts.status === 'loaded'", undefined, {
+              timeout: 3000,
+            }),
+          ]);
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+          warning =
+            'Page did not settle within 3 seconds. Verify the screenshot and retry after the page loads.';
+        }
+        progress.step = 'destination';
+        verifyDestination(page.url(), target);
+        progress.step = 'capture';
         const design = await inspectDesign(page);
         const screenshotPath = path.join(out, 'images', 'audit-' + (checks.length + 1) + '.png');
         await page.screenshot({
@@ -124,8 +169,12 @@ async function collectAudit(
           animations: 'disabled',
           timeout: 15000,
         });
+        progress.step = 'axe';
         const result = await new AxeBuilder({ page }).analyze();
+        progress.step = 'destination';
+        verifyDestination(page.url(), target);
         checks.push({
+          ...(warning ? { warning } : {}),
           viewport,
           screenshotPath,
           design,
@@ -211,8 +260,9 @@ function publishAudit(report: AuditReport, stage: string) {
 
 export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
   const json = argv.includes('--json');
+  const progress: Progress = { step: 'options' };
   try {
-    const { report, text } = await audit(argv, io.env?.cwd ?? process.cwd());
+    const { report, text } = await audit(argv, io.env?.cwd ?? process.cwd(), progress);
     io.stdout(
       json
         ? text
@@ -226,15 +276,15 @@ export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
                 c.accessibility.incomplete.length +
                 ' incomplete rules, ' +
                 c.design.length +
-                ' design observations',
+                ' design observations' +
+                (c.warning ? ' | ' + c.warning : ''),
             ),
             report.reportHtmlPath,
           ].join('\n'),
     );
     return report.exitCode;
   } catch {
-    const error =
-      'Could not audit the page. Check the URL, redirects, sign-in state, Chromium, output directory, and audit options.';
+    const error = hints[progress.step];
     if (json) io.stdout(JSON.stringify({ exitCode: 2, error }));
     else io.stderr(error);
     return 2;

@@ -33,8 +33,9 @@ label,summary{cursor:pointer}input{accent-color:var(--accent)}code{font-size:.9r
 <p>Automated checks cover the captured state. They cannot establish accessibility conformance or judge visual quality.</p>
 ${report.checks
   .map(
-    ({ viewport: v, screenshotPath, design, accessibility: a }) => `<section><div>
+    ({ viewport: v, screenshotPath, design, accessibility: a, warning }) => `<section><div>
 <h2>${escape(v.name)} / ${v.width} x ${v.height}</h2>
+${warning ? '<p><strong>' + escape(warning) + '</strong></p>' : ''}
 <img alt="Page capture for ${escape(v.name)}" src="data:image/png;base64,${readFileSync(path.join(stage, path.basename(screenshotPath))).toString('base64')}">
 </div><div><h3>Accessibility</h3><p>${escape(a.engine.name + ' ' + a.engine.version)} / ${a.passed} rules passed / ${a.inapplicable} inapplicable</p>
 <h4>Violations (${a.violations.length})</h4>${rules(a.violations)}

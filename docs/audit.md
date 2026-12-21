@@ -13,9 +13,13 @@ Use a separate output folder for each run you want to keep. A completed audit re
 
 ## Choose a page state
 
-Pass the final URL. The command opens a fresh Chromium context per viewport and checks the page after load. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.
+Pass the final URL. The command opens a fresh Chromium context per viewport and waits up to three seconds after load for network idle and font readiness. If the wait expires, check the screenshot and the viewport warning before you rely on the findings. Content can still change later. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.
 
 Use `--storage-state .auth/member.json` for a [test account](auth.md). Give each role a separate output directory. The defaults are desktop and mobile. Use `--viewports tablet:800x900` to check a custom size. The command runs independently of comparison settings and interaction plans.
+
+## Recover from a failed audit
+
+Read `error` on exit 2. Check the viewport syntax or output directory first if the message names either one. For an HTTP or destination error, verify the final page and role in the browser. For a browser launch error, install Chromium. Retry with the same viewport and role.
 
 ## Read the accessibility results
 

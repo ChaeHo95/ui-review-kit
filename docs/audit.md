@@ -9,6 +9,8 @@ pnpm exec urk audit http://localhost:3000/pricing \
 
 Open `review/pricing/audit.html` offline to compare each screenshot with the findings. Agents can read `audit.json` or stdout and open the PNG files in `images/`. Keep screenshots and reports private if the page shows account data.
 
+Use a separate output folder for each run you want to keep. A completed audit replaces the previous reports and removes surplus images listed in the previous audit. If a viewport fails, the previous reports and captures stay in place. Check the exit code before you use them.
+
 ## Choose a page state
 
 Pass the final URL. The command opens a fresh Chromium context per viewport and checks the page after load. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.

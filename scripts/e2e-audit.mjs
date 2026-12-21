@@ -4,7 +4,15 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { realpathSync, mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import {
+  writeFileSync,
+  readdirSync,
+  realpathSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  existsSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,9 +22,10 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const cli = path.resolve(process.argv[2] ?? 'packages/cli', 'dist/index.js');
+  let attempts = 0;
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
-    if (req.url === '/denied') res.statusCode = 403;
+    if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
     const bad = req.url === '/bad';
     res.end(
       `<!doctype html><html lang="en"><title>Page review</title><style>h1{font-size:16px}p{font:18px/19px sans-serif}li{height:20px;margin-bottom:8px}li:nth-child(2){margin-left:14px;margin-bottom:24px}</style><main><h1>Review</h1><p>${'Reading text '.repeat(18)}</p><ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>${bad ? '<button></button><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="private-fixture">' : ''}</main></html>`,
@@ -69,11 +78,34 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
     ),
   );
+  const current = !process.argv[2] || process.argv[3] === 'patch';
+  const images = path.dirname(bad.checks[0].screenshotPath);
+  const userFile = path.join(images, 'audit-99.png');
+  writeFileSync(userFile, 'keep');
+  if (current) {
+    const files = [
+      bad.reportHtmlPath,
+      bad.reportJsonPath,
+      ...bad.checks.map((c) => c.screenshotPath),
+    ];
+    const before = files.map((f) => readFileSync(f));
+    await invoke('/partial', [], 2);
+    for (const [i, file] of files.entries()) assert.ok(before[i].equals(readFileSync(file)), file);
+    assert.deepEqual(readdirSync(path.dirname(images)).sort(), [
+      'audit.html',
+      'audit.json',
+      'images',
+    ]);
+  }
   const clean = await invoke(
     '/',
     ['--viewports', 'tablet:800x800', '--fail-on', 'accessibility'],
     0,
   );
+  if (current) {
+    assert.equal(existsSync(bad.checks[1].screenshotPath), false);
+    assert.equal(readFileSync(userFile, 'utf8'), 'keep');
+  }
   assert.ok(clean.checks[0].design.length > 0);
   assert.equal(clean.checks[0].accessibility.violations.length, 0);
   await invoke('/bad', ['--viewports', 'mobile'], 0);

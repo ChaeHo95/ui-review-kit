@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { AuditReport } from './audit.js';
 
@@ -15,7 +16,7 @@ function rules(items: AuditReport['checks'][number]['accessibility']['violations
     .join('');
 }
 
-export function renderAudit(report: AuditReport) {
+export function renderAudit(report: AuditReport, stage: string) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Page review | UI Review Kit</title><style>
 :root{color-scheme:light dark;--ink:#173238;--accent:#00665b;--line:#cadbd8;--card:white;background:#f3f7f6}
@@ -34,7 +35,7 @@ ${report.checks
   .map(
     ({ viewport: v, screenshotPath, design, accessibility: a }) => `<section><div>
 <h2>${escape(v.name)} / ${v.width} x ${v.height}</h2>
-<img alt="Page capture for ${escape(v.name)}" src="data:image/png;base64,${readFileSync(screenshotPath).toString('base64')}">
+<img alt="Page capture for ${escape(v.name)}" src="data:image/png;base64,${readFileSync(path.join(stage, path.basename(screenshotPath))).toString('base64')}">
 </div><div><h3>Accessibility</h3><p>${escape(a.engine.name + ' ' + a.engine.version)} / ${a.passed} rules passed / ${a.inapplicable} inapplicable</p>
 <h4>Violations (${a.violations.length})</h4>${rules(a.violations)}
 <h4>Needs review (${a.incomplete.length})</h4>${rules(a.incomplete)}

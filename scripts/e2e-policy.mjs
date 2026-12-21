@@ -37,6 +37,12 @@ test('checks a project policy against a live page and a static JSX import', asyn
   );
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (['/late', '/role', '/hidden'].includes(req.url)) {
+      res.end(
+        `<style>:root{--primary:#123456;--accent:var(--missing,var(--primary))}button{color:var(--accent)}</style><main></main><script>setTimeout(()=>{${req.url === '/role' ? "history.replaceState({},'', '/login');" : ''}document.querySelector('main').innerHTML='<button id="save" style="opacity:${req.url === '/hidden' ? 0 : 1}">Save</button>'},${req.url === '/hidden' ? 0 : 450})</script>`,
+      );
+      return;
+    }
     res.end(
       '<style>:root{--accent:#123456}#save{color:var(--accent)}</style><button id="save">Save</button><button id="cancel">Cancel</button><div id="duplicate"></div><div id="duplicate"></div>',
     );
@@ -44,7 +50,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  async function run(ids, expected) {
+  async function run(ids, expected, route = '/') {
     const rules = ids.map((id) => ({
       id,
       source: './ui',
@@ -54,7 +60,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
     }));
     writeFileSync(
       path.join(cwd, 'policy.json'),
-      JSON.stringify({ url: 'http://127.0.0.1:' + server.address().port, rules }),
+      JSON.stringify({ url: 'http://127.0.0.1:' + server.address().port + route, rules }),
     );
     const response = await promisify(execFile)(
       process.execPath,
@@ -69,6 +75,11 @@ test('checks a project policy against a live page and a static JSX import', asyn
       { cwd, timeout: 25000 },
     ).catch((e) => e);
     assert.equal(response.code ?? 0, expected, response.stderr);
+    if (route === '/role') {
+      assert.equal(response.stdout, '');
+      assert.match(response.stderr, /Design check failed/);
+      return;
+    }
     return JSON.parse(response.stdout).checks;
   }
   const [ok] = await run(['save'], 0);
@@ -76,6 +87,25 @@ test('checks a project policy against a live page and a static JSX import', asyn
   const [bad] = await run(['cancel'], 1);
   assert.equal(bad.component, 'fail');
   assert.equal(bad.color, 'fail');
+  if (!process.argv[2] || process.argv.includes('ready')) {
+    const [late] = await run(['save'], 0, '/late');
+    assert.equal(late.status, 'pass');
+    const [hidden] = await run(['save'], 2, '/hidden');
+    assert.equal(hidden.color, 'unverified');
+    await run(['save'], 2, '/role');
+    writeFileSync(
+      path.join(cwd, 'Controls.tsx'),
+      'import {Button as Save} from \'./ui\'; function Wrapper(props){return <Save {...props}/>};const a=<Wrapper id="save"/>;',
+    );
+    const [wrapped] = await run(['save'], 2);
+    assert.equal(wrapped.component, 'unverified');
+    writeFileSync(
+      path.join(cwd, 'Controls.tsx'),
+      'import {Button as Save} from \'./barrel\';const a=<Save id="save"/>;',
+    );
+    const [other] = await run(['save'], 1);
+    assert.equal(other.component, 'fail');
+  }
   if (!process.argv[2] || process.argv[3] === 'patch') {
     for (const [tag, expected] of [
       ['Save.Icon', 2],

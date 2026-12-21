@@ -169,37 +169,67 @@ export function collectEvidence(root, base, ts, rules) {
 }
 
 async function evaluatePolicy(page, report, rules) {
+  const byId = new Map();
+  for (const item of report.elements) {
+    if (!byId.has(item.id)) byId.set(item.id, []);
+    byId.get(item.id).push(item);
+  }
+  const ids = [...new Set(rules.map((rule) => rule.id))];
+  try {
+    await page.waitForFunction(
+      (targets) =>
+        targets.every((id) => {
+          const el = globalThis.document.getElementById(id);
+          return (
+            el?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+            el.getClientRects().length > 0
+          );
+        }),
+      ids,
+      { timeout: 3000, polling: 100 },
+    );
+  } catch (error) {
+    // Keep results for targets that did appear within the shared deadline.
+    if (error.name !== 'TimeoutError') throw error;
+  }
+  const colors = await page.evaluate(
+    (inputs) =>
+      inputs.map(({ id, property, token }) => {
+        const nodes = globalThis.document.querySelectorAll('#' + id);
+        const el = nodes[0];
+        if (
+          nodes.length !== 1 ||
+          !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        )
+          return 'unverified';
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height) return 'unverified';
+        const win = el.ownerDocument.defaultView;
+        const computed = win.getComputedStyle(el);
+        const actual = computed.getPropertyValue(property);
+        const value = computed.getPropertyValue(token).trim();
+        if (!value || !win.CSS.supports('color', value)) return 'fail';
+        const probe = el.ownerDocument.createElement('span');
+        probe.style.setProperty('color', value, 'important');
+        el.appendChild(probe);
+        try {
+          return win.getComputedStyle(probe).color === actual ? 'pass' : 'fail';
+        } finally {
+          probe.remove();
+        }
+      }),
+    rules.map(({ id, property, token }) => ({ id, property, token })),
+  );
   const results = [];
-  for (const rule of rules) {
-    const matches = report.elements.filter((e) => e.id === rule.id);
+  for (const [index, rule] of rules.entries()) {
+    const matches = byId.get(rule.id) ?? [];
     const item = matches.length === 1 ? matches[0] : undefined;
     const component = !item?.kind
       ? 'unverified'
       : item.source === rule.source && item.imported === rule.imported
         ? 'pass'
         : 'fail';
-    const element = page.locator('#' + rule.id);
-    let color = 'unverified';
-    if ((await element.count()) === 1 && (await element.isVisible())) {
-      color = await element.evaluate(
-        (el, { property, token }) => {
-          const win = el.ownerDocument.defaultView;
-          const computed = win.getComputedStyle(el);
-          const actual = computed.getPropertyValue(property);
-          const value = computed.getPropertyValue(token).trim();
-          if (!value || !win.CSS.supports('color', value)) return 'fail';
-          const probe = el.ownerDocument.createElement('span');
-          probe.style.setProperty('color', value, 'important');
-          el.appendChild(probe);
-          try {
-            return win.getComputedStyle(probe).color === actual ? 'pass' : 'fail';
-          } finally {
-            probe.remove();
-          }
-        },
-        { property: rule.property, token: rule.token },
-      );
-    }
+    const color = colors[index];
     const status =
       color === 'unverified' || component === 'unverified'
         ? 'unverified'
@@ -252,13 +282,14 @@ async function runPolicy(root, base, ts, load, file) {
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     const response = await page.goto(policy.url);
-    if (
-      !response?.ok() ||
-      new URL(page.url()).pathname !== new URL(policy.url).pathname ||
-      new URL(page.url()).origin !== new URL(policy.url).origin
-    )
-      throw Error('Unexpected destination');
+    const expected = new URL(policy.url);
+    const onTarget = () => {
+      const actual = new URL(page.url());
+      return actual.origin === expected.origin && actual.pathname === expected.pathname;
+    };
+    if (!response?.ok() || !onTarget()) throw Error('Unexpected destination');
     const checks = await evaluatePolicy(page, report, policy.rules);
+    if (!onTarget()) throw Error('Unexpected destination');
     console.log(JSON.stringify({ revision: report.revision, checks }));
     process.exitCode = checks.some((c) => c.status === 'unverified')
       ? 2

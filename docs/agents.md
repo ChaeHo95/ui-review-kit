@@ -68,6 +68,10 @@ node .agents/skills/ui-review-kit/scripts/design-evidence.mjs HEAD --policy poli
 
 Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID across the checkout. The helper checks the module and exported name, then compares the computed `color` or `background-color` with the custom property on that element. A matching color alone cannot prove that the CSS used `var()`. Confirm the declaration in source. The helper recognizes named aliases and a direct namespace export such as `UI.Button`. A nested component such as `Button.Icon`, a dynamic ID, a duplicate match or an unresolved binding requires manual review.
 
+The helper waits up to three seconds for all targets together. A missing, transparent or duplicate target stays `unverified`. A redirect to another origin or path stops the check. Verify the role in the live app if the sign-in screen uses the same address.
+
+Policy rules compare the import path as written. If a barrel file re-exports a shared component, use the public import path in the policy and inspect the re-export. A local wrapper requires manual confirmation.
+
 Read `checks[].locations` for source lines and `component` and `color` for separate verdicts. The command exits with 0 for agreement, 1 for a mismatch, or 2 for an incomplete check or execution error. An incomplete check takes precedence.
 
 ## Connect an MCP client

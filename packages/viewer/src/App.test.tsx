@@ -77,6 +77,23 @@ describe('@ui-review-kit/viewer App', () => {
   };
   const routeItems = () => Array.from(container.querySelectorAll<HTMLElement>('.route-item'));
   const activeRoute = () => container.querySelector('.detail-header h2')?.textContent;
+
+  it('skips unrelated rows on tab changes and refreshes a replacement report', () => {
+    const other = {
+      ...pricingResult,
+      get route() {
+        return pricingResult.route;
+      },
+    };
+    const route = vi.spyOn(other, 'route', 'get');
+    render({ ...SAMPLE_REPORT, results: [homeResult, other] });
+    route.mockClear();
+    click(tabByLabel('Network'));
+    expect(route).not.toHaveBeenCalled();
+    render({ ...SAMPLE_REPORT, results: [homeResult, { ...other, route: '/updated' }] });
+    expect(routeItems()[1]?.textContent).toContain('/updated');
+  });
+
   const px = (
     element: Element | null,
     property: 'width' | 'height' | 'left' | 'top' | 'opacity',

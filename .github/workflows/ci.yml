@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches:
@@ -92,6 +93,13 @@ jobs:
 
       - name: Run CLI end-to-end smoke test
         run: pnpm run test:e2e
+
+      - name: Check 100 routes twice
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 30
+        run: |
+          node scripts/e2e-viewer.mjs --large
+          node scripts/e2e-viewer.mjs --large
 
       - name: Start demo-app servers for composite action verification
         run: |

@@ -108,7 +108,10 @@ export function App({ report }: { report?: ViewerReport }) {
   const [shortcutsEnabled, setShortcutsEnabled] = useState(readStoredShortcutsEnabled);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const invalidReason = report ? describeInvalidReport(report) : undefined;
+  const invalidReason = useMemo(
+    () => (report ? describeInvalidReport(report) : undefined),
+    [report],
+  );
   const policy: FailOnPolicy = report?.failOn ?? 'regressions';
   const visualThreshold = report?.visualThreshold ?? VISUAL_DIFF_THRESHOLD;
 
@@ -131,23 +134,30 @@ export function App({ report }: { report?: ViewerReport }) {
     [entries],
   );
 
-  const counts: Record<SidebarFilter, number> = {
-    all: entries.length,
-    failed: entries.filter((entry) => entry.failed).length,
-    visual: entries.filter((entry) => entry.visual).length,
-    passed: entries.filter((entry) => entry.status === 'pass').length,
-  };
+  const counts = useMemo<Record<SidebarFilter, number>>(
+    () => ({
+      all: entries.length,
+      failed: entries.filter((entry) => entry.failed).length,
+      visual: entries.filter((entry) => entry.visual).length,
+      passed: entries.filter((entry) => entry.status === 'pass').length,
+    }),
+    [entries],
+  );
 
   const needle = query.trim().toLowerCase();
-  const visibleItems = entries.filter(
-    (entry) =>
-      (filter === 'all' ||
-        (filter === 'failed' && entry.failed) ||
-        (filter === 'visual' && entry.visual) ||
-        (filter === 'passed' && entry.status === 'pass')) &&
-      (viewportFilter === null || entry.result.viewport === viewportFilter) &&
-      (issueFilter === null || hasIssueKind(entry.result, issueFilter)) &&
-      (needle === '' || entry.result.route.toLowerCase().includes(needle)),
+  const visibleItems = useMemo(
+    () =>
+      entries.filter(
+        (entry) =>
+          (filter === 'all' ||
+            (filter === 'failed' && entry.failed) ||
+            (filter === 'visual' && entry.visual) ||
+            (filter === 'passed' && entry.status === 'pass')) &&
+          (viewportFilter === null || entry.result.viewport === viewportFilter) &&
+          (issueFilter === null || hasIssueKind(entry.result, issueFilter)) &&
+          (needle === '' || entry.result.route.toLowerCase().includes(needle)),
+      ),
+    [entries, filter, viewportFilter, issueFilter, needle],
   );
 
   const activeEntry =

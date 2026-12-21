@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { isCompositionKey } from '../use-focus-trap';
 import { FilterChip } from './FilterChip';
 import type { RefObject } from 'react';
@@ -54,7 +55,7 @@ const FILTERS: Array<{ id: SidebarFilter; label: string }> = [
 
 const ROUTE_LABEL_LENGTH = 44;
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   items,
   counts,
   selectedIndex,
@@ -218,4 +219,4 @@ export function Sidebar({
       )}
     </aside>
   );
-}
+});

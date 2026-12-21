@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.10
+## Upgrade to 0.7.11
 
-Run `pnpm add -D ui-review-kit@0.7.10` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.11` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Check the [MCP connection](agents.md#connect-an-mcp-client) after you restart. The tools now name the fields to change when you [retry a failed call](agents.md#retry-a-failed-tool-call). The image tool reads each PNG once per overlay or crop request. Existing reports and screenshots still work.
+
+## Fixes in 0.7.10
 
 Regenerate [comparison reports](reports.md) to use the faster offline viewer. When you switch detail tabs, the viewer reuses the route list and skips repeated validation of the same report. Existing HTML files keep their embedded viewer.
 

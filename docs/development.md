@@ -41,6 +41,12 @@ The source test traces aliases and cycles. Check the active theme and [CSS fallb
 
 A quiet network can precede the final render. Follow [Playwright's guidance on readiness](https://playwright.dev/docs/api/class-page#page-wait-for-load-state) and check [image decoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode) before capture. For more examples, see the [study of visual test instability](https://www.sciencedirect.com/science/article/abs/pii/S0164121226000609).
 
+## Measure screenshot comparisons
+
+Run `pnpm --filter @ui-review-kit/core test visual-diff` to check decode counts, mask totals and alternate encodings. The [PNG specification](https://www.w3.org/TR/png/) describes the lossless filters that allow different files to represent the same pixels.
+
+For a local benchmark, encode a solid white 1440 x 3000 PNG with pngjs. Compare it with a separate copy of the same bytes. For a control, clear the first 40 rows to transparent black and encode the result. Time only `compareScreenshots`. Warm up once per pair and report the median of seven runs. Expect zero changed pixels for the copy and 57,600 for the control. This measures comparison time only. Browser startup and capture time vary by page.
+
 ## Contribute
 
 Start with the [development guidelines](https://github.com/chaeho95/ui-review-kit/blob/main/AGENTS.md). Fork the repository, create a branch for one change and add a regression test for a bug fix. Use the [pull request template](https://github.com/chaeho95/ui-review-kit/blob/main/.github/pull_request_template.md) to explain what changed, how you tested it and which cases remain unverified.

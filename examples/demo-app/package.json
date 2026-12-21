@@ -1,6 +1,6 @@
 {
   "name": "@ui-review-kit/demo-app",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "license": "MIT",
   "type": "module",

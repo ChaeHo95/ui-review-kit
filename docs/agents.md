@@ -10,7 +10,7 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 ## Install the agent guide
 
-Version 0.7.3 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.3/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
+Version 0.7.4 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.4/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
 
 ```bash
 guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
@@ -23,7 +23,7 @@ Antigravity CLI and the desktop app can read this [workspace skill](https://anti
 
 ## Check design tokens and shared components
 
-Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.3/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.4/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
 In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
 
@@ -76,7 +76,7 @@ Read `checks[].locations` for source lines and `component` and `color` for separ
 
 ## Connect an MCP client
 
-Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.7.3` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.7.3`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.7.4` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.7.4`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
 
 ```bash
 # Antigravity CLI
@@ -101,7 +101,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit@0.7.3", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.7.4", "mcp"]
     }
   }
 }
@@ -116,7 +116,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
-Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.3/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.4/SKILL.md) for the repair loop and error codes.
 
 ## Share a read-only report
 

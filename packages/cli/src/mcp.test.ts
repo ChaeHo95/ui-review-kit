@@ -571,6 +571,7 @@ describe('MCP server tools', () => {
     const { client, close } = await connectTestMcp({
       cwd: dir,
       runInspectFn: runInspectMock,
+      templatePath: writeViewerTemplate(dir),
       runReviewFn: runInspectMock,
     });
 

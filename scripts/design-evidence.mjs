@@ -61,8 +61,15 @@ function collectJsx(ts, file, text, report, ids) {
           if (ts.isJsxSpreadAttribute(attr)) break;
           if (attr.name.getText(tree) !== 'id') continue;
           const init = attr.initializer;
-          const value = init && ts.isJsxExpression(init) ? init.expression : init;
-          if (value && ts.isStringLiteral(value) && ids.has(value.text)) {
+          let value = init && ts.isJsxExpression(init) ? init.expression : init;
+          while (value && (ts.isParenthesizedExpression(value) || ts.isAsExpression(value))) {
+            value = value.expression;
+          }
+          if (
+            value &&
+            (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) &&
+            ids.has(value.text)
+          ) {
             report.elements.push({
               ...component,
               id: value.text,
@@ -107,6 +114,7 @@ export function collectEvidence(root, base, ts, rules) {
   const tokens = new Map();
   const aliases = new Map();
   const relevant = new Set();
+  const affected = new Set();
   const candidates = new Set([...files('ls-files', '-z', '--', '*.css'), ...changed]);
   const ids = rules && new Set(rules.map((rule) => rule.id));
   if (ids) {
@@ -147,7 +155,10 @@ export function collectEvidence(root, base, ts, rules) {
         for (; offset < index; offset++) if (css[offset] === '\n') line++;
         if (!tokens.has(name)) tokens.set(name, { name, definitions: [], uses: [] });
         const entry = tokens.get(name);
-        if (touched) relevant.add(name);
+        if (touched) {
+          relevant.add(name);
+          if (match[1]) affected.add(name);
+        }
         entry[match[1] ? 'definitions' : 'uses'].push(file + ':' + line);
         if (match[1]) owner = name;
         else if (owner) {
@@ -159,6 +170,21 @@ export function collectEvidence(root, base, ts, rules) {
       if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
       else report.unverified.push(file + ' needs the project TypeScript parser');
     } else report.unverified.push(file + ' needs manual source inspection');
+  }
+  // Follow consumers only from definitions in edited files. A shared fallback
+  // does not make every other token that uses it part of this change.
+  if (affected.size) {
+    const consumers = new Map();
+    for (const [owner, references] of aliases) {
+      for (const name of references) {
+        if (!consumers.has(name)) consumers.set(name, []);
+        consumers.get(name).push(owner);
+      }
+    }
+    for (const name of affected) {
+      relevant.add(name);
+      for (const owner of consumers.get(name) ?? []) affected.add(owner);
+    }
   }
   // Set iteration visits new references once, even when aliases form a cycle.
   for (const name of relevant) {
@@ -210,6 +236,7 @@ async function evaluatePolicy(page, report, rules) {
         const value = computed.getPropertyValue(token).trim();
         if (!value || !win.CSS.supports('color', value)) return 'fail';
         const probe = el.ownerDocument.createElement('span');
+        probe.style.setProperty('color-scheme', computed.colorScheme, 'important');
         probe.style.setProperty('color', value, 'important');
         el.appendChild(probe);
         try {

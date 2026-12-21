@@ -180,3 +180,51 @@ test('ignores condition probes and keeps complete non-ASCII token names', (t) =>
     { name: '--brand색', definitions: ['Card.css:1'], uses: ['Card.css:1'] },
   ]);
 });
+
+test('traces changed token definitions to downstream uses without unrelated siblings', (t) => {
+  const { root, write, git } = fixture(t);
+  write(
+    'shared/aliases.css',
+    [
+      ':root { --action: var(--accent, var(--neutral));',
+      '--button: var(--action); --unrelated: var(--neutral); }',
+      '.card { color:var(--button); }',
+    ].join('\n'),
+  );
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'aliases');
+  write('theme.css', ':root { --accent: blue; }');
+  const { tokens } = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(tokens.map((t) => t.name).sort(), [
+    '--accent',
+    '--action',
+    '--button',
+    '--neutral',
+  ]);
+  assert.deepEqual(tokens.find((t) => t.name === '--button').uses, ['shared/aliases.css:3']);
+});
+
+test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => {
+  const { root, write } = fixture(t);
+  write(
+    'Panel.tsx',
+    [
+      "import { Button as Save } from '@/ui';",
+      '<Save id={(`save`)} />;',
+      '<Save id={"cancel" as const} />;',
+      '<Save id={("apply")} />;',
+      '<Save id={`item-${id}`} />;',
+      '<Save id={dynamic as "other"} />;',
+    ].join('\n'),
+  );
+  const rules = ['save', 'cancel', 'apply', 'item-1', 'other'].map((id) => ({ id }));
+  const { elements } = collectEvidence(root, 'HEAD', ts, rules);
+  assert.deepEqual(
+    elements.map((el) => [el.id, el.source, el.imported, el.at]),
+    [
+      ['save', '@/ui', 'Button', 'Panel.tsx:2'],
+      ['cancel', '@/ui', 'Button', 'Panel.tsx:3'],
+      ['apply', '@/ui', 'Button', 'Panel.tsx:4'],
+    ],
+  );
+});

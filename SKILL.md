@@ -118,7 +118,7 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 ## Review sign-in and role-specific screens
 
-On npm 0.4.0, check the image directly for sign-in and access notices. Version 0.5.0 also warns about HTTP 401, HTTP 403 and destination changes.
+After a scenario click, read `captureWarnings` for HTTP 401 or 403 on the new main document and check the destination. If a sign-in page returns HTTP 200 at the same URL, use a `visible` step for a role-specific element and inspect the screenshot.
 
 For failed scenarios, check each role for `failure.side`, `failure.step` and `failure.hint`. Confirm the role before you retry a click.
 

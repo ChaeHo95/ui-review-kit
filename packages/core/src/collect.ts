@@ -188,9 +188,22 @@ export async function collectPageSnapshot(
       });
     });
 
+    let documentStatus: number | undefined;
+    let pendingStatus: number | undefined;
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame() && pendingStatus !== undefined) {
+        documentStatus = pendingStatus;
+        pendingStatus = undefined;
+      }
+    });
     page.on('response', (response) => {
       const request = response.request();
       const resourceType = request.resourceType();
+      // Scenario clicks can replace the main document after the initial navigation.
+      if (resourceType === 'document' && response.frame() === page.mainFrame()) {
+        const status = response.status();
+        pendingStatus = status === 204 || status === 205 ? undefined : status;
+      }
       if (resourceType !== 'fetch' && resourceType !== 'xhr') {
         return;
       }
@@ -221,13 +234,11 @@ export async function collectPageSnapshot(
       pendingNetworkTasks.push(task);
     });
 
-    let documentStatus: number | undefined;
     try {
-      const navigation = await page.goto(targetUrl, {
+      await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
         timeout: timeoutMs,
       });
-      documentStatus = navigation?.status();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });

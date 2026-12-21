@@ -107,14 +107,14 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         task.routeBaseUrl,
         task.viewport,
         timeoutMs,
-        collectOptions,
+        collectOptions.steps ? { ...collectOptions, side: 'base' } : collectOptions,
       );
       const headSnapshot = await collectPageSnapshot(
         browser,
         task.routeHeadUrl,
         task.viewport,
         timeoutMs,
-        collectOptions,
+        collectOptions.steps ? { ...collectOptions, side: 'head' } : collectOptions,
       );
 
       // A mask that exists on only one side still hides that area on both sides of the diff.

@@ -17,7 +17,7 @@ test('applies role state and steps independently to both sides of a comparison',
     const s = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html');
       res.end(
-        `<!doctype html><button onclick="document.querySelector('dialog').showModal()">Open</button><dialog style="width:180px;height:120px;background:${color}">Details</dialog><script>document.body.id=localStorage.getItem('test')?'member':'guest'</script>`,
+        `<!doctype html><span class="marker" style="position:absolute;width:1px;height:1px"></span>${color === 'blue' ? '<span class="marker" hidden></span>' : ''}<button onclick="document.querySelector('dialog').showModal()">Open</button><dialog style="width:180px;height:120px;background:${color}">Details</dialog><script>document.body.id=localStorage.getItem('test')?'member':'guest'</script>`,
       );
     });
     s.listen(0, '127.0.0.1');
@@ -76,8 +76,36 @@ test('applies role state and steps independently to both sides of a comparison',
   await checkReportHttp(cli, current);
   assert.equal((await run([guest, guest], 2)).exitCode, 2);
   assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
-  assert.equal(
-    (await run([{ name: 'broken', steps: [{ action: 'visible', selector: '[' }] }], 2)).exitCode,
+  const broken = await run(
+    [
+      {
+        name: 'broken',
+        steps: [
+          { action: 'visible', selector: '#guest' },
+          { action: 'click', selector: '[private-fixture' },
+        ],
+      },
+      guest,
+    ],
     2,
   );
+  assert.equal(broken.results[1].exitCode, 0);
+  if (process.argv[2] && process.argv[3] !== 'diagnostics') return;
+  const failure = broken.results[0].failure;
+  assert.equal(failure.side, 'base');
+  assert.equal(failure.step, 2);
+  assert.equal(failure.action, 'click');
+  assert.equal(failure.reason, 'STEP_FAILED');
+  assert.ok(failure.hint);
+  const mismatch = await run(
+    [{ name: 'partial', steps: [{ action: 'visible', selector: '.marker' }] }],
+    2,
+  );
+  assert.equal(mismatch.results[0].failure.side, 'head');
+  assert.equal(mismatch.results[0].failure.step, 1);
+  writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
+  const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
+  assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
+  assert.equal(expired.results[0].failure.step, 1);
+  assert.equal(expired.results[0].failure.side, 'base');
 });

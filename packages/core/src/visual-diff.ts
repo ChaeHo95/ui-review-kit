@@ -497,7 +497,8 @@ export function compareScreenshots(
   options: CompareScreenshotsOptions = {},
 ): ScreenshotComparison {
   const basePng = decodePng(baseBuffer, 'base');
-  const headPng = decodePng(headBuffer, 'head');
+  const identical = baseBuffer.equals(headBuffer);
+  const headPng = identical ? basePng : decodePng(headBuffer, 'head');
 
   if (basePng.width <= 0 || basePng.height <= 0 || headPng.width <= 0 || headPng.height <= 0) {
     throw new Error('Screenshot PNG dimensions must be positive.');
@@ -526,20 +527,22 @@ export function compareScreenshots(
     ? diffPng.data.subarray(0, overlapPixels * 4)
     : new Uint8Array(overlapPixels * 4);
 
-  const overlapDiffPixels = pixelmatch(
-    cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4),
-    cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4),
-    overlapDiff,
-    overlapWidth,
-    overlapHeight,
-    {
-      threshold: PIXELMATCH_THRESHOLD,
-      includeAA: false,
-      diffMask: true,
-      diffColor: DIFF_MASK_COLOR,
-      ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
-    },
-  );
+  const overlapDiffPixels = identical
+    ? 0
+    : pixelmatch(
+        cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4),
+        cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4),
+        overlapDiff,
+        overlapWidth,
+        overlapHeight,
+        {
+          threshold: PIXELMATCH_THRESHOLD,
+          includeAA: false,
+          diffMask: true,
+          diffColor: DIFF_MASK_COLOR,
+          ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
+        },
+      );
 
   if (!sharesCanvasRows && overlapDiffPixels > 0) {
     const rowBytes = overlapWidth * 4;
@@ -627,9 +630,10 @@ export function compareScreenshots(
       ? detectVerticalShift(basePng, headPng, overlapDiffRatio, options.ignoreRects)
       : undefined;
 
+  const baseDataUrl = pngToDataUrl(baseBuffer);
   return {
-    baseDataUrl: pngToDataUrl(baseBuffer),
-    headDataUrl: pngToDataUrl(headBuffer),
+    baseDataUrl,
+    headDataUrl: identical ? baseDataUrl : pngToDataUrl(headBuffer),
     diffDataUrl: pngToDataUrl(encodeDiffMask(diffPng, diffPixels)),
     width,
     height,

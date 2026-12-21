@@ -926,21 +926,23 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           if (args.kind === 'overlay') {
             const headPath = stored('head').filePath;
             const basePath = stored('base').filePath;
-            const composed = composeDiffOverlay(
-              PNG.sync.read(readFileSync(basePath)),
-              PNG.sync.read(readFileSync(headPath)),
-              diffPng,
-            );
+            const base = PNG.sync.read(readFileSync(basePath));
+            const head = PNG.sync.read(readFileSync(headPath));
+            const composed = composeDiffOverlay(base, head, diffPng);
+            sizeChange = findSizeChangeRects(base, head);
             image = composed.png;
             regions = composed.regions;
             composedFrom = [headPath, resolved.filePath];
           } else {
             regions = findMaskRegions(diffPng);
+            const baseSize = readPngDimensions(
+              args.kind === 'base' ? buffer : readFileSync(stored('base').filePath),
+            );
+            const headSize = readPngDimensions(
+              args.kind === 'head' ? buffer : readFileSync(stored('head').filePath),
+            );
+            sizeChange = baseSize && headSize ? findSizeChangeRects(baseSize, headSize) : [];
           }
-
-          const baseSize = readPngDimensions(readFileSync(stored('base').filePath));
-          const headSize = readPngDimensions(readFileSync(stored('head').filePath));
-          sizeChange = baseSize && headSize ? findSizeChangeRects(baseSize, headSize) : [];
 
           if (args.region !== undefined) {
             const region = args.region === 'size' ? sizeChange[0] : regions[args.region];

@@ -120,7 +120,9 @@ For a comparison, use `kind` values `base`, `head`, `diff` or `overlay`. Start w
 
 After a scenario click, read `captureWarnings` for HTTP 401 or 403 on the new main document and check the destination. If a sign-in page returns HTTP 200 at the same URL, use a `visible` step for a role-specific element and inspect the screenshot.
 
-For failed scenarios, check each role for `failure.side`, `failure.step` and `failure.hint`. Confirm the role before you retry a click.
+End each role's plan with a `visible` step for its expected screen. Read `review.checks[].captureWarnings` even on exit 0. If the final check is missing, mark coverage as unverified until you confirm both screenshots. Rerun with a specific landmark in a fresh output directory.
+
+For failed scenarios, skip old reports and check each role for `failure.side`, `failure.step` and `failure.hint`. Confirm the role before you retry a click.
 
 Build a route-by-role table from the product requirements, route guards and test fixtures. Include a guest, a permitted role and a restricted role when the project defines them. Record the expected destination and a visible landmark for each row. Mark expectations without a source as unverified.
 

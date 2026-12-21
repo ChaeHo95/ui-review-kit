@@ -93,7 +93,16 @@ export async function runScenario(
         stderr: () => {},
         runReviewFn: async (options) => {
           try {
-            return await (io.runReviewFn ?? runReview)({ ...options, steps: role.steps });
+            const report = await (io.runReviewFn ?? runReview)({ ...options, steps: role.steps });
+            if (role.steps.at(-1)?.action !== 'visible') {
+              for (const result of report.results) {
+                result.captureWarnings = [
+                  ...(result.captureWarnings ?? []),
+                  'This scenario has no final visible step. Check both screenshots and add a visible step for an element specific to the expected role and screen.',
+                ];
+              }
+            }
+            return report;
           } catch (error) {
             if (error instanceof ScenarioStepError) failure = error.failure;
             throw error;
@@ -108,7 +117,9 @@ export async function runScenario(
             failure: {
               ...failure,
               hint: {
-                TIMEOUT: 'Check the expected role and page state before this step.',
+                TIMEOUT: role.storageState
+                  ? 'Confirm the test state still covers both builds. Check the expected screen and selector before you rerun this role.'
+                  : 'Check the expected screen and selector in a fresh browser context before you rerun this role.',
                 WRONG_ORIGIN: 'Check the sign-in redirect and renew the test state for this build.',
                 STEP_FAILED: 'Check that the CSS selector is valid and matches one element.',
               }[failure.reason],

@@ -33,7 +33,7 @@ Use a trusted test environment. A scenario applies the same steps to both builds
       "steps": [
         { "action": "visible", "selector": "#workspace" },
         { "action": "click", "selector": "#open-settings" },
-        { "action": "visible", "selector": "dialog[open]" }
+        { "action": "visible", "selector": "#member-settings[open]" }
       ]
     }
   ]
@@ -47,6 +47,18 @@ pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
 Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A click can change application data. Use test accounts and reversible actions.
 
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. The command ignores the default project config.
+
+## Verify the final screen
+
+End each role with a `visible` step for an element unique to the expected screen. Check the starting screen before a click and the result after it. For example, a guest might see a sign-in form, a restricted member an access notice and an administrator a workspace. Use your app's own selectors.
+
+| Result                                   | What to check                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Exit 0 or 1 with no final `visible` step | Read `review.checks[].captureWarnings` and compare both screenshots. Add the missing step and rerun the role. |
+| Exit 0 or 1 with a final `visible` step  | Check that the element identifies the expected role. A shared navigation bar can appear on several screens.   |
+| Exit 2                                   | Mark this attempt as unverified. Skip any report left by a previous run.                                      |
+
+The warning describes the plan. The CLI cannot infer which role a page represents. A successful step confirms visibility at that moment. The page can still change before capture.
 
 When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
 

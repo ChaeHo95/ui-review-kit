@@ -581,7 +581,7 @@ try {
     assert.equal(mcpUnreachableRes.isError, true);
     const unreachableErr = JSON.parse(mcpUnreachableRes.content[0].text);
     assert.equal(unreachableErr.code, 'NAVIGATION_FAILED');
-    assert.ok(typeof unreachableErr.hint === 'string' && unreachableErr.hint.length > 0);
+    assert.match(unreachableErr.hint, /url/);
 
     await checkRoleViews(mcpClient, cliBinPath, tempDir);
     await checkGitReview(mcpClient, tempDir);

@@ -54,14 +54,46 @@ const DEFAULT_OUT_DIR = '.ui-review-kit';
 const VALID_VIEWPORT_SLUG = /^[a-zA-Z0-9_-]+$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function toMcpErrorResult(error: unknown) {
-  const classified = classifyCliError(error);
+function toMcpErrorResult(
+  error: unknown,
+  tool: 'inspect_url' | 'compare_urls' | 'compare_git_ref' | 'get_visual_diff',
+) {
+  const { error: failure } = classifyCliError(error);
+  switch (failure.code) {
+    case 'INVALID_ARGS':
+      failure.hint = `Check the ${tool} input schema and correct the reported argument.`;
+      break;
+    case 'NAVIGATION_FAILED':
+      failure.hint =
+        tool === 'inspect_url'
+          ? 'Check url and the requested route. Raise timeout only if the page needs more time.'
+          : tool === 'compare_urls'
+            ? 'Check baseUrl, headUrl and the requested route on both servers.'
+            : 'Check the requested route on both servers and the navigation timeout.';
+      break;
+    case 'SERVER_START_FAILED':
+      failure.hint = failure.hint
+        .replaceAll('--serve-cmd', 'serveCmd')
+        .replaceAll('--base-setup-cmd', 'baseSetupCmd')
+        .replaceAll('--ready-timeout', 'readyTimeout')
+        .replaceAll('--base-ref', 'baseRef')
+        .replace(
+          'pass explicit --base and --head URLs',
+          'call compare_urls with baseUrl and headUrl',
+        );
+      break;
+    case 'RUNTIME_ERROR':
+      failure.hint = failure.message.startsWith('Failed to capture ')
+        ? 'Check for stalled fonts or scripts. If capture needs more time, raise timeout in milliseconds.'
+        : 'Check the reported cause and the out directory before you retry.';
+      break;
+  }
   return {
     isError: true as const,
     content: [
       {
         type: 'text' as const,
-        text: JSON.stringify(classified.error),
+        text: JSON.stringify(failure),
       },
     ],
   };
@@ -626,7 +658,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ],
         };
       } catch (error) {
-        return toMcpErrorResult(error);
+        return toMcpErrorResult(error, 'inspect_url');
       } finally {
         release?.();
       }
@@ -726,7 +758,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ],
         };
       } catch (error) {
-        return toMcpErrorResult(error);
+        return toMcpErrorResult(error, 'compare_urls');
       } finally {
         release?.();
       }
@@ -839,7 +871,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ],
         };
       } catch (error) {
-        return toMcpErrorResult(error);
+        return toMcpErrorResult(error, 'compare_git_ref');
       } finally {
         release?.();
       }
@@ -963,7 +995,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ],
         };
       } catch (error) {
-        return toMcpErrorResult(error);
+        return toMcpErrorResult(error, 'get_visual_diff');
       }
     },
   );

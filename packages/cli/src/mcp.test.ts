@@ -530,6 +530,29 @@ describe('MCP server tools', () => {
     }
   });
 
+  it.each([
+    ['Failed to capture a page', 'timeout'],
+    ['Output directory unavailable', 'out'],
+  ])('offers MCP recovery for %s', async (message, field) => {
+    const { client, close } = await connectTestMcp({
+      cwd: createTempDir(),
+      runInspectFn: async () => {
+        throw new Error(message);
+      },
+    });
+    try {
+      const result = await client.callTool({
+        name: 'inspect_url',
+        arguments: { url: 'http://localhost' },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining(field) }]);
+      expect(JSON.stringify(result.content)).not.toMatch(/--timeout|--json/);
+    } finally {
+      await close();
+    }
+  });
+
   it('returns structured error JSON with hints without crashing the MCP server', async () => {
     const dir = createTempDir();
     let mode: 'navigation' | 'browser' = 'navigation';
@@ -548,6 +571,8 @@ describe('MCP server tools', () => {
     const { client, close } = await connectTestMcp({
       cwd: dir,
       runInspectFn: runInspectMock,
+      templatePath: writeViewerTemplate(dir),
+      runReviewFn: runInspectMock,
     });
 
     try {
@@ -562,7 +587,17 @@ describe('MCP server tools', () => {
         hint: string;
       };
       expect(navErr.code).toBe('NAVIGATION_FAILED');
-      expect(navErr.hint.length).toBeGreaterThan(0);
+      expect(navErr.hint).toContain('url');
+      expect(navErr.hint).not.toMatch(/base|head/);
+
+      const comparison = await client.callTool({
+        name: 'compare_urls',
+        arguments: { baseUrl: 'http://localhost:4100', headUrl: 'http://localhost:4200' },
+      });
+      expect(comparison.isError).toBe(true);
+      expect(comparison.content).toEqual([
+        { type: 'text', text: expect.stringMatching(/baseUrl.*headUrl/) },
+      ]);
 
       mode = 'browser';
       const browserResult = await client.callTool({
@@ -585,6 +620,7 @@ describe('MCP server tools', () => {
         (invalidUrlResult.content as Array<{ text: string }>)[0]!.text,
       ) as { code: string };
       expect(invalidErr.code).toBe('INVALID_ARGS');
+      expect(invalidErr).toMatchObject({ hint: expect.stringContaining('schema') });
 
       // Server remains alive after errors.
       const toolsAfterError = await client.listTools();
@@ -604,7 +640,7 @@ describe('MCP server tools', () => {
       if (shouldFailStart) {
         throw new ServerStartError(
           'base server exited before becoming ready',
-          'Check --serve-cmd or pass --base-setup-cmd.',
+          'Check --serve-cmd, --ready-timeout or --base-setup-cmd.',
         );
       }
       return cb({
@@ -692,7 +728,9 @@ describe('MCP server tools', () => {
         hint: string;
       };
       expect(errPayload.code).toBe('SERVER_START_FAILED');
-      expect(errPayload.hint).toContain('--serve-cmd');
+      expect(errPayload.hint).toContain('serveCmd');
+      expect(errPayload.hint).toContain('baseSetupCmd');
+      expect(errPayload.hint).toContain('readyTimeout');
     } finally {
       await close();
     }

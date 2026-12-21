@@ -132,6 +132,22 @@ export async function checkGitReview(mcpClient, tempDir) {
   );
 
   const mcpGitRefOut = path.join(tempDir, 'mcp-git-ref-out');
+  const timedOut = await mcpClient.callTool({
+    name: 'compare_git_ref',
+    arguments: {
+      baseRef: 'main',
+      serveCmd: `"${process.execPath}" -e "setInterval(() => {}, 1000)"`,
+      readyTimeout: 500,
+      out: mcpGitRefOut,
+      cwd: gitRepoDir,
+    },
+  });
+  assert.equal(timedOut.isError, true);
+  const failure = JSON.parse(timedOut.content[0].text);
+  assert.equal(failure.code, 'SERVER_START_FAILED');
+  assert.match(failure.hint, /readyTimeout|--ready-timeout/);
+  assert.equal(gitExec(['worktree', 'list', '--porcelain']).match(/^worktree /gm)?.length, 1);
+
   const mcpGitRefRes = await mcpClient.callTool({
     name: 'compare_git_ref',
     arguments: {

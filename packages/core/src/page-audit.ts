@@ -2,6 +2,39 @@ import type { Page } from 'playwright';
 
 export type DesignObservation = { id: string; selector: string; evidence: string; review: string };
 
+export async function waitForAuditPage(page: Page): Promise<string | undefined> {
+  const deadline = Date.now() + 3000;
+  try {
+    await page.waitForLoadState('networkidle', { timeout: 3000 });
+    const ready = await page.waitForFunction<false | 'broken' | 'ready', void>(
+      () => {
+        const images = Array.from(document.images).filter(
+          (img) =>
+            img.currentSrc || img.getAttribute('src') || img.srcset || img.closest('picture'),
+        );
+        for (const image of images) if (image.loading === 'lazy') image.loading = 'eager';
+        if (images.some((image) => !image.complete) || document.fonts.status !== 'loaded')
+          return false;
+        // Return false synchronously while polling. A Promise is truthy even if it resolves to false.
+        return Promise.allSettled(images.map((image) => image.decode())).then((decoded) =>
+          decoded.some((item) => item.status === 'rejected') ? 'broken' : 'ready',
+        );
+      },
+      undefined,
+      { timeout: Math.max(1, deadline - Date.now()), polling: 75 },
+    );
+    try {
+      if ((await ready.jsonValue()) === 'broken')
+        return 'An image could not load or decode. Check the screenshot and image requests.';
+    } finally {
+      await ready.dispose();
+    }
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+    return 'Page did not settle within 3 seconds. Verify the screenshot and retry after the page loads.';
+  }
+}
+
 export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
   return page.evaluate(() => {
     const notes: DesignObservation[] = [];

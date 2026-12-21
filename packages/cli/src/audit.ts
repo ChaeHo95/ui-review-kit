@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import {
   DEFAULT_VIEWPORTS,
   inspectDesign,
+  waitForAuditPage,
   launchReviewBrowser,
   validateTargetUrl,
 } from '@ui-review-kit/core';
@@ -152,19 +153,7 @@ async function collectAudit(
         progress.step = 'destination';
         verifyDestination(page.url(), target);
         progress.step = 'capture';
-        let warning: string | undefined;
-        try {
-          await Promise.all([
-            page.waitForLoadState('networkidle', { timeout: 3000 }),
-            page.waitForFunction("document.fonts.status === 'loaded'", undefined, {
-              timeout: 3000,
-            }),
-          ]);
-        } catch (error) {
-          if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
-          warning =
-            'Page did not settle within 3 seconds. Verify the screenshot and retry after the page loads.';
-        }
+        const warning = await waitForAuditPage(page);
         progress.step = 'destination';
         verifyDestination(page.url(), target);
         progress.step = 'capture';

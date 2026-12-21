@@ -31,6 +31,27 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       server.emit('held', res);
       return;
     }
+    if (req.url === '/lazy' || req.url === '/broken') {
+      res.end(
+        `<!doctype html><html lang="en"><title>Capture</title><main><h1>Image</h1><img src="${req.url}.svg" loading="lazy" alt="Sample" style="position:absolute;top:6000px;left:0;width:64px;height:64px"></main></html>`,
+      );
+      return;
+    }
+    if (req.url === '/lazy.svg') {
+      res.setHeader('content-type', 'image/svg+xml');
+      setTimeout(
+        () =>
+          res.end(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="red"/></svg>',
+          ),
+        250,
+      );
+      return;
+    }
+    if (req.url === '/broken.svg') {
+      res.writeHead(404).end();
+      return;
+    }
     if (req.url === '/hang') return;
     if (['/late', '/move', '/pending'].includes(req.url)) {
       const script =
@@ -101,6 +122,17 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     renameSync(html + '.previous', html);
     const help = await promisify(execFile)(process.execPath, [cli, 'audit', '--help'], { cwd });
     assert.match(help.stdout, /--fail-on none\|accessibility/);
+  }
+  if (!process.argv[2] || process.argv.includes('ready')) {
+    const { PNG } = createRequire(realpathSync(cli))('pngjs');
+    const lateImage = await invoke('/lazy', ['--viewports', 'mobile'], 0);
+    const png = PNG.sync.read(readFileSync(lateImage.checks[0].screenshotPath));
+    const start = (6020 * png.width + 20) * 4;
+    assert.deepEqual([...png.data.subarray(start, start + 4)], [255, 0, 0, 255]);
+    assert.equal(lateImage.checks[0].warning, undefined);
+    const broken = await invoke('/broken', ['--viewports', 'mobile'], 0);
+    assert.match(broken.checks[0].warning, /image/i);
+    assert.match(readFileSync(broken.reportHtmlPath, 'utf8'), /image could not/i);
   }
   const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
   assert.equal(bad.checks.length, 2);

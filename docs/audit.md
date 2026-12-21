@@ -19,7 +19,7 @@ Press Tab to focus a screenshot and Page Down to scroll through a long page. Foc
 
 ## Choose a page state
 
-Pass the final URL. The command opens a fresh Chromium context per viewport and waits up to three seconds after load for network idle and font readiness. If the wait expires, check the screenshot and the viewport warning before you rely on the findings. Content can still change later. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.
+Pass the final URL. The command opens a fresh Chromium context per viewport and waits up to three seconds after load for network idle, fonts and image decoding. The audit requests lazy images already in the document, even below the viewport. A failed image produces a warning. Pages that add content only after a scroll still require a manual check. If the wait expires, check the screenshot and the viewport warning before you rely on the findings. Content can still change later. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.
 
 Use `--storage-state .auth/member.json` for a [test account](auth.md). Give each role a separate output directory. The defaults are desktop and mobile. Use `--viewports tablet:800x900` to check a custom size. The command runs independently of comparison settings and interaction plans.
 

@@ -101,7 +101,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 7 || (minor === 7 && patch >= 2))
                 ? ['exclusive']
                 : []),
-              ...(fixture === 'e2e-policy.mjs' &&
+              ...((fixture === 'e2e-policy.mjs' || fixture === 'e2e-audit.mjs') &&
               (major > 0 || minor > 7 || (minor === 7 && patch >= 3))
                 ? ['ready']
                 : []),

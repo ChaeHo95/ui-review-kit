@@ -277,7 +277,13 @@ export async function runCli(
   if (argv[0] === 'mcp-http') return serveReport(argv, io, CLI_VERSION);
   if (argv[0] === 'history') return runHistory(argv.slice(1), io);
   if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
-  if (argv[0] === 'audit') return runAudit(argv.slice(1), io);
+  if (argv[0] === 'audit') {
+    if (argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h')) {
+      io.stdout(formatHelp());
+      return 0;
+    }
+    return runAudit(argv.slice(1), io);
+  }
   const jsonRequested = argv.includes('--json');
 
   let parsed;

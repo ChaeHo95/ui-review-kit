@@ -37,8 +37,7 @@ export function padPng(png: PNG, targetWidth: number, targetHeight: number): PNG
     return png;
   }
 
-  const padded = new PNG({ width: targetWidth, height: targetHeight, fill: true });
-  padded.data.fill(0);
+  const padded = new PNG({ width: targetWidth, height: targetHeight });
   PNG.bitblt(png, padded, 0, 0, png.width, png.height, 0, 0);
   return padded;
 }
@@ -82,11 +81,13 @@ function buildIgnoreMask(
   width: number,
   height: number,
   rects: PixelRect[] | undefined,
-): Uint8Array | undefined {
+): { data: Uint8Array; pixels: number } | undefined {
   if (!rects || rects.length === 0) {
     return undefined;
   }
   let mask: Uint8Array | undefined;
+  let start = width * height;
+  let end = 0;
   for (const rect of rects) {
     const left = Math.max(0, Math.floor(rect.x));
     const top = Math.max(0, Math.floor(rect.y));
@@ -96,11 +97,17 @@ function buildIgnoreMask(
       continue;
     }
     mask ??= new Uint8Array(width * height);
+    start = Math.min(start, top * width + left);
+    end = Math.max(end, (bottom - 1) * width + right);
     for (let y = top; y < bottom; y += 1) {
       mask.fill(1, y * width + left, y * width + right);
     }
   }
-  return mask;
+  if (!mask) return undefined;
+  // Count the union once, within the span touched by the clipped rectangles.
+  let pixels = 0;
+  for (let i = start; i < end; i += 1) pixels += mask[i] ?? 0;
+  return { data: mask, pixels };
 }
 
 /**
@@ -514,9 +521,15 @@ export function compareScreenshots(
   const overlapHeight = Math.min(baseHeight, headHeight);
   const overlapPixels = overlapWidth * overlapHeight;
 
-  const diffPng = new PNG({ width, height, fill: true });
+  // Identical captures need no pixel comparison. Reuse the private decode for the blank mask.
+  const diffPng = identical ? basePng : new PNG({ width, height });
+  if (identical) {
+    diffPng.data.fill(0);
+    diffPng.gamma = 0;
+  }
 
-  const ignoreMask = buildIgnoreMask(width, height, options.ignoreRects);
+  const mask = buildIgnoreMask(width, height, options.ignoreRects);
+  const ignoreMask = mask?.data;
   const overlapIgnore = ignoreMask
     ? cropRows(ignoreMask, width, overlapWidth, overlapHeight, 1)
     : undefined;
@@ -573,15 +586,10 @@ export function compareScreenshots(
     }
   }
 
-  let ignoredPixels = 0;
-  if (ignoreMask) {
-    for (let i = 0; i < ignoreMask.length; i += 1) {
-      ignoredPixels += ignoreMask[i] ?? 0;
-    }
-  }
-
-  let ignoredOverlapPixels = 0;
-  if (overlapIgnore) {
+  const ignoredPixels = mask?.pixels ?? 0;
+  let ignoredOverlapPixels = ignoredPixels;
+  if (overlapIgnore && overlapPixels !== width * height) {
+    ignoredOverlapPixels = 0;
     for (let i = 0; i < overlapIgnore.length; i += 1) {
       ignoredOverlapPixels += overlapIgnore[i] ?? 0;
     }

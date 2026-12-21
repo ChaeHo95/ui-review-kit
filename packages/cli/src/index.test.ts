@@ -39,10 +39,10 @@ function makeSummary(overrides: Partial<ReviewSummary> = {}): ReviewSummary {
 
 describe('ui-review-kit CLI', () => {
   it('formats the CLI version string with schema version', () => {
-    expect(CLI_VERSION).toBe('0.7.1');
+    expect(CLI_VERSION).toBe('0.7.2');
     const manifest = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
     expect(JSON.parse(manifest)).toMatchObject({ version: CLI_VERSION });
-    expect(formatVersion()).toBe('ui-review-kit v0.7.1 (schema 0.1)');
+    expect(formatVersion()).toBe('ui-review-kit v0.7.2 (schema 0.1)');
   });
 
   it('computes exit codes for none, regressions, and visual modes', () => {
@@ -76,7 +76,7 @@ describe('ui-review-kit CLI', () => {
     expect(helpOutput).toContain('ui-review-kit.config.json');
 
     expect(await runCli(['--version'], io)).toBe(0);
-    expect(out.join('\n')).toContain('ui-review-kit v0.7.1');
+    expect(out.join('\n')).toContain('ui-review-kit v0.7.2');
 
     expect(await runCli(['--base', 'ftp://invalid'], io)).toBe(2);
     expect(err.join('\n')).toContain('Error:');

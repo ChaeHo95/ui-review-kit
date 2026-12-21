@@ -77,6 +77,18 @@ function startServer(maskVariant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
 
+    if (pathname === '/access') {
+      const final = request.url === '/access?next';
+      const restore = request.headers['x-test-view'] === 'restore';
+      response.writeHead(final === restore ? 200 : 403, { 'content-type': 'text/html' });
+      response.end(
+        final
+          ? '<main id="result">Result</main><iframe src="/signed-out"></iframe>'
+          : '<a href="?next">Continue</a>',
+      );
+      return;
+    }
+
     if (pathname === '/workspace') {
       const role = request.headers['x-test-view'];
       if (role === 'member' || role === 'admin') {
@@ -177,6 +189,22 @@ try {
   const admin = await asRole('admin');
   assert.deepEqual(admin.captureWarnings, []);
   assert.ok(compareScreenshots(member.screenshot, admin.screenshot).diffPixels > 0);
+  const changeAccess = (role) =>
+    collectPageSnapshot(browser, origin + '/access', viewport, 8000, {
+      headers: { 'x-test-view': role },
+      steps: [
+        { action: 'click', selector: 'a' },
+        { action: 'visible', selector: '#result' },
+      ],
+    });
+  const denied = await changeAccess('deny');
+  const restored = await changeAccess('restore');
+  assert.deepEqual(
+    [denied, restored].map(
+      (snapshot) => snapshot.captureWarnings.join(' ').match(/HTTP \d+/g) ?? [],
+    ),
+    [['HTTP 403'], []],
+  );
   const signedOut = await collectPageSnapshot(browser, origin + '/signed-out', viewport, 8000);
   assert.match(signedOut.captureWarnings.join(' '), /HTTP 401/);
   const docs = await collectPageSnapshot(browser, origin + '/docs', viewport, 8000);

@@ -13,7 +13,7 @@ pnpm exec ui-review-kit --base http://127.0.0.1:4173 --head http://127.0.0.1:417
 
 Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside version control. A comparison uses one state for both builds. If each environment needs its own state, inspect them separately. Keep role-specific reports private.
 
-Check `captureWarnings` and the screenshot even when the policy passes. Version 0.5.0 flags a main document that returns HTTP 401 or 403 and a change of origin or path. It ignores query strings, fragments and a trailing slash in this check. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
+Check `captureWarnings` and the screenshot even when the policy passes. After a click, check the HTTP 401 or 403 warning for the main document that opened. An iframe response does not set this warning. The destination check compares the origin and path. It ignores query strings, fragments and a trailing slash. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code.
 
 ## Compare roles and interactions
 

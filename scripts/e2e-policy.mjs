@@ -27,7 +27,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
   );
   mkdirSync(path.join(cwd, 'node_modules'));
   symlinkSync(
-    path.resolve('packages/cli'),
+    process.argv[2] ?? path.resolve('packages/cli'),
     path.join(cwd, 'node_modules/ui-review-kit'),
     'junction',
   );
@@ -58,7 +58,14 @@ test('checks a project policy against a live page and a static JSX import', asyn
     );
     const response = await promisify(execFile)(
       process.execPath,
-      [path.resolve('scripts/design-evidence.mjs'), 'HEAD', '--policy', 'policy.json'],
+      [
+        process.argv[2]
+          ? path.join(process.argv[2], 'dist/skills/ui-review-kit/scripts/design-evidence.mjs')
+          : path.resolve('scripts/design-evidence.mjs'),
+        'HEAD',
+        '--policy',
+        'policy.json',
+      ],
       { cwd, timeout: 25000 },
     ).catch((e) => e);
     assert.equal(response.code ?? 0, expected, response.stderr);

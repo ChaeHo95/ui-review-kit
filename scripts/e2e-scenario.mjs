@@ -1,3 +1,4 @@
+import { checkReportHttp } from './check-report-http.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -10,6 +11,7 @@ import assert from 'node:assert/strict';
 test('applies role state and steps independently to both sides of a comparison', async (t) => {
   const cwd = mkdtempSync(path.resolve('node_modules/scenario-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cli = path.resolve(process.argv[2] ?? 'packages/cli', 'dist/index.js');
   const urls = [];
   for (const color of ['red', 'blue']) {
     const s = createServer((_req, res) => {
@@ -40,7 +42,7 @@ test('applies role state and steps independently to both sides of a comparison',
     );
     const r = await promisify(execFile)(
       process.execPath,
-      [path.resolve('packages/cli/dist/index.js'), 'scenario', 'plan.json', '--out', 'runs'],
+      [cli, 'scenario', 'plan.json', '--out', 'runs'],
       { cwd, timeout: 55000 },
     ).catch((e) => e);
     assert.equal(r.code ?? 0, code, r.stderr);
@@ -64,6 +66,14 @@ test('applies role state and steps independently to both sides of a comparison',
   );
   for (const item of plan.results)
     assert.ok(existsSync(path.join(cwd, 'runs', item.role, 'report.html')));
+  const current = path.join(cwd, 'runs/member/report.json');
+  const history = await promisify(execFile)(
+    process.execPath,
+    [cli, 'history', path.join(cwd, 'runs/guest/report.json'), current],
+    { cwd, timeout: 15000 },
+  );
+  assert.equal(JSON.parse(history.stdout).history[1].delta.newVisualChanges, 1);
+  await checkReportHttp(cli, current);
   assert.equal((await run([guest, guest], 2)).exitCode, 2);
   assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
   assert.equal(

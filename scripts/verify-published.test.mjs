@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkCli, checkFiles } from './verify-published.mjs';
+import { checkCli, checkFiles, checkReadme } from './verify-published.mjs';
 
 test('requires the exact package version even when help succeeds', () => {
   for (const actual of ['0.3.0', '0.3.10', '0.3.1-beta.1']) {
@@ -35,4 +35,13 @@ test('requires the agent guide, helper, offline viewer and schema in the install
     assert.throws(() => checkFiles((file) => file !== missing), /Missing package file/);
   }
   assert.doesNotThrow(() => checkFiles(() => true));
+});
+
+test('verifies the published README after resolving the package image links', () => {
+  const local = '![Report](docs/assets/overlay.png)';
+  const published =
+    '![Report](https://raw.githubusercontent.com/chaeho95/ui-review-kit/main/docs/assets/overlay.png)';
+  assert.doesNotThrow(() => checkReadme(local, published));
+  assert.throws(() => checkReadme(local, local), /README/);
+  assert.throws(() => checkReadme(local, 'outdated'), /README/);
 });

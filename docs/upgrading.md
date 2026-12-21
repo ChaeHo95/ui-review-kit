@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.6
+## Upgrade to 0.7.7
 
-Run `pnpm add -D ui-review-kit@0.7.6` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.7` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Review [the final screen for each role](auth.md#verify-the-final-screen). Scenarios with no steps or a final click now add a capture warning to JSON and HTML. Exit codes stay the same. End each role with a `visible` step for an element unique to the expected screen.
+
+## Fixes in 0.7.6
 
 Keep your current masks and thresholds. Identical PNGs reuse the decoded buffer for the transparent diff. Equal-size screenshots share one mask count for both ratios. See [Measure screenshot comparisons](development.md#measure-screenshot-comparisons) to run the benchmark.
 

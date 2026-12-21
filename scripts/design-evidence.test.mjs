@@ -154,3 +154,29 @@ test('respects JSX id overrides and literal expressions', (t) => {
     ['save', 'last'],
   );
 });
+
+test('follows aliases across unchanged CSS with cycles and nested fallbacks', (t) => {
+  const { root, write, git } = fixture(t);
+  write(
+    'aliases.css',
+    ':root {\n --action: var(--primary, var(--accent));\n --primary: var(--action);\n --unused: var(--other);\n}',
+  );
+  git('add', 'aliases.css');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'aliases');
+  write('Card.css', '.card { color:var(--action) }');
+  const { tokens } = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(tokens.map((t) => t.name).sort(), ['--accent', '--action', '--primary']);
+  assert.deepEqual(tokens.find((t) => t.name === '--accent').definitions, [
+    'theme.css:1',
+    'theme.css:2',
+  ]);
+  assert.deepEqual(tokens.find((t) => t.name === '--primary').uses, ['aliases.css:2']);
+});
+
+test('ignores condition probes and keeps complete non-ASCII token names', (t) => {
+  const { root, write } = fixture(t);
+  write('Card.css', '@supports (--probe: 0) { .card { --brand색: red; color: var(--brand색); } }');
+  assert.deepEqual(collectEvidence(root, 'HEAD', ts).tokens, [
+    { name: '--brand색', definitions: ['Card.css:1'], uses: ['Card.css:1'] },
+  ]);
+});

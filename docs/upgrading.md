@@ -1,8 +1,14 @@
 # Choose a version
 
-## Upgrade to 0.6.0
+## Upgrade to 0.7.0
 
-Run `pnpm add -D ui-review-kit@0.6.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+- Run [a page review](audit.md) to check accessibility with axe and inspect design observations in an offline report. The new command adds the axe Playwright adapter as a runtime dependency.
+- Check [failed scenario steps](auth.md#compare-roles-and-interactions) by build and role. The JSON includes a recovery hint.
+- Refresh the [design policy helper](agents.md#check-a-design-policy) to handle JSX ID overrides and literal expressions.
+
+## Features from 0.6.0
 
 | Task                                     | New in 0.6.0                                                                                         |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |

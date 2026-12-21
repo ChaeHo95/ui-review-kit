@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { realpathSync, mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -51,7 +51,7 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       );
   }
   assert.deepEqual(JSON.parse(readFileSync(path.join(cwd, 'review/audit.json'))), bad);
-  const { chromium } = createRequire(cli)('playwright');
+  const { chromium } = createRequire(realpathSync(cli))('playwright');
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 812 } });

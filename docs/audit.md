@@ -1,0 +1,45 @@
+# Review accessibility and design
+
+Use the current source build until the next release. Run the command from the workspace root after `pnpm run build`. Start the app first.
+
+```bash
+node packages/cli/dist/index.js audit http://localhost:3000/pricing \
+  --viewports desktop,mobile --out review/pricing --json
+```
+
+Open `review/pricing/audit.html` offline to compare each screenshot with the findings. Agents can read `audit.json` or stdout and open the PNG files in `images/`. Keep screenshots and reports private if the page shows account data.
+
+## Choose a page state
+
+Pass the final URL. The command opens a fresh Chromium context per viewport and checks the page after load. It rejects HTTP errors and redirects to a different origin or path. A sign-in page can still appear at the same address. Verify the expected account and content in the screenshot.
+
+Use `--storage-state .auth/member.json` for a [test account](auth.md). Give each role a separate output directory. The defaults are desktop and mobile. Use `--viewports tablet:800x900` to check a custom size. The command runs independently of comparison settings and interaction plans.
+
+## Read the accessibility results
+
+The command runs the default [axe-core rules](https://github.com/dequelabs/axe-core/blob/develop/doc/API.md) on each page. Each result records the engine version, rule ID, impact, guidance link, available WCAG tags, affected count and up to ten sample targets per finding. Attribute values in selectors may be masked.
+
+- Fix confirmed violations and repeat the command.
+- Review incomplete rules in the browser. Record the result for each affected element.
+- Count passed and inapplicable rules separately. Neither count establishes WCAG conformance.
+
+The default policy returns 0 after a successful run. Add `--fail-on accessibility` to return 1 for any violation. Execution errors return 2. Incomplete rules and design observations never trigger a policy failure.
+
+## Review design decisions
+
+| Observation           | When to inspect the screenshot                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Heading scale         | The first visible H1 is at most the font size of the first visible paragraph with at least 80 characters.                        |
+| Line spacing          | A paragraph of at least 80 characters spans about two lines or more and has a numeric line height below 1.3 times its font size. |
+| Alignment and spacing | Four or more visible list items form a vertical stack and their leading edges or vertical gaps vary by at least 8 CSS pixels.    |
+
+Treat each observation as a prompt. Compare the primary action, visual hierarchy, rhythm and grouping with the design brief and shared components. Record the viewport, evidence, expected result and decision. An intentional indent can explain a difference. The report samples observations and gives no aesthetic score.
+
+## Finish the review in the live app
+
+1. Complete the main task with Tab, Shift+Tab, Enter, Space and Escape. Check focus visibility, dialog focus and focus return.
+2. Use a screen reader. Record the browser, device and assistive technology versions. Check names, landmarks, reading order, announcements and error recovery.
+3. Check text at 200% zoom, reflow at 320 CSS pixels, touch targets, motion preferences and the meaning of image descriptions.
+4. Repeat for each role and for empty, loading, error and expanded states. Save notes separately. The offline checklist has no persistent storage.
+
+Use the [W3C evaluation guidance](https://www.w3.org/WAI/test-evaluate/tools/selecting/) to plan manual tests beyond the automated scan.

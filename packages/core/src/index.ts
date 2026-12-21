@@ -70,3 +70,5 @@ export {
 } from './visual-diff.js';
 
 export const SCHEMA_VERSION = '0.1' as const;
+
+export { inspectDesign, type DesignObservation } from './page-audit.js';

@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { tmpdir } from 'node:os';
+
+test('audits real pages, separates review prompts, and builds a self-contained report', async (t) => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cli = path.resolve(process.argv[2] ?? 'packages/cli', 'dist/index.js');
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/denied') res.statusCode = 403;
+    const bad = req.url === '/bad';
+    res.end(
+      `<!doctype html><html lang="en"><title>Page review</title><style>h1{font-size:16px}p{font:18px/19px sans-serif}li{height:20px;margin-bottom:8px}li:nth-child(2){margin-left:14px;margin-bottom:24px}</style><main><h1>Review</h1><p>${'Reading text '.repeat(18)}</p><ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>${bad ? '<button></button><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="private-fixture">' : ''}</main></html>`,
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const invoke = async (route, flags, code) => {
+    const response = await promisify(execFile)(
+      process.execPath,
+      [cli, 'audit', origin + route, '--out', 'review', '--json', ...flags],
+      { cwd, timeout: 45000 },
+    ).catch((e) => e);
+    assert.equal(response.code ?? 0, code, response.stderr);
+    assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
+    return JSON.parse(response.stdout);
+  };
+  const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
+  assert.equal(bad.checks.length, 2);
+  for (const check of bad.checks) {
+    assert.ok(existsSync(check.screenshotPath));
+    const ids = check.accessibility.violations.map((x) => x.id);
+    for (const rule of ['button-name', 'label', 'image-alt']) assert.ok(ids.includes(rule), rule);
+    assert.ok(Array.isArray(check.accessibility.incomplete));
+    assert.ok(check.accessibility.passed > 0);
+    for (const id of ['heading-scale', 'line-spacing', 'alignment', 'spacing'])
+      assert.ok(
+        check.design.some((x) => x.id === id),
+        id,
+      );
+  }
+  assert.deepEqual(JSON.parse(readFileSync(path.join(cwd, 'review/audit.json'))), bad);
+  const { chromium } = createRequire(cli)('playwright');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 812 } });
+  await page.goto(pathToFileURL(bad.reportHtmlPath).href);
+  assert.equal(await page.locator('img').count(), 2);
+  assert.ok(
+    await page
+      .locator('img')
+      .first()
+      .evaluate((el) => el.naturalWidth > 0),
+  );
+  assert.ok((await page.getByRole('checkbox').count()) >= 4);
+  assert.ok(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+    ),
+  );
+  const clean = await invoke(
+    '/',
+    ['--viewports', 'tablet:800x800', '--fail-on', 'accessibility'],
+    0,
+  );
+  assert.ok(clean.checks[0].design.length > 0);
+  assert.equal(clean.checks[0].accessibility.violations.length, 0);
+  await invoke('/bad', ['--viewports', 'mobile'], 0);
+  await invoke('/denied', [], 2);
+  await invoke('/', ['--fail-on', 'wrong'], 2);
+});

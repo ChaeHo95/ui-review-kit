@@ -1,7 +1,7 @@
 import { checkReportHttp } from './check-report-http.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -104,8 +104,41 @@ test('applies role state and steps independently to both sides of a comparison',
   assert.equal(mismatch.results[0].failure.side, 'head');
   assert.equal(mismatch.results[0].failure.step, 1);
   writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
+  const coverage = !process.argv[2] || process.argv.includes('coverage');
+  if (coverage) {
+    const unchecked = await run(
+      [
+        { name: 'unchecked', storageState: 'expired.json' },
+        {
+          ...guest,
+          name: 'clicked',
+          steps: [...guest.steps, { action: 'click', selector: 'button' }],
+        },
+        guest,
+      ],
+      1,
+    );
+    assert.deepEqual(
+      unchecked.results.map((item) => item.exitCode),
+      [0, 1, 0],
+    );
+    for (const { role, review } of unchecked.results.slice(0, 2)) {
+      assert.match(review.checks[0].captureWarnings?.join(' ') ?? '', /final visible step/i);
+      assert.doesNotMatch(review.nextSteps.join(' '), /no action needed/i);
+      for (const ext of ['json', 'html']) {
+        const file = path.join(cwd, 'runs', role, 'report.' + ext);
+        assert.match(readFileSync(file, 'utf8'), /final visible step/i);
+      }
+    }
+    assert.doesNotMatch(JSON.stringify(unchecked.results[2]), /final visible step/i);
+    assert.doesNotMatch(JSON.stringify(plan.results[0]), /final visible step/i);
+  }
   const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
   assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
   assert.equal(expired.results[0].failure.step, 1);
   assert.equal(expired.results[0].failure.side, 'base');
+  if (coverage) {
+    assert.match(expired.results[0].failure.hint, /test state/i);
+    assert.equal(expired.results[0].review, undefined);
+  }
 });

@@ -108,6 +108,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               ...(fixture === 'e2e-scenario.mjs' && (major > 0 || minor >= 7)
                 ? ['diagnostics']
                 : []),
+              ...(fixture === 'e2e-scenario.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 7))
+                ? ['coverage']
+                : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

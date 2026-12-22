@@ -111,16 +111,22 @@ export function chromiumInstallCommand(): string {
   return `pnpm dlx playwright@${version} install chromium`;
 }
 
+export class MissingChromiumError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `Playwright Chromium executable is missing. Run "${chromiumInstallCommand()}" and retry.`,
+      { cause },
+    );
+  }
+}
+
 export async function launchReviewBrowser(): Promise<Browser> {
   try {
     return await chromium.launch({ headless: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/executable (?:doesn't|does not) exist/i.test(message)) {
-      throw new Error(
-        `Playwright Chromium executable is missing. Run "${chromiumInstallCommand()}" and retry.`,
-        { cause: error },
-      );
+      throw new MissingChromiumError(error);
     }
     throw new Error(`Failed to launch Playwright Chromium: ${message}`, { cause: error });
   }

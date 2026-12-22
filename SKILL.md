@@ -64,13 +64,15 @@ pnpm dlx ui-review-kit@0.7.16 \
 
 ## Read the result
 
-CLI stdout contains one JSON object in `--json` mode. MCP returns the check data in a text block. Both use file paths for screenshots.
+For comparisons and inspections, CLI stdout contains one JSON object in `--json` mode. MCP returns the check data in a text block. Both use file paths for screenshots.
 
 | CLI exit | Interpretation                                                                        |
 | -------- | ------------------------------------------------------------------------------------- |
 | `0`      | The policy passed. Check `visual.changed` in comparisons if appearance matters.       |
 | `1`      | The policy failed. Look up the affected route and viewport in `checks`.               |
 | `2`      | The run failed. Read `error.code`, `error.message` and `error.hint` before you retry. |
+
+On exit 2, `audit --json` and `history` return an `error` string. For `scenario`, read the plan error or each failed role's `results[].error` and optional `failure.hint`. If Chromium is missing, run the command in the error before you retry.
 
 Keep the first report until the reviewer has checked it. Read `nextSteps` first if present. Check `ok` and `checks` even when the tool call succeeds. If a check has `captureWarnings`, confirm the expected screen and coverage before you change the app. Supply an absolute `out` for the check and reuse it for `get_visual_diff`. When a server returns `out`, pass that value to the image tool. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user. Keep each run in its own directory to preserve earlier evidence. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly.
 

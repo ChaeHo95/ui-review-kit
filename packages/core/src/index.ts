@@ -25,6 +25,7 @@ export {
   collectPageSnapshot,
   hashRouteWarning,
   launchReviewBrowser,
+  MissingChromiumError,
   normalizeRoute,
   resolveRouteUrl,
   validateTargetUrl,

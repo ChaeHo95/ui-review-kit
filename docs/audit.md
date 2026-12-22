@@ -25,7 +25,7 @@ Use `--storage-state .auth/member.json` for a [test account](auth.md). Give each
 
 ## Recover from a failed audit
 
-Read `error` on exit 2. Check the viewport syntax or output directory first if the message names either one. For an HTTP or destination error, verify the final page and role in the browser. For a browser launch error, install Chromium. Retry with the same viewport and role.
+Read `error` on exit 2. If Chromium is missing, run the versioned install command in that message. Check the viewport syntax or output directory first if the message names either one. For an HTTP or destination error, verify the final page and role in the browser. For a browser launch error, install Chromium. Retry with the same viewport and role.
 
 ## Read the accessibility results
 

@@ -462,7 +462,7 @@ describe('visual evidence outputs', () => {
     });
     expect(json.nextSteps).toEqual([
       'Fix the failing check first: /pricing [desktop]. Each check lists its cause under layout, console and network.regressions.',
-      'Review the visual change: /pricing [desktop]. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind "overlay". Add "region" to zoom into one entry of visual.regions.',
+      'Review /pricing [desktop] via visual.summary and visual.images.diff or get_visual_diff (kind "overlay"). Use a visual.regions index for region.',
       'Run the same command again after the fix. Exit code 0 means the policy passed.',
     ]);
 
@@ -480,7 +480,7 @@ describe('visual evidence outputs', () => {
         { base: 'a', head: 'b', diff: 'c' },
       ]).nextSteps[1],
     ).toBe(
-      'This run fails on visual changes (exit code 1). Fix an unintended change and run the same command again. An intended change needs a person to accept it.',
+      'Visual policy failed (exit 1). Fix and rerun, or ask a person to approve intended changes.',
     );
 
     const terminal = formatTerminalSummary(report, 'report.json', 'report.html');
@@ -490,6 +490,25 @@ describe('visual evidence outputs', () => {
     expect(markdown).toContain(`### Visual changes\n\n- \`/pricing\` (\`desktop\`): ${sentence}`);
     expect(renderMarkdownSummary(clean)).not.toContain('### Visual changes');
   });
+});
+
+it('suggests only available crops for size changes, mixed checks and legacy reports', () => {
+  const base = paintPng(40, 40, () => WHITE);
+  const tall = paintPng(40, 60, () => WHITE);
+  const dark = paintPng(40, 40, () => [0, 0, 0]);
+  const size = makeResult('/taller', base, tall);
+  const color = makeResult('/color', base, dark);
+  const hint = (...items: ReturnType<typeof makeResult>[]) =>
+    buildAgentJsonSummary(makeReport(items), 'report.json', 'report.html', 1, []).nextSteps.join(
+      ' ',
+    );
+  expect(hint(size)).toContain('region "size"');
+  expect(hint(size)).not.toContain('visual.regions');
+  expect(hint(size, color)).toContain('region "size"');
+  expect(hint(size, color)).toContain('visual.regions');
+  expect(hint(color)).not.toContain('region "size"');
+  delete color.screenshots.regions;
+  expect(hint(color)).not.toContain('visual.regions');
 });
 
 it('excludes the empty corner and crops the largest real strip first', () => {

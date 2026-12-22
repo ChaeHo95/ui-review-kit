@@ -613,10 +613,18 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
     activeOutputs.add(dir);
     return () => activeOutputs.delete(dir);
   }
-  const server = new McpServer({
-    name: 'ui-review-kit',
-    version,
-  });
+  const server = new McpServer(
+    { name: 'ui-review-kit', version },
+    {
+      instructions: [
+        'Use inspect_url for one server, compare_urls for two, or compare_git_ref for a trusted checkout and approved server commands.',
+        'Choose a fresh absolute out directory per run. Read nextSteps and check captureWarnings before editing.',
+        'Exit code 1 means the policy failed. Keep the evidence. For tool errors read code, message and hint.',
+        'Call get_visual_diff with the returned out, route and viewport. Use kind inspect for inspections or overlay for comparisons.',
+        'Share the screenshotPath or reportHtmlPath with the reviewer. Rerun the same check in a new directory after a fix.',
+      ].join(' '),
+    },
+  );
 
   server.registerTool(
     'inspect_url',
@@ -624,6 +632,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       title: 'Inspect single URL',
       description:
         'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths. Read nextSteps first.',
+      annotations: { readOnlyHint: false, openWorldHint: true },
       inputSchema: inspectUrlInputSchema,
     },
     async (args) => {
@@ -697,6 +706,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       title: 'Compare base and head URLs',
       description:
         'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence. Read nextSteps first, then visual.summary on each check: it says in plain words what differs and where.',
+      annotations: { readOnlyHint: false, openWorldHint: true },
       inputSchema: compareUrlsInputSchema,
     },
     async (args) => {
@@ -797,6 +807,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       title: 'Compare git ref against working tree',
       description:
         'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree. Read nextSteps first, then visual.summary on each check.',
+      annotations: { readOnlyHint: false, openWorldHint: true },
       inputSchema: compareGitRefInputSchema,
     },
     async (args) => {
@@ -910,6 +921,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       title: 'Get visual diff image',
       description:
         'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: getVisualDiffInputSchema,
     },
     async (args, { requestId }) => {

@@ -5,6 +5,8 @@ description: Check frontend changes in Chromium with the ui-review-kit MCP tools
 
 # Review a frontend change
 
+Confirm that the tool ran and produced fresh evidence. If the client denies a tool call, report the missing approval and leave the result unverified.
+
 Check the edited route first. Use the same URL, viewport and login state after each fix so you can compare the results.
 
 For role-specific interactions, use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan. Check each role's result before you open the report.

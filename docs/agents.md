@@ -100,6 +100,14 @@ claude mcp get ui-review-kit
 
 Check the command and arguments in Codex, the connection status in Claude Code or the enabled state in Antigravity CLI. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
 
+### Verify a noninteractive run
+
+Start with one route and a fresh output directory. Ask the agent to use `inspect_url` and retrieve the screenshot with `get_visual_diff`. Confirm that the file exists and that the agent can describe a detail visible in the screenshot. A policy failure with exit code 1 still provides evidence.
+
+If a client cannot ask for approval, check for canceled tool calls before you troubleshoot Chromium. Codex can cancel calls in a noninteractive session. Antigravity CLI can report `SUCCESS` with an empty response and entries in `denied_actions`. Use an interactive session or your client's approved tool policy. The three check tools write files. The image tool only reads saved evidence.
+
+### Connect a desktop client
+
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 
 If your client can launch pnpm and you want the published CLI, use this `mcpServers` configuration. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.

@@ -114,6 +114,16 @@ If a client cannot ask for approval, check for canceled tool calls before you tr
 
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the four tools below.
 
+These desktop clients ran all four tools against version 0.7.18 on macOS. Other clients and operating systems are untested.
+
+| Desktop client    | Version       | How to register the server                                            |
+| ----------------- | ------------- | --------------------------------------------------------------------- |
+| Claude            | 19.39161.7    | Add the server under `mcpServers` in `claude_desktop_config.json`.    |
+| Antigravity       | 2.42.0        | Run `agy mcp add`. The app reads the same configuration as the CLI.   |
+| ChatGPT for macOS | 26.1215.61830 | Run `codex mcp add`. The app reads the same configuration as the CLI. |
+
+Quit and reopen the client after you register or remove the server. Give the agent an absolute `out` for each run. An agent cannot see whether its client showed an approval prompt, so confirm the tool calls in the client yourself.
+
 If your client can launch pnpm and you want the published CLI, use this `mcpServers` configuration. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
 
 ```json

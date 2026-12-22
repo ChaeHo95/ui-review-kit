@@ -195,6 +195,10 @@ function traceReexports(root, ts, report, paths) {
   }
 }
 
+// TypeScript 7 keeps the compiler API out of its package entry point.
+const canParse = (ts) => typeof ts?.createSourceFile === 'function';
+const PARSER_HINT = ' needs TypeScript 5 or 6 for its compiler API';
+
 function cssTokens(text) {
   const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
     m.replace(/[^\n]/g, ' '),
@@ -296,8 +300,9 @@ export function collectEvidence(root, base, ts, rules) {
         }
       }
     } else if (/\.[jt]sx?$/.test(file)) {
-      if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
-      else report.unverified.push(file + ' needs the project TypeScript parser');
+      if (canParse(ts)) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
+      else
+        report.unverified.push(file + (ts ? PARSER_HINT : ' needs the project TypeScript parser'));
     } else report.unverified.push(file + ' needs manual source inspection');
   }
   if (!ids && report.components.length) {
@@ -461,6 +466,7 @@ async function runPolicy(root, base, ts, load, file) {
     })
     .parse(JSON.parse(readFileSync(file, 'utf8')));
   const report = collectEvidence(root, base, ts, policy.rules);
+  if (!canParse(ts)) console.error('The component check' + PARSER_HINT + '.');
   const browser = await runtime('playwright').chromium.launch();
   try {
     const page = await browser.newPage();

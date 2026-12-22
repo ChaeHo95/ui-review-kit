@@ -37,7 +37,7 @@ The helper follows CSS aliases and nested `var()` fallbacks across tracked style
 
 When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
 
-The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It lists skipped files and dynamic imports under `unverified`. Use these limits to decide what you can report.
+The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It needs TypeScript 5 or 6. The TypeScript 7 package does not export the compiler API that the helper uses. With that version, the helper still reports CSS tokens and lists each JS and TS file under `unverified`. It also lists skipped files and dynamic imports there. Use these limits to decide what you can report.
 
 | Evidence                   | What to verify                                                                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +49,7 @@ The helper prints JSON to stdout and reads the project's installed TypeScript pa
 
 ### Check a design policy
 
-Install the CLI and TypeScript in the target Git project and copy the matching guide. Save this file as `policy.json`.
+Install the CLI and TypeScript 5 or 6 in the target Git project and copy the matching guide. With TypeScript 7, each component verdict stays `unverified`. Save this file as `policy.json`.
 
 ```json
 {

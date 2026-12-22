@@ -335,7 +335,9 @@ describe('MCP server tools', () => {
       expect(result.content).toEqual([
         {
           type: 'text',
-          text: expect.stringMatching(/"nextSteps":\["[^"]*captureWarnings.*screenshotPath/),
+          text: expect.stringMatching(
+            /"nextSteps":\["[^"]*captureWarnings.*screenshotPath.*fresh output directory/,
+          ),
         },
       ]);
     } finally {

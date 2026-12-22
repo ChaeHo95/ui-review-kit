@@ -1,4 +1,4 @@
-import { checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
+import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -71,6 +71,7 @@ export async function checkAgentReview(cwd) {
     assert.equal(image.content[0].type, 'image');
     assert.equal(image.content[0].mimeType, 'image/png');
     const dist = realpathSync(path.join(cwd, 'node_modules/ui-review-kit/dist'));
+    await checkAgentRecheck(client, cwd);
     await checkRoleViews(client, path.join(dist, 'index.js'), cwd);
     const checkout = await checkGitReview(client, cwd);
     const helper = path.join(dist, 'skills/ui-review-kit/scripts/design-evidence.mjs');

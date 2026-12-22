@@ -7,6 +7,65 @@ import { once } from 'node:events';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
+export async function checkAgentRecheck(client, tempDir) {
+  let fixed = false;
+  const server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(
+      '<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}main{background:navy;color:white;width:' +
+        (fixed ? '100%;background:green' : '500px') +
+        '}</style><main>Pricing</main>',
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port;
+    async function inspect(folder) {
+      const out = path.join(realpathSync(tempDir), folder);
+      const result = await client.callTool({
+        name: 'inspect_url',
+        arguments: { url, routes: ['/pricing'], viewports: ['mobile'], out },
+      });
+      assert.ok(!result.isError);
+      const text = result.content[0].text;
+      assert.doesNotMatch(text, /iVBORw0KGgo/);
+      const review = JSON.parse(text);
+      assert.equal(review.out, out);
+      const [{ route, viewport, screenshotPath, layout }] = review.checks;
+      assert.equal(route, '/pricing');
+      assert.equal(viewport, 'mobile');
+      assert.equal(path.dirname(screenshotPath), path.join(out, 'images'));
+      const image = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: review.out, route, viewport, kind: 'inspect' },
+      });
+      assert.equal(image.content[0].type, 'image');
+      assert.equal(image.content[0].mimeType, 'image/png');
+      const png = readFileSync(screenshotPath);
+      assert.deepEqual(Buffer.from(image.content[0].data, 'base64'), png);
+      return {
+        exitCode: review.exitCode,
+        overflow: layout.horizontalOverflow,
+        screenshotPath,
+        png,
+      };
+    }
+    const before = await inspect('before-fix');
+    assert.equal(before.exitCode, 1);
+    assert.equal(before.overflow.scrollWidth, 500);
+    assert.equal(before.overflow.innerWidth, 375);
+    fixed = true;
+    const after = await inspect('after-fix');
+    assert.equal(after.exitCode, 0);
+    assert.equal(after.overflow, null);
+    assert.ok(!before.png.equals(after.png));
+    assert.deepEqual(readFileSync(before.screenshotPath), before.png);
+  } finally {
+    server.close();
+  }
+}
+
 export async function checkRoleViews(client, cli, tempDir) {
   tempDir = realpathSync(tempDir);
   const { PNG } = createRequire(realpathSync(cli))('pngjs');

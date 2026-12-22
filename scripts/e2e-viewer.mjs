@@ -291,9 +291,23 @@ async function assertMaskPixels(viewerPage, diffPng, label) {
   await viewerPage.getByRole('button', { name: 'Fit', exact: true }).click();
 }
 
+// The position marks on the minimap are excluded: the region list and the bracket keys reach
+// the same regions.
+async function smallButtons(page) {
+  return page
+    .locator('button:visible:not(.minimap-mark)')
+    .evaluateAll((elements) =>
+      elements
+        .map((el) => [el.className.split(' ')[0], Math.round(el.getBoundingClientRect().height)])
+        .filter(([, height]) => height < 24),
+    );
+}
+
 async function checkNarrowTabs(page) {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    await page.locator('#tab-visual').click();
+    assert.deepEqual(await smallButtons(page), [], 'Small buttons on Visual at ' + width);
     await page.locator('#tab-visual').focus();
     await page.keyboard.press('5');
     await page.locator('#tab-network[aria-selected="true"]').waitFor();
@@ -307,6 +321,7 @@ async function checkNarrowTabs(page) {
           elements.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
         );
       assert.deepEqual(clipped, [], 'Clipped controls at ' + width);
+      assert.deepEqual(await smallButtons(page), [], 'Small buttons on ' + id + ' at ' + width);
     }
   }
 }

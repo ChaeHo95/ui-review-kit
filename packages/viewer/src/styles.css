@@ -451,7 +451,8 @@ p {
 
 .copy-button {
   flex: none;
-  height: 20px;
+  /* 24px is the smallest pointer target WCAG 2.2 accepts without spacing rules. */
+  height: 24px;
   padding: 0 6px;
   font-size: 11px;
   color: var(--text-3);
@@ -464,6 +465,7 @@ p {
 
 .link-button {
   appearance: none;
+  min-height: 24px;
   border: 0;
   padding: 0;
   background: none;
@@ -534,6 +536,7 @@ p {
   border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-2);
+  min-height: 24px;
   padding: 3px var(--s2);
   font-size: 12px;
   font-weight: 600;
@@ -563,6 +566,7 @@ p {
 .chip {
   appearance: none;
   max-width: 100%;
+  min-height: 24px;
   padding: 1px var(--s2);
   border: 1px solid var(--border);
   border-radius: 999px;

@@ -118,6 +118,75 @@ function collectJsx(ts, file, text, report, ids) {
   report.components.push(...uses.values());
 }
 
+function traceReexports(root, ts, report, paths) {
+  const cache = new Map();
+  function exportsOf(file) {
+    if (cache.has(file)) return cache.get(file);
+    const names = new Map();
+    cache.set(file, names);
+    const full = path.join(root, file);
+    const stat = lstatSync(full, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > 1024 * 1024 || realpathSync(full) !== full) {
+      report.unverified.push(file + ' skipped: missing, linked or over 1 MiB');
+      return names;
+    }
+    const tree = ts.createSourceFile(
+      file,
+      readFileSync(full, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    for (const stmt of tree.statements) {
+      if (
+        !ts.isExportDeclaration(stmt) ||
+        stmt.isTypeOnly ||
+        !stmt.exportClause ||
+        !ts.isNamedExports(stmt.exportClause)
+      )
+        continue;
+      const source = stmt.moduleSpecifier?.text;
+      if (!source || !/^[\w@./-]+$/.test(source) || source.startsWith('//')) continue;
+      for (const item of stmt.exportClause.elements) {
+        if (item.isTypeOnly) continue;
+        const at = file + ':' + (tree.getLineAndCharacterOfPosition(item.getStart(tree)).line + 1);
+        names.set(item.name.text, {
+          at,
+          source,
+          imported: item.propertyName?.text ?? item.name.text,
+        });
+      }
+    }
+    return names;
+  }
+  for (const component of report.components) {
+    let { source, imported } = component;
+    let file = component.at.slice(0, component.at.lastIndexOf(':'));
+    if (imported === '*') {
+      if (component.name.split('.').length !== 2) continue;
+      imported = component.name.split('.')[1];
+    } else if (component.name.includes('.')) continue;
+    const seen = new Set();
+    while (source.startsWith('./') || source.startsWith('../')) {
+      const stem = path.posix.join(path.posix.dirname(file), source);
+      const matches = [
+        stem,
+        ...['.ts', '.tsx', '.js', '.jsx'].flatMap((ext) => [stem + ext, stem + '/index' + ext]),
+      ].filter((f) => paths.has(f));
+      if (matches.length !== 1) break;
+      file = matches[0];
+      const entry = exportsOf(file).get(imported);
+      if (!entry) break;
+      if (seen.has(entry)) {
+        report.unverified.push(entry.at + ' re-export cycle');
+        break;
+      }
+      seen.add(entry);
+      (component.reexports ??= []).push(entry);
+      ({ source, imported } = entry);
+    }
+  }
+}
+
 function cssTokens(text) {
   const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
     m.replace(/[^\n]/g, ' '),
@@ -222,6 +291,26 @@ export function collectEvidence(root, base, ts, rules) {
       if (ts) collectJsx(ts, file, readFileSync(full, 'utf8'), report, ids);
       else report.unverified.push(file + ' needs the project TypeScript parser');
     } else report.unverified.push(file + ' needs manual source inspection');
+  }
+  if (!ids && report.components.length) {
+    const paths = files(
+      'ls-files',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '-z',
+      '--',
+      '*.ts',
+      '*.tsx',
+      '*.js',
+      '*.jsx',
+    );
+    traceReexports(
+      root,
+      ts,
+      report,
+      new Set(paths.filter((file) => !/(^|\/)(node_modules|dist|build|vendor)\//.test(file))),
+    );
   }
   // Follow consumers only from definitions in edited files. A shared fallback
   // does not make every other token that uses it part of this change.

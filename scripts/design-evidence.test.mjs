@@ -301,3 +301,27 @@ test('traces unchanged consumers when a definition is renamed or its file disapp
   git('rm', '-f', 'old theme.css');
   verify();
 });
+
+test('traces named re-exports without changing the public import used for policy checks', (t) => {
+  const { root, git, write } = fixture(t);
+  write(
+    'shared/index.ts',
+    "export type {Action} from './types';\nexport { Button as Action } from './controls';",
+  );
+  write('shared/controls.ts', "export { default as Button } from './Button';");
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'barrels');
+  write('Panel.tsx', "import {Action} from './shared';const view=<Action id='save'/>;");
+  const evidence = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(evidence.components[0].reexports, [
+    { at: 'shared/index.ts:2', source: './controls', imported: 'Button' },
+    { at: 'shared/controls.ts:1', source: './Button', imported: 'default' },
+  ]);
+  const policy = collectEvidence(root, 'HEAD', ts, [{ id: 'save' }]);
+  assert.equal(policy.elements[0].source, './shared');
+  assert.equal(policy.elements[0].imported, 'Action');
+  write('shared/controls.ts', "export { Action as Button } from './index';");
+  assert.match(collectEvidence(root, 'HEAD', ts).unverified.join(' '), /cycle/);
+  write('shared/controls.ts', "export * from './Button';");
+  assert.equal(collectEvidence(root, 'HEAD', ts).components[0].reexports.length, 1);
+});

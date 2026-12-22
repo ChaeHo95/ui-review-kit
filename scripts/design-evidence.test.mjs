@@ -277,3 +277,27 @@ test('tracks namespace exports through const aliases and rejects nested properti
   assert.equal(result.elements[0].imported, 'Button');
   assert.equal(result.unverified.length, 3);
 });
+
+test('traces unchanged consumers when a definition is renamed or its file disappears', (t) => {
+  const { root, git, write } = fixture(t);
+  write('old theme.css', ':root { --brand: #123456; /* --ignored: red; */ }');
+  write(
+    'shared/button.css',
+    ':root { --button:var(--brand); --unrelated:var(--ignored) }\nbutton { color:var(--button) }',
+  );
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'tokens');
+  const verify = () => {
+    const { tokens } = collectEvidence(root, 'HEAD', ts);
+    assert.deepEqual(
+      tokens.find((t) => t.name === '--brand'),
+      { name: '--brand', definitions: [], uses: ['shared/button.css:1'] },
+    );
+    assert.deepEqual(tokens.find((t) => t.name === '--button').uses, ['shared/button.css:2']);
+    assert.ok(!tokens.some((t) => t.name === '--unrelated'));
+  };
+  write('old theme.css', ':root { --new-brand:blue }');
+  verify();
+  git('rm', '-f', 'old theme.css');
+  verify();
+});

@@ -94,7 +94,7 @@ A script or an AI agent can read the `--json` object without opening any image. 
   "exitCode": 1,
   "nextSteps": [
     "Fix the failing check first: /pricing [mobile]. Each check lists its cause under layout, console and network.regressions.",
-    "Review the visual change: /pricing [mobile]. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind \"overlay\". Add \"region\" to zoom into one entry of visual.regions.",
+    "Review /pricing [mobile] via visual.summary and visual.images.diff or get_visual_diff (kind \"overlay\"). Use a visual.regions index for region.",
     "Run the same command again after the fix. Exit code 0 means the policy passed."
   ]
 }

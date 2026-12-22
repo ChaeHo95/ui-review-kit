@@ -207,9 +207,16 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
   }
   const visual = checks.filter((check) => check.visual.changed);
   if (visual.length > 0) {
-    steps.push(
-      `Review ${visual.length === 1 ? 'the visual change' : `${visual.length} visual changes`}: ${listChecks(visual)}. Read visual.summary, then open visual.images.diff or call the MCP tool get_visual_diff with kind "overlay". Add "region" to zoom into one entry of visual.regions.`,
-    );
+    const hints = [
+      `Review ${listChecks(visual)} via visual.summary and visual.images.diff or get_visual_diff (kind "overlay").`,
+    ];
+    if (visual.some((check) => check.visual.paddingDiffPixels > 0)) {
+      hints.push('Use region "size" for size changes.');
+    }
+    if (visual.some((check) => check.visual.regions.length > 0)) {
+      hints.push('Use a visual.regions index for region.');
+    }
+    steps.push(hints.join(' '));
   }
   const partial = checks.filter((check) => check.captureWarnings?.length);
   if (partial.length)
@@ -236,7 +243,7 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
         : 'The run passed its policy (exit code 0).'
       : failed.length > 0
         ? 'Run the same command again after the fix. Exit code 0 means the policy passed.'
-        : 'This run fails on visual changes (exit code 1). Fix an unintended change and run the same command again. An intended change needs a person to accept it.',
+        : 'Visual policy failed (exit 1). Fix and rerun, or ask a person to approve intended changes.',
   );
   return steps;
 }

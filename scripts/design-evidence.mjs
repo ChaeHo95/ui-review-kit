@@ -39,11 +39,17 @@ function collectJsx(ts, file, text, report, ids) {
     if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const))
       continue;
     for (const { name, initializer } of stmt.declarationList.declarations) {
-      if (!ts.isIdentifier(name) || !initializer || !ts.isIdentifier(initializer)) continue;
-      const original = checker.getSymbolAtLocation(initializer);
+      if (!ts.isIdentifier(name) || !initializer) continue;
+      const member = ts.isPropertyAccessExpression(initializer);
+      const root = member ? initializer.expression : initializer;
+      if (!ts.isIdentifier(root)) continue;
+      const original = checker.getSymbolAtLocation(root);
       const binding = original && bindings.get(original);
       const alias = checker.getSymbolAtLocation(name);
-      if (alias && binding) bindings.set(alias, binding);
+      if (!alias || !binding) continue;
+      if (!member) bindings.set(alias, binding);
+      else if (binding.imported === '*')
+        bindings.set(alias, { ...binding, imported: initializer.name.text });
     }
   }
   const uses = new Map();

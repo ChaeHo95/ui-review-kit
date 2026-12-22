@@ -252,3 +252,28 @@ test('tracks top-level const aliases without treating mutable or shadowed names 
   assert.deepEqual(result.components.find((c) => c.name === 'Action')?.uses, ['Panel.tsx:6']);
   assert.equal(result.unverified.length, 3);
 });
+
+test('tracks namespace exports through const aliases and rejects nested properties', (t) => {
+  const { root, write } = fixture(t);
+  write(
+    'Actions.tsx',
+    [
+      "import * as UI from './ui';",
+      'const Kit=UI, Save=Kit.Button, Confirm=Save;',
+      'const Icon=Save.Icon, Nested=UI.Button.Icon, Dynamic=UI[key];',
+      "const actions=<><Confirm id='save'/><Icon/><Nested/><Dynamic/></>;",
+    ].join('\n'),
+  );
+  const result = collectEvidence(root, 'HEAD', ts, [{ id: 'save' }]);
+  assert.deepEqual(result.components, [
+    {
+      name: 'Confirm',
+      imported: 'Button',
+      source: './ui',
+      at: 'Actions.tsx:1',
+      uses: ['Actions.tsx:4'],
+    },
+  ]);
+  assert.equal(result.elements[0].imported, 'Button');
+  assert.equal(result.unverified.length, 3);
+});

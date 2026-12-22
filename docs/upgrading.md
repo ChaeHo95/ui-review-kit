@@ -1,8 +1,14 @@
 # Choose a version
 
-## Upgrade to 0.7.15
+## Upgrade to 0.7.16
 
-Run `pnpm add -D ui-review-kit@0.7.15` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.16` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+The stdio server now returns a text error for image frames over 10 MiB so you can retry on the same connection. Request a smaller region or open the saved report. If your client supports larger frames, [set the server limit](agents.md#handle-large-screenshots) with `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES`. Overlay requests reuse the decoded mask in memory. Saved images stay intact.
+
+Run the [source helper](agents.md#check-design-tokens-and-shared-components) again to find uses of removed CSS tokens and trace named component re-exports. For a [role check](auth.md) that times out after a click, check the affected build and step before you retry.
+
+## Fixes in 0.7.15
 
 Rerun the [design policy](agents.md#check-a-design-policy) for controls that use a namespace alias such as `const Save = UI.Button`. The helper now links `Save` to the original import. Check nested properties and re-exports manually. For cropped base, head and diff images, `get_visual_diff` now reads only the first 24 bytes of each screenshot it needs solely for dimensions.
 

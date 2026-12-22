@@ -104,6 +104,10 @@ Check the command and arguments in Codex, the connection status in Claude Code o
 
 Start with one route and a fresh output directory. Ask the agent to use `inspect_url` and retrieve the screenshot with `get_visual_diff`. Confirm that the file exists and that the agent can describe a detail visible in the screenshot. A policy failure with exit code 1 still provides evidence.
 
+After a fix, keep the same route, viewport and sign-in state. Choose a new `out` directory so the first screenshot stays available. For example, ask the agent to run this check.
+
+> Recheck /pricing on mobile with the same account. Save the result in a new folder. Read both screenshots and report the overflow measurements, any capture warnings and both file paths.
+
 If a client cannot ask for approval, check for canceled tool calls before you troubleshoot Chromium. Codex can cancel calls in a noninteractive session. Antigravity CLI can report `SUCCESS` with an empty response and entries in `denied_actions`. Use an interactive session or your client's approved tool policy. The three check tools write files. The image tool only reads saved evidence.
 
 ### Connect a desktop client

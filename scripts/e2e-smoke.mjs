@@ -1,4 +1,4 @@
-import { checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
+import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -652,6 +652,7 @@ try {
     assert.equal(unreachableErr.code, 'NAVIGATION_FAILED');
     assert.match(unreachableErr.hint, /url/);
 
+    await checkAgentRecheck(mcpClient, tempDir);
     await checkRoleViews(mcpClient, cliBinPath, tempDir);
     await checkGitReview(mcpClient, tempDir);
 

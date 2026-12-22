@@ -463,7 +463,7 @@ describe('visual evidence outputs', () => {
     expect(json.nextSteps).toEqual([
       'Fix the failing check first: /pricing [desktop]. Each check lists its cause under layout, console and network.regressions.',
       'Review /pricing [desktop] via visual.summary and visual.images.diff or get_visual_diff (kind "overlay"). Use a visual.regions index for region.',
-      'Run the same command again after the fix. Exit code 0 means the policy passed.',
+      'After the fix, rerun the same check in a fresh output directory. Exit code 0 means the policy passed.',
     ]);
 
     const clean = makeReport([makeResult('/', white, white)]);
@@ -480,7 +480,7 @@ describe('visual evidence outputs', () => {
         { base: 'a', head: 'b', diff: 'c' },
       ]).nextSteps[1],
     ).toBe(
-      'Visual policy failed (exit 1). Fix and rerun, or ask a person to approve intended changes.',
+      'Visual policy failed (exit 1). After a fix, rerun in a fresh output directory. Ask a person to approve intended changes.',
     );
 
     const terminal = formatTerminalSummary(report, 'report.json', 'report.html');

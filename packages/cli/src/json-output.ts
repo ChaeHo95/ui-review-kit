@@ -247,8 +247,8 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
         ? 'The run passed its policy (exit code 0). Visual changes still need a decision: intended or not.'
         : 'The run passed its policy (exit code 0).'
       : failed.length > 0
-        ? 'Run the same command again after the fix. Exit code 0 means the policy passed.'
-        : 'Visual policy failed (exit 1). Fix and rerun, or ask a person to approve intended changes.',
+        ? 'After the fix, rerun the same check in a fresh output directory. Exit code 0 means the policy passed.'
+        : 'Visual policy failed (exit 1). After a fix, rerun in a fresh output directory. Ask a person to approve intended changes.',
   );
   return steps;
 }
@@ -418,7 +418,7 @@ function buildInspectNextSteps(checks: AgentInspectCheck[]): string[] {
     const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
     steps.push(
       `Fix ${failed.length === 1 ? 'the failing check' : `${failed.length} failing checks`}: ${names.join(', ')}${more}. Each check lists its cause under layout, console and network.failed, and screenshotPath shows the page.`,
-      'Run the same command again after the fix. Exit code 0 means the policy passed.',
+      'After the fix, rerun the same check in a fresh output directory. Exit code 0 means the policy passed.',
     );
   }
   return steps.length > 0 ? steps : ['No action needed: no check has an issue.'];

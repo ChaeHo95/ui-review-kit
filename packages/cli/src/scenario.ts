@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { runReview, ScenarioStepError } from '@ui-review-kit/core';
+import { MissingChromiumError, runReview, ScenarioStepError } from '@ui-review-kit/core';
 import type { CliIo, runCli } from './index.js';
 
 const url = z.url({ protocol: /^https?$/ }).refine((value) => {
@@ -63,6 +63,7 @@ export async function runScenario(
   for (const role of plan.roles) {
     const out = path.resolve(cwd, argv[3], role.name);
     let message = '';
+    let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
     const code = await execute(
       [
@@ -105,6 +106,7 @@ export async function runScenario(
             return report;
           } catch (error) {
             if (error instanceof ScenarioStepError) failure = error.failure;
+            if (error instanceof MissingChromiumError) roleError = error.message;
             throw error;
           }
         },
@@ -127,9 +129,7 @@ export async function runScenario(
           }
         : {}),
       exitCode: code,
-      ...(code === 2
-        ? { error: 'Check the state file, target page and ordered steps.' }
-        : { review: JSON.parse(message) }),
+      ...(code === 2 ? { error: roleError } : { review: JSON.parse(message) }),
     });
     if (code === 2) exitCode = 2;
     else if (code === 1 && exitCode === 0) exitCode = 1;

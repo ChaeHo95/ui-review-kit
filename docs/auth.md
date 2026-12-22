@@ -60,6 +60,8 @@ End each role with a `visible` step for an element unique to the expected screen
 
 The CLI checks the last `visible` step again just after capture if it ends the plan. If the element disappears, becomes hidden or matches several elements, the report warns you. Check both screenshots before you accept the result. A page can change between the screenshot and the check, and the CLI cannot infer the role from a selector.
 
+If Chromium is missing, the affected roles include the install command in `results[].error`. Run it once in the CLI environment before you retry the plan.
+
 When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
 
 For example, a member can reach settings on the base build but return to sign-in on the head build after a click. If step 3 waits for the member settings panel, check for `side: head` and `step: 3`. Confirm the session and selector before you retry. Read the administrator and guest results separately. The plan keeps exit code 2 even if the later roles pass.

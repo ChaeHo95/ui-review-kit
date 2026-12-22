@@ -15,6 +15,7 @@ import {
   inspectDesign,
   waitForAuditPage,
   launchReviewBrowser,
+  MissingChromiumError,
   validateTargetUrl,
 } from '@ui-review-kit/core';
 import type { AxeBuilder } from '@axe-core/playwright';
@@ -283,8 +284,8 @@ export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
           ].join('\n'),
     );
     return report.exitCode;
-  } catch {
-    const error = hints[progress.step];
+  } catch (cause) {
+    const error = cause instanceof MissingChromiumError ? cause.message : hints[progress.step];
     if (json) io.stdout(JSON.stringify({ exitCode: 2, error }));
     else io.stderr(error);
     return 2;

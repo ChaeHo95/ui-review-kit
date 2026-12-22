@@ -163,6 +163,31 @@ try {
   const version = createRequire(cliBinPath)('playwright/package.json').version;
   assert.equal(browserError.hint, 'pnpm dlx playwright@' + version + ' install chromium');
   assert.doesNotMatch(missingBrowser.stdout, /npx|empty-browser-cache/);
+  const planFile = path.join(tempDir, 'missing-browser-plan.json');
+  writeFileSync(
+    planFile,
+    JSON.stringify({
+      base: 'http://127.0.0.1:4173',
+      head: 'http://127.0.0.1:4174',
+      roles: [{ name: 'member' }],
+    }),
+  );
+  for (const args of [
+    ['scenario', planFile],
+    ['audit', 'http://127.0.0.1:4173', '--json'],
+  ]) {
+    const r = spawnSync(
+      process.execPath,
+      [cliBinPath, ...args, '--out', path.join(tempDir, 'missing-' + args[0])],
+      { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyCache } },
+    );
+    assert.equal(r.status, 2);
+    const payload = JSON.parse(r.stdout);
+    assert.equal(payload.exitCode, 2);
+    const detail = args[0] === 'scenario' ? payload.results[0].error : payload.error;
+    assert.ok(detail.includes(browserError.hint), detail);
+    assert.doesNotMatch(r.stdout, /empty-browser-cache|npx/);
+  }
   const failOutDir = path.join(tempDir, 'base-vs-head');
   const failRun = spawnSync(
     process.execPath,

@@ -249,6 +249,125 @@ test('lists only the tokens that the edited lines define, use or scope', (t) => 
   assert.deepEqual(names(), ['--base', '--sibling']);
 });
 
+// Each case commits `before` as screen.css next to a token file, writes `after` and reads the
+// tokens the helper reports for that edit.
+function screenEdit(t, before, after) {
+  const { root, write, git } = fixture(t);
+  write('ink.css', ':root { --ink: navy; --paper: white; }\n');
+  write('screen.css', before);
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'screen');
+  if (after === null) rmSync(path.join(root, 'screen.css'));
+  else write('screen.css', after);
+  return collectEvidence(root, 'HEAD', ts).tokens;
+}
+const ink = (line) => [{ name: '--ink', definitions: ['ink.css:1'], uses: ['screen.css:' + line] }];
+
+test('keeps a token whose selector lost one line', (t) => {
+  assert.deepEqual(
+    screenEdit(t, '.a,\n.b {\n color: var(--ink);\n}\n', '.b {\n color: var(--ink);\n}\n'),
+    ink(2),
+  );
+});
+
+test('keeps a token whose media condition was removed', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '@media (min-width: 800px) {\n.b {\n color: var(--ink);\n}\n}\n',
+      '.b {\n color: var(--ink);\n}\n',
+    ),
+    ink(2),
+  );
+});
+
+test('keeps a token under a removed outer condition of nested media rules', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '@media print {\n@media (min-width: 800px) {\n.b {\n color: var(--ink);\n}\n}\n}\n',
+      '@media (min-width: 800px) {\n.b {\n color: var(--ink);\n}\n}\n',
+    ),
+    ink(3),
+  );
+});
+
+test('leaves a token out when another declaration line is removed', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '.b {\n color: var(--ink);\n margin: 0;\n}\n.c {\n padding: 0;\n}\n',
+      '.b {\n color: var(--ink);\n}\n.c {\n}\n',
+    ),
+    [],
+  );
+});
+
+test('keeps a token that an edit replaced with a literal value', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '.b {\n color: var(--ink);\n}\n.c {\n color: var(--ink);\n}\n',
+      '.b {\n color: #000;\n}\n.c {\n color: var(--ink);\n}\n',
+    ),
+    ink(5),
+  );
+});
+
+test('keeps a token when the middle line of its value is removed', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '.b {\n background:\n  linear-gradient(red, blue),\n  var(--ink);\n margin: 0;\n}\n',
+      '.b {\n background:\n  var(--ink);\n margin: 0;\n}\n',
+    ),
+    ink(3),
+  );
+});
+
+test('reports each token on a line that holds several declarations', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '.b { color: var(--ink); background: var(--paper); margin: 0; }\n.c {\n color: var(--ink);\n}\n',
+      '.b { color: var(--ink); background: var(--paper); margin: 1px; }\n.c {\n color: var(--ink);\n}\n',
+    ).map((token) => [token.name, token.uses]),
+    [
+      ['--ink', ['screen.css:1', 'screen.css:3']],
+      ['--paper', ['screen.css:1']],
+    ],
+  );
+});
+
+test('keeps only the theme block whose selector changed', (t) => {
+  assert.deepEqual(
+    screenEdit(
+      t,
+      '.light {\n color: var(--ink);\n}\n.dark {\n background: var(--paper);\n}\n',
+      '.light {\n color: var(--ink);\n}\n.night {\n background: var(--paper);\n}\n',
+    ),
+    [{ name: '--paper', definitions: ['ink.css:1'], uses: ['screen.css:5'] }],
+  );
+});
+
+test('reads edited lines for a path with a space and non-ASCII letters', (t) => {
+  const { root, write, git } = fixture(t);
+  write('ink.css', ':root { --ink: navy; --paper: white; }\n');
+  write('화면 a.css', '.b {\n color: var(--ink);\n}\n.c {\n color: var(--paper);\n}\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'screen');
+  write('화면 a.css', '.b {\n color: var(--ink);\n}\n.c {\n background: var(--paper);\n}\n');
+  assert.deepEqual(collectEvidence(root, 'HEAD', ts).tokens, [
+    { name: '--paper', definitions: ['ink.css:1'], uses: ['화면 a.css:5'] },
+  ]);
+});
+
+test('keeps the definitions of tokens that a deleted stylesheet used', (t) => {
+  assert.deepEqual(screenEdit(t, '.b {\n color: var(--ink);\n}\n', null), [
+    { name: '--ink', definitions: ['ink.css:1'], uses: [] },
+  ]);
+});
+
 test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => {
   const { root, write } = fixture(t);
   write(

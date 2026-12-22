@@ -353,6 +353,29 @@ export function collectEvidence(root, base, ts, rules) {
     '--',
     '*.css',
   );
+  // One diff covers every modified stylesheet. A path that Git quotes, or a diff too large to
+  // buffer, falls back to one diff per file.
+  const patches = new Map();
+  const patch = (...paths) =>
+    git(
+      '-c',
+      'core.quotePath=false',
+      'diff',
+      '-U0',
+      '--no-color',
+      '--no-renames',
+      revision,
+      '--',
+      ...paths,
+    );
+  try {
+    for (const part of patch('*.css').split(/^diff --git /m)) {
+      const name = /^\+\+\+ b\/(.*?)\t?$/m.exec(part);
+      if (name) patches.set(name[1], part);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOBUFS') throw error;
+  }
   for (let i = 0; i < previous.length; i += 2) {
     const [mode, , blob, , status] = previous[i].split(' ');
     const file = previous[i + 1];
@@ -366,12 +389,18 @@ export function collectEvidence(root, base, ts, rules) {
       // A deleted file has no diff to read: every old definition counts as removed.
       let removed;
       if (status !== 'D') {
-        const diff = git('diff', '-U0', '--no-color', revision, '--', ':(literal)' + file);
+        const diff = patches.get(file) ?? patch(':(literal)' + file);
         removed = editedLines(diff, 'old');
         edited.set(file, editedLines(diff, 'new'));
       }
-      for (const item of scanCss(old))
-        if (item.defined && touches(item.ranges, removed)) affected.add(item.name);
+      // A removed line can hold a use, a selector or an at-rule. The token then has no edited
+      // line in the current file, but where it applies has changed, so its name stays part of
+      // the change. The report still lists current locations only.
+      for (const item of scanCss(old)) {
+        if (!touches(item.ranges, removed)) continue;
+        relevant.add(item.name);
+        if (item.defined) affected.add(item.name);
+      }
     } catch (error) {
       if (error.code !== 'ENOBUFS') throw error;
       report.unverified.push(file + ' skipped: base file over 1 MiB');

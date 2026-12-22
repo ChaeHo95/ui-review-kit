@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
-import { collectEvidence } from './design-evidence.mjs';
+import { collectEvidence, loadParser } from './design-evidence.mjs';
 import ts from 'typescript';
 
 function fixture(t) {
@@ -378,7 +379,7 @@ test('reports JS and TS files as unverified when the installed TypeScript has no
   // TypeScript 7 exports only its version from the package entry point.
   const result = collectEvidence(root, 'HEAD', { version: '7.1.2', versionMajorMinor: '7.1' });
   assert.deepEqual(result.components, []);
-  assert.deepEqual(result.unverified, ['Page.tsx needs TypeScript 5 or 6 for its compiler API']);
+  assert.deepEqual(result.unverified, ['Page.tsx needs the compiler API of TypeScript 5, 6 or 7']);
   assert.deepEqual(result.tokens[0].uses, ['page.css:1']);
   mkdirSync(path.join(root, 'node_modules/typescript'), { recursive: true });
   write('node_modules/typescript/package.json', '{"version":"7.1.2","main":"index.js"}');
@@ -389,6 +390,90 @@ test('reports JS and TS files as unverified when the installed TypeScript has no
     encoding: 'utf8',
   });
   assert.deepEqual(JSON.parse(output).unverified, [
-    'Page.tsx needs TypeScript 5 or 6 for its compiler API',
+    'Page.tsx needs the compiler API of TypeScript 5, 6 or 7',
   ]);
+});
+
+test('reads JSX through the TypeScript 7 native API with the same result as TypeScript 5', async (t) => {
+  const { root, write } = fixture(t);
+  mkdirSync(path.join(root, 'ui'));
+  write(
+    'ui/index.ts',
+    "// 재내보내기\nexport { Button as Action, type Props } from './Button.js';",
+  );
+  write('ui/Button.tsx', 'export function Button(){return null}');
+  write(
+    'Page.tsx',
+    [
+      '// 한글 주석',
+      "import Def, { Action, type Props } from './ui';",
+      "import * as Kit from './shared/Button';",
+      'const Confirm = Action, Member = Kit.Button;',
+      'let Mutable = Action;',
+      'function Shadow({ Action }) { return <Action id="save" />; }',
+      'const view = <><Action id={("save" as string)!} /><Confirm /><Member /><Kit.Button id="save" />',
+      '<Kit.Button.Icon /><Mutable /><Def {...props} id="save" /><button id={`native`} /><Missing /></>;',
+      "import('./lazy');",
+    ].join('\n'),
+  );
+  write('legacy.jsx', "import { Button } from './shared/Button';\nexport const a = <Button />;");
+  const native = await loadParser(createRequire(import.meta.url), root, 'typescript-7');
+  t.after(() => native.close());
+  assert.equal(native.createProgram, undefined);
+  const plain = collectEvidence(root, 'HEAD', native);
+  assert.deepEqual(plain, collectEvidence(root, 'HEAD', ts));
+  assert.deepEqual(
+    plain.components.map((item) => [item.name, item.imported, item.uses.length]),
+    [
+      ['Action', 'Action', 1],
+      ['Confirm', 'Action', 1],
+      ['Member', 'Button', 1],
+      ['Kit.Button', '*', 1],
+      ['Kit.Button.Icon', '*', 1],
+      ['Def', 'default', 1],
+      ['Button', 'Button', 1],
+    ],
+  );
+  assert.deepEqual(plain.components[0].reexports, [
+    { at: 'ui/index.ts:2', source: './Button.js', imported: 'Button' },
+  ]);
+  assert.deepEqual(plain.unverified, [
+    'Page.tsx:6 Action has no direct static import',
+    'Page.tsx:8 Mutable has no direct static import',
+    'Page.tsx:8 Missing has no direct static import',
+    'Page.tsx:9 dynamic import',
+  ]);
+  const rules = ['save', 'native'].map((id) => ({ id }));
+  const linked = collectEvidence(root, 'HEAD', native, rules);
+  assert.deepEqual(linked, collectEvidence(root, 'HEAD', ts, rules));
+  assert.deepEqual(
+    linked.elements.map((item) => [item.id, item.kind, item.imported, item.at]),
+    [
+      ['save', undefined, undefined, 'Page.tsx:6'],
+      ['save', 'import', 'Action', 'Page.tsx:7'],
+      ['save', 'import', 'Button', 'Page.tsx:7'],
+      ['save', 'import', 'default', 'Page.tsx:8'],
+      ['native', 'native', undefined, 'Page.tsx:8'],
+    ],
+  );
+});
+
+test('prints component evidence in a project that installs TypeScript 7', (t) => {
+  const { root, write } = fixture(t);
+  write('Page.tsx', "import { Button } from './shared/Button';\nexport const view = <Button />;");
+  mkdirSync(path.join(root, 'node_modules'));
+  symlinkSync(
+    realpathSync('node_modules/typescript-7'),
+    path.join(root, 'node_modules/typescript'),
+    'junction',
+  );
+  write('.gitignore', 'node_modules');
+  const output = execFileSync(process.execPath, [path.resolve('scripts/design-evidence.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const { components, unverified } = JSON.parse(output);
+  assert.deepEqual(components[0].uses, ['Page.tsx:2']);
+  assert.deepEqual(unverified, []);
 });

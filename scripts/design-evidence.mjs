@@ -4,21 +4,78 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-function collectJsx(ts, file, text, report, ids) {
+// Bind only this file. Import resolution and project libraries are unnecessary here.
+const bindOptions = (ts) => ({
+  allowJs: true,
+  jsx: ts.JsxEmit.Preserve,
+  noLib: true,
+  noResolve: true,
+  types: [],
+});
+
+function bindFile(ts, file, text) {
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const at = (node) =>
-    file + ':' + (tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
-  // Bind only this file. Import resolution and project libraries are unnecessary here.
-  const options = {
-    allowJs: true,
-    jsx: ts.JsxEmit.Preserve,
-    noLib: true,
-    noResolve: true,
-    types: [],
-  };
+  const options = bindOptions(ts);
   const host = ts.createCompilerHost(options);
   host.getSourceFile = (name) => (name === file ? tree : undefined);
-  const checker = ts.createProgram([file], options, host).getTypeChecker();
+  return { tree, checker: ts.createProgram([file], options, host).getTypeChecker() };
+}
+
+// TypeScript 7 serves its compiler API from a native process behind separate entry points.
+// This adapter exposes the few calls the helper makes under their TypeScript 5 names.
+async function nativeParser(load, root, name) {
+  const [{ API, JsxEmit }, ast] = await Promise.all(
+    ['/sync', '/ast'].map((entry) => import(pathToFileURL(load.resolve(name + entry)).href)),
+  );
+  const api = new API({ cwd: root });
+  // The client starts its process on the first request. Fail here if the platform binary is absent.
+  try {
+    api.createSourceFile(path.join(root, 'probe.ts'), '').dispose();
+  } catch (error) {
+    api.close();
+    throw error;
+  }
+  let snapshot;
+  return {
+    ...ast,
+    forEachChild: (node, visit) => node.forEachChild(visit),
+    createSourceFile: (file, text) => api.createSourceFile(path.join(root, file), text).sourceFile,
+    bindNative(file) {
+      const full = path.join(root, file);
+      snapshot?.dispose();
+      snapshot = api.createSnapshot({
+        createPrograms: [{ rootFiles: [full], compilerOptions: bindOptions({ JsxEmit }) }],
+      });
+      const [program] = snapshot.operation.createdPrograms;
+      return {
+        tree: program.getSourceFile(full),
+        checker: snapshot.getProject(program.id).checker,
+      };
+    },
+    close: () => api.close(),
+  };
+}
+
+export async function loadParser(load, root, name = 'typescript') {
+  let ts;
+  try {
+    ts = load(name);
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return undefined;
+  }
+  if (canParse(ts)) return ts;
+  try {
+    return await nativeParser(load, root, name);
+  } catch {
+    return ts;
+  }
+}
+
+function collectJsx(ts, file, text, report, ids) {
+  const { tree, checker } = ts.bindNative?.(file) ?? bindFile(ts, file, text);
+  const at = (node) =>
+    file + ':' + (tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
   const bindings = new Map();
   for (const stmt of tree.statements) {
     if (!ts.isImportDeclaration(stmt) || !stmt.importClause || stmt.importClause.isTypeOnly)
@@ -133,7 +190,7 @@ function traceReexports(root, ts, report, paths) {
     const tree = ts.createSourceFile(
       file,
       readFileSync(full, 'utf8'),
-      ts.ScriptTarget.Latest,
+      ts.ScriptTarget?.Latest,
       true,
     );
     for (const stmt of tree.statements) {
@@ -195,9 +252,8 @@ function traceReexports(root, ts, report, paths) {
   }
 }
 
-// TypeScript 7 keeps the compiler API out of its package entry point.
 const canParse = (ts) => typeof ts?.createSourceFile === 'function';
-const PARSER_HINT = ' needs TypeScript 5 or 6 for its compiler API';
+const PARSER_HINT = ' needs the compiler API of TypeScript 5, 6 or 7';
 
 function cssTokens(text) {
   const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
@@ -504,25 +560,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
   );
   const load = createRequire(path.join(root, 'package.json'));
-  let ts;
-  try {
-    ts = load('typescript');
-  } catch (error) {
-    if (error.code !== 'MODULE_NOT_FOUND') throw error;
-  }
+  const ts = await loadParser(load, root);
   const [base = 'HEAD', option, file, ...extra] = process.argv.slice(2);
-  if (option === undefined) console.log(JSON.stringify(collectEvidence(root, base, ts), null, 2));
-  else if (option === '--policy' && file && !extra.length) {
-    try {
-      await runPolicy(root, base, ts, load, file);
-    } catch {
-      console.error(
-        'Design check failed. Check the policy, local CLI installation, Chromium, revision and target page.',
-      );
+  try {
+    if (option === undefined) console.log(JSON.stringify(collectEvidence(root, base, ts), null, 2));
+    else if (option === '--policy' && file && !extra.length) {
+      try {
+        await runPolicy(root, base, ts, load, file);
+      } catch {
+        console.error(
+          'Design check failed. Check the policy, local CLI installation, Chromium, revision and target page.',
+        );
+        process.exitCode = 2;
+      }
+    } else {
+      console.error('Usage: design-evidence.mjs REVISION [--policy FILE]');
       process.exitCode = 2;
     }
-  } else {
-    console.error('Usage: design-evidence.mjs REVISION [--policy FILE]');
-    process.exitCode = 2;
+  } finally {
+    ts?.close?.();
   }
 }

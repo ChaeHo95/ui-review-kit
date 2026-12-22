@@ -35,7 +35,7 @@ node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base 
 
 The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. For definitions in edited files, it also lists aliases that depend on them and where those aliases appear. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
 
-When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
+When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. It searches unchanged files only when they end in `.css`. It does not list uses in unchanged Sass or Less files, CSS-in-JS or inline styles, so search the project for the old name as well. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
 
 The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It works with TypeScript 5, 6 and 7. With TypeScript 7, the helper starts the native compiler that the package installs for the current platform. If that binary is missing, the helper still reports CSS tokens and lists each JS and TS file under `unverified`. It also lists skipped files and dynamic imports there. Use these limits to decide what you can report.
 

@@ -615,6 +615,48 @@ try {
     assert.equal(failure.code, 'RUNTIME_ERROR');
     assert.match(failure.hint, /region/);
     assert.equal((await mcpClient.listTools()).tools.length, 4);
+
+    // The same connection serves an image that fits after the oversized one.
+    const smallPng = PNG.sync.write(new PNG({ width: 8, height: 8 }));
+    writeFileSync(path.join(largeOut, 'images/small-mobile-head.png'), smallPng);
+    const headImage = (client, route) =>
+      client.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: largeOut, route, viewport: 'mobile', kind: 'head' },
+      });
+    const retried = await headImage(mcpClient, '/small');
+    assert.ok(!retried.isError);
+    assert.deepEqual(Buffer.from(retried.content[0].data, 'base64'), smallPng);
+
+    // The documented setting replaces the limit. An invalid value keeps the default.
+    for (const [value, limit] of [
+      ['64', 64],
+      ['0', 10 * 1024 * 1024],
+      ['abc', 10 * 1024 * 1024],
+    ]) {
+      const client = new Client({ name: 'e2e-frame-limit-client', version: '1.0.0' });
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [cliBinPath, 'mcp'],
+          cwd: repoRoot,
+          env: { ...process.env, UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES: value },
+          stderr: 'ignore',
+        }),
+      );
+      try {
+        const small = await headImage(client, '/small');
+        assert.equal(small.isError === true, limit === 64);
+        const rejected = limit === 64 ? small : await headImage(client, '/');
+        assert.equal(rejected.isError, true);
+        assert.match(
+          JSON.parse(rejected.content[0].text).message,
+          new RegExp('limit of ' + limit + ' bytes'),
+        );
+      } finally {
+        await client.close();
+      }
+    }
     const mcpTraversalRes = await mcpClient.callTool({
       name: 'get_visual_diff',
       arguments: {

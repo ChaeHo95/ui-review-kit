@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.14
+## Upgrade to 0.7.15
 
-Run `pnpm add -D ui-review-kit@0.7.14` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.15` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Rerun the [design policy](agents.md#check-a-design-policy) for controls that use a namespace alias such as `const Save = UI.Button`. The helper now links `Save` to the original import. Check nested properties and re-exports manually. For cropped base, head and diff images, `get_visual_diff` now reads only the first 24 bytes of each screenshot it needs solely for dimensions.
+
+## Fixes in 0.7.14
 
 Rerun [role scenarios](auth.md) if the screen can change after a step succeeds. Check both screenshots when the CLI cannot confirm the final landmark after capture. The [design helper](agents.md#check-a-design-policy) now follows direct top-level `const` aliases and accepts token names such as `--강조색`. The [typography checks](audit.md) use rendered paragraph text and exclude hidden copy.
 

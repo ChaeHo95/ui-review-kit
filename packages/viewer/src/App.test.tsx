@@ -705,7 +705,8 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain('Pixel diff: 0.00%');
 
     click(routeItems()[1]);
-    expect(container.querySelector('.dimension-summary-bar')).not.toBeNull();
+    // A label on an element without a role is not exposed reliably.
+    expect(container.querySelector('.dimension-summary-bar')?.getAttribute('role')).toBe('group');
     expect(container.textContent).toContain('Size: 375x901 -> 532x812');
     expect(container.textContent).toContain('Padding share: 0.0% (0 px)');
     expect(container.textContent).not.toContain('Overlap diff');
@@ -867,8 +868,10 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.querySelector('.summary-chips')?.textContent).toBe(
       '1 regression1 other status change1 key change1 added1 removed',
     );
+    expect(container.querySelector('.summary-chips')?.getAttribute('role')).toBe('group');
     const rows = container.querySelectorAll('.diff-table tbody tr');
     expect(rows[0]?.classList.contains('diff-row--regression')).toBe(true);
+    expect(rows[0]?.querySelector('.status-transition')?.getAttribute('role')).toBe('img');
     expect(rows[0]?.querySelector('.status-transition')?.getAttribute('aria-label')).toBe(
       '200 to 500',
     );

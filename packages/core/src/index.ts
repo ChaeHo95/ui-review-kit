@@ -21,6 +21,7 @@ export type {
 } from './types.js';
 
 export {
+  chromiumInstallCommand,
   collectPageSnapshot,
   hashRouteWarning,
   launchReviewBrowser,

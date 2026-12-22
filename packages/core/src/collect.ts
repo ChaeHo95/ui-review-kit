@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { chromium, type Browser, type Response } from 'playwright';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
 import { describeCaptureDrift } from './visual-diff.js';
@@ -105,14 +106,19 @@ export function resolveRouteUrl(baseUrl: string, route: string): string {
   return new URL(normalized, baseUrl).toString();
 }
 
+export function chromiumInstallCommand(): string {
+  const { version } = createRequire(import.meta.url)('playwright/package.json');
+  return `pnpm dlx playwright@${version} install chromium`;
+}
+
 export async function launchReviewBrowser(): Promise<Browser> {
   try {
     return await chromium.launch({ headless: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (/executable doesn't exist|browserType\.launch/i.test(message)) {
+    if (/executable (?:doesn't|does not) exist/i.test(message)) {
       throw new Error(
-        `Playwright Chromium browser could not be launched. Run "pnpm exec playwright install chromium" and retry. (${message})`,
+        `Playwright Chromium executable is missing. Run "${chromiumInstallCommand()}" and retry.`,
         { cause: error },
       );
     }

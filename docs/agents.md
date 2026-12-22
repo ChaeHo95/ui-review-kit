@@ -132,6 +132,8 @@ If your client accepts larger frames, set `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYT
 
 ## Retry a failed tool call
 
+For `BROWSER_MISSING`, run the command in `hint` on the machine that runs the MCP server. It matches the installed Playwright version. Retry the same call after Chromium installs.
+
 If the client rejects an argument, check the tool schema. For a tool error, read the first text block for `code`, `message` and `hint`. Correct the cause and repeat one route at one viewport before you expand the check.
 
 For `compare_git_ref`, verify `cwd`, `serveCmd` and `readyPath` first. The server startup limit is `readyTimeout` (30000 ms). Each page has a separate `timeout` (15000 ms). Allow enough time in the client for setup, startup and all captures. If the client stops waiting, confirm the previous run has finished before you reuse its output directory.

@@ -669,7 +669,7 @@ describe('MCP server tools', () => {
         (browserResult.content as Array<{ text: string }>)[0]!.text,
       ) as { code: string; hint: string };
       expect(browserErr.code).toBe('BROWSER_MISSING');
-      expect(browserErr.hint).toContain('npx playwright install chromium');
+      expect(browserErr.hint).toMatch(/pnpm dlx playwright@\d+\.\d+\.\d+ install chromium/);
 
       const invalidUrlResult = await client.callTool({
         name: 'inspect_url',

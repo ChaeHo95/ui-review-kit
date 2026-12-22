@@ -151,6 +151,18 @@ try {
     }
   }
 
+  const emptyCache = path.join(tempDir, 'empty-browser-cache');
+  const missingBrowser = spawnSync(
+    process.execPath,
+    [cliBinPath, 'inspect', 'http://127.0.0.1:4173', '--no-config', '--json'],
+    { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyCache } },
+  );
+  assert.equal(missingBrowser.status, 2);
+  const browserError = JSON.parse(missingBrowser.stdout).error;
+  assert.equal(browserError.code, 'BROWSER_MISSING');
+  const version = createRequire(cliBinPath)('playwright/package.json').version;
+  assert.equal(browserError.hint, 'pnpm dlx playwright@' + version + ' install chromium');
+  assert.doesNotMatch(missingBrowser.stdout, /npx|empty-browser-cache/);
   const failOutDir = path.join(tempDir, 'base-vs-head');
   const failRun = spawnSync(
     process.execPath,

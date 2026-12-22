@@ -15,9 +15,11 @@ Use Node.js 20 or later and pnpm. In your project, install the CLI and Chromium.
 ```bash
 pnpm add -D ui-review-kit@0.7.16
 pnpm exec urk --version
-pnpm dlx playwright install chromium
+pnpm dlx playwright@1.66.1 install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /
 ```
+
+If you see `BROWSER_MISSING`, use the Playwright version in the error hint. Run the install command under the same account as the CLI.
 
 > **Results**
 > Read the findings in your terminal and open `.ui-review-kit/images/` to check the desktop and mobile screenshots. `urk` is short for `ui-review-kit`.

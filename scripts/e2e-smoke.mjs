@@ -2,7 +2,16 @@ import { checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import {
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -546,6 +555,29 @@ try {
     assert.equal(imgMeta.kind, 'diff');
     assert.ok(imgMeta.width > 0 && imgMeta.height > 0);
 
+    // A valid noisy PNG fits on disk but its encoded frame exceeds the SDK default.
+    const { PNG } = createRequire(cliBinPath)('pngjs');
+    const largeOut = path.join(tempDir, 'large-image');
+    mkdirSync(path.join(largeOut, 'images'), { recursive: true });
+    const noisy = new PNG({ width: 2048, height: 1024 });
+    let seed = 7;
+    for (let i = 0; i < noisy.data.length; i++) {
+      seed = (seed * 16807) % 2147483647;
+      noisy.data[i] = seed % 256;
+    }
+    const largePng = PNG.sync.write(noisy);
+    assert.ok(4 * Math.ceil(largePng.length / 3) > 10 * 1024 * 1024);
+    writeFileSync(path.join(largeOut, 'images/root-mobile-head.png'), largePng);
+    const oversized = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: { out: largeOut, route: '/', viewport: 'mobile', kind: 'head' },
+    });
+    assert.equal(oversized.isError, true);
+    assert.equal(oversized.content.length, 1);
+    const failure = JSON.parse(oversized.content[0].text);
+    assert.equal(failure.code, 'RUNTIME_ERROR');
+    assert.match(failure.hint, /region/);
+    assert.equal((await mcpClient.listTools()).tools.length, 4);
     const mcpTraversalRes = await mcpClient.callTool({
       name: 'get_visual_diff',
       arguments: {

@@ -59,6 +59,7 @@ export function formatHelp(): string {
     '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
     '  inspect <url>            Inspect a single running URL without a base server',
     '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, compare_git_ref, get_visual_diff)',
+    '                           UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES sets the image frame limit (default 10485760).',
     '',
     'Options:',
     '  --base <url>             Base environment URL (http:// or https://, required unless set in config or --base-ref)',

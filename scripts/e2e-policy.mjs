@@ -155,6 +155,14 @@ test('checks a project policy against a live page and a static JSX import', asyn
     const [check] = await run(['save'], 0, '/', 'color', '--강조색');
     assert.equal(check.color, 'pass');
   }
+  if (!process.argv[2] || process.argv.includes('namespace-alias')) {
+    writeFileSync(
+      path.join(cwd, 'Controls.tsx'),
+      "import * as UI from './ui'; const Save = UI.Button; const a=<Save id='save'/>;",
+    );
+    const [check] = await run(['save'], 0);
+    assert.equal(check.component, 'pass');
+  }
   const unknown = await run(['absent', 'duplicate'], 2);
   assert.ok(unknown.every((item) => item.status === 'unverified'));
 });

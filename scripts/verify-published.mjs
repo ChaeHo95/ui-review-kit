@@ -102,6 +102,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
                 ? ['final-marker']
                 : []),
               ...(fixture === 'e2e-policy.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 15))
+                ? ['namespace-alias']
+                : []),
+              ...(fixture === 'e2e-policy.mjs' &&
               (major > 0 || minor > 7 || (minor === 7 && patch >= 14))
                 ? ['token-name']
                 : []),

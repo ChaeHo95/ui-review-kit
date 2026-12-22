@@ -264,6 +264,64 @@ function cssTokens(text) {
   );
 }
 
+// Lists each token occurrence with its line and the line ranges that decide its meaning: its own
+// statement and the prelude of every enclosing block. `owner` is the definition a use belongs to.
+function scanCss(text) {
+  const breaks = [];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) breaks.push(i);
+  const lineAt = (index) => {
+    let low = 0,
+      high = breaks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (breaks[mid] < index) low = mid + 1;
+      else high = mid;
+    }
+    return low + 1;
+  };
+  const found = [];
+  const blocks = [];
+  let pending = [],
+    start = 0,
+    owner;
+  for (const match of cssTokens(text)) {
+    const name = match[1] ?? match[2];
+    if (name) {
+      const index = match.index + (match[1] ? match[0].indexOf(name) : 0);
+      if (match[1]) owner = name;
+      pending.push({ name, defined: !!match[1], line: lineAt(index), owner });
+      continue;
+    }
+    const range = [lineAt(start), lineAt(match.index)];
+    for (const item of pending) found.push({ ...item, ranges: [range, ...blocks] });
+    pending = [];
+    owner = undefined;
+    if (match[0] === '{') blocks.push(range);
+    else if (match[0] === '}') blocks.pop();
+    start = match.index + 1;
+    while (/\s/.test(text[start] ?? '')) start++;
+  }
+  // A stylesheet can end inside an unfinished statement.
+  const tail = [lineAt(start), breaks.length + 1];
+  for (const item of pending) found.push({ ...item, ranges: [tail, ...blocks] });
+  return found;
+}
+
+// Line ranges that `git diff -U0` reports for one side of a file.
+function editedLines(diff, side) {
+  const ranges = [];
+  for (const [, from, count = '1'] of diff.matchAll(
+    side === 'old'
+      ? /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm
+      : /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm,
+  ))
+    if (+count) ranges.push([+from, +from + +count - 1]);
+  return ranges;
+}
+
+const touches = (ranges, edited) =>
+  !edited || ranges.some(([a, b]) => edited.some(([c, d]) => a <= d && c <= b));
+
 export function collectEvidence(root, base, ts, rules) {
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
@@ -281,6 +339,8 @@ export function collectEvidence(root, base, ts, rules) {
   const aliases = new Map();
   const relevant = new Set();
   const affected = new Set();
+  // Edited line ranges of each modified stylesheet. A new file has no entry: all of it is new.
+  const edited = new Map();
   // Only current locations belong in the report. Old definitions seed the consumer search.
   const previous = files(
     'diff',
@@ -294,7 +354,7 @@ export function collectEvidence(root, base, ts, rules) {
     '*.css',
   );
   for (let i = 0; i < previous.length; i += 2) {
-    const [mode, , blob] = previous[i].split(' ');
+    const [mode, , blob, , status] = previous[i].split(' ');
     const file = previous[i + 1];
     if (!mode.startsWith(':100') || /(^|\/)(node_modules|dist|build|vendor)\//.test(file)) continue;
     try {
@@ -303,7 +363,15 @@ export function collectEvidence(root, base, ts, rules) {
         encoding: 'utf8',
         maxBuffer: 1024 * 1024,
       });
-      for (const match of cssTokens(old)) if (match[1]) affected.add(match[1]);
+      // A deleted file has no diff to read: every old definition counts as removed.
+      let removed;
+      if (status !== 'D') {
+        const diff = git('diff', '-U0', '--no-color', revision, '--', ':(literal)' + file);
+        removed = editedLines(diff, 'old');
+        edited.set(file, editedLines(diff, 'new'));
+      }
+      for (const item of scanCss(old))
+        if (item.defined && touches(item.ranges, removed)) affected.add(item.name);
     } catch (error) {
       if (error.code !== 'ENOBUFS') throw error;
       report.unverified.push(file + ' skipped: base file over 1 MiB');
@@ -330,29 +398,19 @@ export function collectEvidence(root, base, ts, rules) {
       continue;
     }
     if (file.endsWith('.css')) {
-      const css = readFileSync(full, 'utf8');
-      let line = 1,
-        offset = 0,
-        owner;
-      for (const match of cssTokens(css)) {
-        const name = match[1] ?? match[2];
-        if (!name) {
-          owner = undefined;
-          continue;
-        }
-        const index = match.index + (match[1] ? match[0].indexOf(name) : 0);
-        for (; offset < index; offset++) if (css[offset] === '\n') line++;
+      for (const item of scanCss(readFileSync(full, 'utf8'))) {
+        const { name } = item;
         if (!tokens.has(name)) tokens.set(name, { name, definitions: [], uses: [] });
-        const entry = tokens.get(name);
-        if (touched) {
+        // Only the tokens on edited lines, or in a block whose selector changed, are part of
+        // this change. The other tokens in the file stay available as alias targets.
+        if (touched && touches(item.ranges, edited.get(file))) {
           relevant.add(name);
-          if (match[1]) affected.add(name);
+          if (item.defined) affected.add(name);
         }
-        entry[match[1] ? 'definitions' : 'uses'].push(file + ':' + line);
-        if (match[1]) owner = name;
-        else if (owner) {
-          if (!aliases.has(owner)) aliases.set(owner, new Set());
-          aliases.get(owner).add(name);
+        tokens.get(name)[item.defined ? 'definitions' : 'uses'].push(file + ':' + item.line);
+        if (!item.defined && item.owner) {
+          if (!aliases.has(item.owner)) aliases.set(item.owner, new Set());
+          aliases.get(item.owner).add(name);
         }
       }
     } else if (/\.[jt]sx?$/.test(file)) {

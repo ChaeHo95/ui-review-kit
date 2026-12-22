@@ -205,6 +205,50 @@ test('traces changed token definitions to downstream uses without unrelated sibl
   assert.deepEqual(tokens.find((t) => t.name === '--button').uses, ['shared/aliases.css:3']);
 });
 
+test('lists only the tokens that the edited lines define, use or scope', (t) => {
+  const { root, write, git } = fixture(t);
+  const commit = () =>
+    git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qam', 'next');
+  const names = () =>
+    collectEvidence(root, 'HEAD', ts)
+      .tokens.map((token) => token.name)
+      .sort();
+  write('base.css', ':root {\n  --base: #0a0b0c;\n  --sibling:\n    #0d0e0f;\n}\n');
+  write('alias.css', ':root {\n  --action: var(--base);\n  --other: var(--sibling);\n}\n');
+  write('card.css', '.card {\n  color: var(--action);\n}\n.note { color: var(--other); }\n');
+  git('add', '.');
+  commit();
+
+  // One edited value leaves the other definition in the same file out.
+  write('base.css', ':root {\n  --base: blue;\n  --sibling:\n    #0d0e0f;\n}\n');
+  assert.deepEqual(names(), ['--action', '--base']);
+
+  // A value on its own line still belongs to the declaration that starts above it.
+  write('base.css', ':root {\n  --base: #0a0b0c;\n  --sibling:\n    red;\n}\n');
+  assert.deepEqual(names(), ['--other', '--sibling']);
+
+  // An edited selector changes where every declaration in its block applies.
+  write('base.css', '.dark {\n  --base: #0a0b0c;\n  --sibling:\n    #0d0e0f;\n}\n');
+  assert.deepEqual(names(), ['--action', '--base', '--other', '--sibling']);
+
+  // A removed definition keeps its remaining uses in the report.
+  write('base.css', ':root {\n  --sibling:\n    #0d0e0f;\n}\n');
+  assert.deepEqual(names(), ['--action', '--base']);
+
+  // An edited consumer lists the token on that line only.
+  write('base.css', ':root {\n  --base: #0a0b0c;\n  --sibling:\n    #0d0e0f;\n}\n');
+  write(
+    'card.css',
+    '.card {\n  color: var(--action);\n}\n.note { color: var(--other); margin: 0; }\n',
+  );
+  assert.deepEqual(names(), ['--other', '--sibling']);
+
+  // A new file has no earlier version, so all of it counts as edited.
+  git('checkout', '-q', '--', 'card.css');
+  write('new.css', '.a { color: var(--base); }\n.b { color: var(--sibling); }\n');
+  assert.deepEqual(names(), ['--base', '--sibling']);
+});
+
 test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => {
   const { root, write } = fixture(t);
   write(

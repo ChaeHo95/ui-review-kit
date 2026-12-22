@@ -157,7 +157,7 @@ Use the helper only in a trusted checkout. It loads the project's installed Type
 
 If the project supplies a design policy, run the helper with `HEAD --policy policy.json` and check the returned source locations against visible IDs. Keep unresolved bindings separate from mismatches. See the [policy format](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#check-a-design-policy).
 
-For a token definition in an edited file, follow the reported aliases to their uses in other stylesheets. The list includes fallback candidates from other themes. Check the active color scheme on the target element. For `currentColor`, compare the inherited text color with the element's own color. Confirm which branch the browser used before you recommend a change.
+The helper reports the tokens on edited lines and in blocks whose selector changed. Other tokens in the same file stay out of the report. For an edited token definition, follow the reported aliases to their uses in other stylesheets. The list includes fallback candidates from other themes. Check the active color scheme on the target element. For `currentColor`, compare the inherited text color with the element's own color. Confirm which branch the browser used before you recommend a change.
 
 Write a review table from `tokens` and `components` without asking the user to locate the files. Include one row per relevant token or control with its declaration or import, use sites, rendered evidence, verdict and recommended action. Group repeated uses. Verify every candidate against the project rules before you call it a violation. Distinguish a confirmed match, a confirmed deviation and an unverified candidate. Keep the raw inventory local.
 

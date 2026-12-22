@@ -33,7 +33,7 @@ In a trusted Git checkout, the agent can run the source helper to collect CSS cu
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
-The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. For definitions in edited files, it also lists aliases that depend on them and where those aliases appear. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
+The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. In an edited stylesheet, it lists the tokens that the edited lines define or use. An edited selector or at-rule counts for every declaration in its block. A new file counts in full. For each edited definition, the helper also lists the aliases that depend on it and where those aliases appear. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
 
 When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. It searches unchanged files only when they end in `.css`. It does not list uses in unchanged Sass or Less files, CSS-in-JS or inline styles, so search the project for the old name as well. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
 

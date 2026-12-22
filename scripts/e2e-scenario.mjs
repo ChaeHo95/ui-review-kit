@@ -16,6 +16,17 @@ test('applies role state and steps independently to both sides of a comparison',
   for (const color of ['red', 'blue']) {
     const s = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html');
+      if (_req.url === '/account') {
+        res.end(`<!doctype html><button>Continue</button><script>
+          const member=!!localStorage.getItem('test');
+          document.body.id=member?'member':'guest';
+          document.querySelector('button').onclick=()=>{
+            if(member && ${color === 'blue'}) location.hash='/sign-in';
+            document.body.innerHTML='<main>Account</main>';
+          };
+        </script>`);
+        return;
+      }
       if (_req.url === '/expired-view') {
         res.end(
           '<!doctype html><main id="private-fixture">Member</main><script>setTimeout(()=>{document.body.innerHTML="<main>Sign in</main>"},300)</script>',
@@ -78,6 +89,27 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.match(content, warning);
       assert.doesNotMatch(content, /private-fixture/);
     }
+  }
+  if (!process.argv[2] || process.argv.includes('role-route')) {
+    const roles = [member, guest].map((role) => ({
+      ...role,
+      steps: [
+        role.steps[0],
+        { action: 'click', selector: 'button' },
+        { action: 'visible', selector: 'main' },
+      ],
+    }));
+    const account = await run(roles, 0, '/account');
+    const [changed, stable] = account.results;
+    assert.deepEqual(
+      account.results.map((r) => r.role),
+      ['member', 'guest'],
+    );
+    assert.ok(changed.review.checks.length > 0);
+    for (const check of changed.review.checks) {
+      assert.match(check.captureWarnings?.join(' ') ?? '', /Head only: .*hash/i);
+    }
+    assert.doesNotMatch(JSON.stringify(stable.review), /Head only:|hash route changed/i);
   }
   const plan = await run([member, guest], 1);
   assert.deepEqual(

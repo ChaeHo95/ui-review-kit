@@ -16,6 +16,19 @@ test('applies role state and steps independently to both sides of a comparison',
   for (const color of ['red', 'blue']) {
     const s = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html');
+      if (_req.url === '/settings') {
+        res.end(`<!doctype html><button>Settings</button><script>
+          const role=localStorage.getItem('admin')?'admin':localStorage.getItem('test')?'member':'guest';
+          document.body.id=role;
+          document.querySelector('button').onclick=()=>{
+            const expired=role==='member' && ${color === 'blue'};
+            if(expired) localStorage.removeItem('test');
+            const screen=expired||role==='guest'?'sign-in':role+'-settings';
+            document.body.innerHTML='<main id="'+screen+'">'+screen+'</main>';
+          };
+        </script>`);
+        return;
+      }
       if (_req.url === '/account') {
         res.end(`<!doctype html><button>Continue</button><script>
           const member=!!localStorage.getItem('test');
@@ -110,6 +123,53 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.match(check.captureWarnings?.join(' ') ?? '', /Head only: .*hash/i);
     }
     assert.doesNotMatch(JSON.stringify(stable.review), /Head only:|hash route changed/i);
+  }
+  if (!process.argv[2] || process.argv.includes('role-expiry')) {
+    writeFileSync(
+      path.join(cwd, 'admin.json'),
+      JSON.stringify({
+        cookies: [],
+        origins: urls.map((origin) => ({
+          origin,
+          localStorage: [{ name: 'admin', value: 'private-fixture' }],
+        })),
+      }),
+    );
+    const roles = [member, { name: 'admin', storageState: 'admin.json' }, guest].map((role) => ({
+      ...role,
+      steps: [
+        { action: 'visible', selector: '#' + role.name },
+        { action: 'click', selector: 'button' },
+        {
+          action: 'visible',
+          selector: role.name === 'guest' ? '#sign-in' : '#' + role.name + '-settings',
+        },
+      ],
+    }));
+    const settings = await run(roles, 2, '/settings');
+    assert.deepEqual(
+      settings.results.map((r) => [r.role, r.exitCode]),
+      [
+        ['member', 2],
+        ['admin', 0],
+        ['guest', 0],
+      ],
+    );
+    const [failed, ...completed] = settings.results;
+    assert.equal(failed.review, undefined);
+    assert.equal(failed.failure.side, 'head');
+    assert.equal(failed.failure.step, 3);
+    assert.equal(failed.failure.action, 'visible');
+    assert.equal(failed.failure.reason, 'TIMEOUT');
+    assert.match(failed.failure.hint, /test state/i);
+    for (const result of completed) {
+      assert.ok(result.review.checks.length > 0);
+      assert.equal(result.failure, undefined);
+      assert.doesNotMatch(
+        readFileSync(path.join(cwd, 'runs', result.role, 'report.json'), 'utf8'),
+        /private-fixture/,
+      );
+    }
   }
   const plan = await run([member, guest], 1);
   assert.deepEqual(

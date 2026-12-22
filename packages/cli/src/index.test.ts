@@ -476,9 +476,16 @@ describe('ui-review-kit CLI', () => {
     );
     expect(browserMissing.code).toBe(2);
     expect(browserMissing.payload.error.code).toBe('BROWSER_MISSING');
-    expect(browserMissing.payload.error.hint).toBe(
-      'Install Playwright Chromium with: npx playwright install chromium',
+    expect(browserMissing.payload.error.hint).toMatch(
+      /pnpm dlx playwright@\d+\.\d+\.\d+ install chromium/,
     );
+    const launchFailed = await runJsonError(
+      ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],
+      async () => {
+        throw new Error('browserType.launch: Timeout 30000ms exceeded');
+      },
+    );
+    expect(launchFailed.payload.error.code).toBe('RUNTIME_ERROR');
 
     const navFailed = await runJsonError(
       ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],

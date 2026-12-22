@@ -1,4 +1,5 @@
 import {
+  chromiumInstallCommand,
   DEFAULT_VISUAL_THRESHOLD,
   isCountedConsoleError,
   isVisualChange,
@@ -520,17 +521,27 @@ export function classifyCliError(error: unknown): AgentJsonError {
   }
 
   if (
-    /Playwright Chromium browser could not be launched|executable doesn't exist|browserType\.launch/i.test(
-      message,
-    )
+    /Playwright Chromium executable is missing|executable (?:doesn't|does not) exist/i.test(message)
   ) {
     return {
       ok: false,
       exitCode: 2,
       error: {
         code: 'BROWSER_MISSING',
+        message: 'Playwright Chromium executable is missing.',
+        hint: chromiumInstallCommand(),
+      },
+    };
+  }
+
+  if (/^(Failed to launch Playwright Chromium|browserType\.launch)/i.test(message)) {
+    return {
+      ok: false,
+      exitCode: 2,
+      error: {
+        code: 'RUNTIME_ERROR',
         message,
-        hint: 'Install Playwright Chromium with: npx playwright install chromium',
+        hint: 'Check the browser launch error and host dependencies before you retry.',
       },
     };
   }

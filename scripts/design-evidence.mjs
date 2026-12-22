@@ -118,6 +118,15 @@ function collectJsx(ts, file, text, report, ids) {
   report.components.push(...uses.values());
 }
 
+function cssTokens(text) {
+  const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
+    m.replace(/[^\n]/g, ' '),
+  );
+  return css.matchAll(
+    /(?<=[{};])\s*(--[\w\u0080-\uFFFF-]+)\s*:|(?<![\w\u0080-\uFFFF-])[vV][aA][rR]\(\s*(--[\w\u0080-\uFFFF-]+)|[{};]/g,
+  );
+}
+
 export function collectEvidence(root, base, ts, rules) {
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
@@ -135,6 +144,34 @@ export function collectEvidence(root, base, ts, rules) {
   const aliases = new Map();
   const relevant = new Set();
   const affected = new Set();
+  // Only current locations belong in the report. Old definitions seed the consumer search.
+  const previous = files(
+    'diff',
+    '--raw',
+    '--no-abbrev',
+    '--no-renames',
+    '--diff-filter=MDT',
+    '-z',
+    revision,
+    '--',
+    '*.css',
+  );
+  for (let i = 0; i < previous.length; i += 2) {
+    const [mode, , blob] = previous[i].split(' ');
+    const file = previous[i + 1];
+    if (!mode.startsWith(':100') || /(^|\/)(node_modules|dist|build|vendor)\//.test(file)) continue;
+    try {
+      const old = execFileSync('git', ['cat-file', 'blob', blob], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024,
+      });
+      for (const match of cssTokens(old)) if (match[1]) affected.add(match[1]);
+    } catch (error) {
+      if (error.code !== 'ENOBUFS') throw error;
+      report.unverified.push(file + ' skipped: base file over 1 MiB');
+    }
+  }
   const candidates = new Set([...files('ls-files', '-z', '--', '*.css'), ...changed]);
   const ids = rules && new Set(rules.map((rule) => rule.id));
   if (ids) {
@@ -156,16 +193,11 @@ export function collectEvidence(root, base, ts, rules) {
       continue;
     }
     if (file.endsWith('.css')) {
-      const css = readFileSync(full, 'utf8').replace(
-        /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
-        (m) => m.replace(/[^\n]/g, ' '),
-      );
+      const css = readFileSync(full, 'utf8');
       let line = 1,
         offset = 0,
         owner;
-      for (const match of css.matchAll(
-        /(?<=[{};])\s*(--[\w\u0080-\uFFFF-]+)\s*:|(?<![\w\u0080-\uFFFF-])[vV][aA][rR]\(\s*(--[\w\u0080-\uFFFF-]+)|[{};]/g,
-      )) {
+      for (const match of cssTokens(css)) {
         const name = match[1] ?? match[2];
         if (!name) {
           owner = undefined;

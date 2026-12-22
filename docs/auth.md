@@ -62,4 +62,6 @@ The CLI checks the last `visible` step again just after capture if it ends the p
 
 When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
 
+For example, a member can reach settings on the base build but return to sign-in on the head build after a click. If step 3 waits for the member settings panel, check for `side: head` and `step: 3`. Confirm the session and selector before you retry. Read the administrator and guest results separately. The plan keeps exit code 2 even if the later roles pass.
+
 [Back to the guides](../README.md#guides)

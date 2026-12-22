@@ -110,7 +110,7 @@ test('applies role state and steps independently to both sides of a comparison',
     2,
   );
   assert.equal(broken.results[1].exitCode, 0);
-  if (process.argv[2] && process.argv[3] !== 'diagnostics') return;
+  if (process.argv[2] && !process.argv.includes('diagnostics')) return;
   const failure = broken.results[0].failure;
   assert.equal(failure.side, 'base');
   assert.equal(failure.step, 2);

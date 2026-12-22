@@ -72,6 +72,14 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       return;
     }
     if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
+    if (req.url === '/hidden-copy') {
+      res.end(
+        '<!doctype html><html lang="en"><title>Label</title><main><h1 style="font-size:12px">Title</h1><p style="font:16px/16px sans-serif">Short<br>label<span hidden>' +
+          'word '.repeat(30) +
+          '</span></p></main></html>',
+      );
+      return;
+    }
     if (req.url === '/single' || req.url === '/many') {
       const rows = '<ul><li>A</li><li style="margin:18px 0 0 12px">B</li><li>C</li><li>D</li></ul>';
       res.end(
@@ -98,6 +106,10 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
     return JSON.parse(response.stdout);
   };
+  if (!process.argv[2] || process.argv.includes('rendered-copy')) {
+    const short = await invoke('/hidden-copy', ['--viewports', 'mobile'], 0);
+    assert.deepEqual(short.checks[0].design, []);
+  }
   if (!process.argv[2] || process.argv.includes('exclusive')) {
     const started = once(server, 'held', { signal: AbortSignal.timeout(15000) });
     const first = invoke('/hold', ['--viewports', 'desktop'], 0);

@@ -106,6 +106,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
                 ? ['token-name']
                 : []),
               ...(fixture === 'e2e-audit.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 14))
+                ? ['rendered-copy']
+                : []),
+              ...(fixture === 'e2e-audit.mjs' &&
               (major > 0 || minor > 7 || (minor === 7 && patch >= 2))
                 ? ['exclusive']
                 : []),

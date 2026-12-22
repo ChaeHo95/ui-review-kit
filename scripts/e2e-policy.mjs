@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -174,7 +174,13 @@ test('checks a project policy against a live page and a static JSX import', asyn
     const [check] = await run(['save'], 2);
     assert.equal(check.component, 'unverified');
     assert.equal(check.color, 'pass');
-    assert.match(lastStderr, /needs TypeScript 5 or 6/);
+    assert.match(lastStderr, /needs the compiler API of TypeScript 5, 6 or 7/);
+    rmSync(stub, { recursive: true });
+    // The published TypeScript 7 serves that API from its native binary.
+    symlinkSync(realpathSync('node_modules/typescript-7'), stub, 'junction');
+    const [native] = await run(['save'], 0);
+    assert.equal(native.component, 'pass');
+    assert.deepEqual(native.locations, ['Controls.tsx:1']);
     rmSync(stub, { recursive: true });
   }
   const unknown = await run(['absent', 'duplicate'], 2);

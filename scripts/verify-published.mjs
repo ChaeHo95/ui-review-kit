@@ -48,6 +48,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const [major, minor, patch] = version.split('.').map(Number);
     const workflows = major > 0 || minor >= 6;
     const browser = process.argv.includes('--browser');
+    const parser = major > 0 || minor > 7 || (minor === 7 && patch >= 19);
     execFileSync(
       'pnpm',
       [
@@ -56,6 +57,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         '--ignore-scripts',
         `ui-review-kit@${version}`,
         ...(browser && workflows ? ['typescript@5.9.3'] : []),
+        ...(browser && parser ? ['typescript-7@npm:typescript@7.1.2'] : []),
       ],
       {
         cwd,
@@ -148,10 +150,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 7 || (minor === 7 && patch >= 8))
                 ? ['theme']
                 : []),
-              ...(fixture === 'e2e-policy.mjs' &&
-              (major > 0 || minor > 7 || (minor === 7 && patch >= 19))
-                ? ['parser']
-                : []),
+              ...(fixture === 'e2e-policy.mjs' && parser ? ['parser'] : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

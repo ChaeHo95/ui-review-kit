@@ -6,6 +6,7 @@ import {
   DIFF_PADDING_COLOR,
   compareScreenshots,
   describeCaptureDrift,
+  detectVerticalShift,
   findDiffRegions,
   padPng,
 } from './visual-diff.js';
@@ -446,6 +447,51 @@ describe('visual-diff', () => {
       deltaY: 40,
       alignedDiffPixels: 0,
     });
+  });
+
+  it('skips masked image reads when a shift cannot qualify', () => {
+    const data = vi.fn(() => new Uint8Array(40 * 40 * 4));
+    const image = {
+      width: 40,
+      height: 40,
+      get data() {
+        return data();
+      },
+    };
+    const mask = [{ x: 0, y: 0, width: 5, height: 5 }];
+    expect(detectVerticalShift(image, image, 0.01, mask)).toBeUndefined();
+    expect(data).not.toHaveBeenCalled();
+  });
+
+  it('keeps empty fractional masks from hiding a change', () => {
+    const base = createSolidPngBuffer(1, 1, [0, 0, 0, 255]);
+    const head = createSolidPngBuffer(1, 1, [255, 255, 255, 255]);
+    expect(
+      compareScreenshots(base, head, {
+        ignoreRects: [{ x: 0.25, y: 0.25, width: 0, height: 1 }],
+      }).diffPixels,
+    ).toBe(1);
+  });
+
+  it('measures movement in the columns available for alignment', () => {
+    const row = (y: number): Rgb => (y % 2 ? WHITE : [0, 0, 0]);
+    const base = createPngBuffer(100, 80, (_, y) => row(y));
+    const head = createPngBuffer(100, 81, (_, y) => row(y - 1));
+    for (const rect of [
+      { x: 0, y: 0, width: 97, height: 81 },
+      { x: 0, y: 81, width: 100, height: 10 },
+    ]) {
+      const result = compareScreenshots(base, head, { ignoreRects: [rect] });
+      expect(result.verticalShift?.deltaY).toBe(1);
+    }
+  });
+
+  it('ignores invisible RGB differences when checking for movement', () => {
+    const first = createSolidPngBuffer(2, 3, [0, 0, 0, 0]);
+    const hidden = createSolidPngBuffer(2, 3, [255, 0, 0, 0]);
+    expect(describeCaptureDrift(first, hidden, 250)).toBeUndefined();
+    const visible = createSolidPngBuffer(2, 3, [255, 0, 0, 1]);
+    expect(describeCaptureDrift(first, visible, 250)).toContain('2x3');
   });
 
   it('describes where two captures of one page differ', () => {

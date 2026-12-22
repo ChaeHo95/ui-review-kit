@@ -89,6 +89,7 @@ function buildIgnoreMask(
   let start = width * height;
   let end = 0;
   for (const rect of rects) {
+    if (!(rect.width > 0 && rect.height > 0)) continue;
     const left = Math.max(0, Math.floor(rect.x));
     const top = Math.max(0, Math.floor(rect.y));
     const right = Math.min(width, Math.ceil(rect.x + rect.width));
@@ -248,21 +249,8 @@ type PixelGrid = { data: Uint8Array; width: number; height: number };
  * element sits at a different height on each side once content moves, so those columns
  * cannot take part in a row-by-row match.
  */
-function blankMaskedColumns(png: PixelGrid, rects: readonly PixelRect[]): PixelGrid {
+function blankMaskedColumns(png: PixelGrid, skip: Uint8Array): PixelGrid {
   const { width, height } = png;
-  const skip = new Uint8Array(width);
-  let any = false;
-  for (const rect of rects) {
-    const left = Math.max(0, Math.floor(rect.x));
-    const right = Math.min(width, Math.ceil(rect.x + rect.width));
-    for (let x = left; x < right; x += 1) {
-      skip[x] = 1;
-      any = true;
-    }
-  }
-  if (!any) {
-    return png;
-  }
   const data = new Uint8Array(png.data);
   for (let x = 0; x < width; x += 1) {
     if (!skip[x]) {
@@ -305,17 +293,33 @@ export function detectVerticalShift(
   overlapDiffRatio: number,
   ignoreRects: readonly PixelRect[] = [],
 ): VerticalShift | undefined {
-  const basePng = blankMaskedColumns(baseImage, ignoreRects);
-  const headPng = blankMaskedColumns(headImage, ignoreRects);
-  const width = basePng.width;
-  const overlapHeight = Math.min(basePng.height, headPng.height);
+  const width = baseImage.width;
+  const overlapHeight = Math.min(baseImage.height, headImage.height);
   if (
-    width !== headPng.width ||
+    width !== headImage.width ||
     overlapHeight < SHIFT_MIN_ROWS ||
     overlapDiffRatio < SHIFT_MIN_OVERLAP_RATIO
   ) {
     return undefined;
   }
+
+  const height = Math.max(baseImage.height, headImage.height);
+  const skip = new Uint8Array(width);
+  let comparedWidth = width;
+  for (const rect of ignoreRects) {
+    if (!(rect.width > 0 && rect.height > 0 && rect.y < height && rect.y + rect.height > 0))
+      continue;
+    const left = Math.max(0, Math.floor(rect.x));
+    const right = Math.min(width, Math.ceil(rect.x + rect.width));
+    for (let x = left; x < right; x += 1) {
+      if (skip[x]) continue;
+      skip[x] = 1;
+      comparedWidth -= 1;
+    }
+  }
+  if (!comparedWidth) return undefined;
+  const basePng = comparedWidth === width ? baseImage : blankMaskedColumns(baseImage, skip);
+  const headPng = comparedWidth === width ? headImage : blankMaskedColumns(headImage, skip);
 
   const baseHashes = hashRows(basePng);
   const headHashes = hashRows(headPng);
@@ -402,7 +406,7 @@ export function detectVerticalShift(
       { threshold: PIXELMATCH_THRESHOLD, includeAA: false },
     );
   const alignedDiffPixels = countDiff(baseStart + deltaY, comparedRows);
-  const alignedDiffRatio = alignedDiffPixels / (width * comparedRows);
+  const alignedDiffRatio = alignedDiffPixels / (comparedWidth * comparedRows);
   if (alignedDiffRatio > overlapDiffRatio * 0.5) {
     return undefined;
   }
@@ -410,7 +414,7 @@ export function detectVerticalShift(
   // the same at any offset, and nothing moved.
   const unmovedRows = Math.min(comparedRows, overlapHeight - baseStart);
   if (unmovedRows > 0) {
-    const unmovedDiffRatio = countDiff(baseStart, unmovedRows) / (width * unmovedRows);
+    const unmovedDiffRatio = countDiff(baseStart, unmovedRows) / (comparedWidth * unmovedRows);
     if (alignedDiffRatio > unmovedDiffRatio * 0.5 || unmovedDiffRatio < SHIFT_MIN_OVERLAP_RATIO) {
       return undefined;
     }
@@ -703,6 +707,7 @@ export function describeCaptureDrift(
   for (let y = 0; y < a.height; y += 1) {
     for (let x = 0; x < a.width; x += 1) {
       const offset = (y * a.width + x) * 4;
+      if (a.data[offset + 3] === 0 && b.data[offset + 3] === 0) continue;
       if (
         a.data[offset] !== b.data[offset] ||
         a.data[offset + 1] !== b.data[offset + 1] ||

@@ -60,7 +60,7 @@ node scripts/benchmark-visual.mjs
 
 Each JSON line describes one case in a fresh process. The script checks changed pixels, mask totals and overlap ratios on every run. It times only `compareScreenshots` and reports the median of seven runs after one warmup. The white 1440 x 3000 control has 57,600 changed pixels before masks. The masks occupy the top of the page.
 
-The largest case uses a 1440 x 10000 image. Allow at least 1 GiB of free memory. The peak resident memory figure includes fixture setup and the Node.js runtime. It excludes browser capture. Compare several runs before you draw conclusions about memory use.
+The two largest cases use 1440 x 10000 images and 500 masks. The first compares identical files. The second changes 40 rows and expects 51,200 changed pixels outside the masks. Allow at least 2 GiB of free memory. The peak resident memory figure includes fixture setup and the Node.js runtime. It excludes browser capture. Compare several runs before you draw conclusions about memory use.
 
 ## Contribute
 

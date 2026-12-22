@@ -13,6 +13,7 @@ const cases = [
   [1440, 3000, 100, 40],
   [1440, 3000, 500, 40],
   [1440, 10000, 500, 0],
+  [1440, 10000, 500, 40],
 ];
 
 function measure([width, height, masks, changedRows]) {

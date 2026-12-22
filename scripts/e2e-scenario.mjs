@@ -16,6 +16,12 @@ test('applies role state and steps independently to both sides of a comparison',
   for (const color of ['red', 'blue']) {
     const s = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html');
+      if (_req.url === '/expired-view') {
+        res.end(
+          '<!doctype html><main id="private-fixture">Member</main><script>setTimeout(()=>{document.body.innerHTML="<main>Sign in</main>"},300)</script>',
+        );
+        return;
+      }
       res.end(
         `<!doctype html><span class="marker" style="position:absolute;width:1px;height:1px"></span>${color === 'blue' ? '<span class="marker" hidden></span>' : ''}<button onclick="document.querySelector('dialog').showModal()">Open</button><dialog style="width:180px;height:120px;background:${color}">Details</dialog><script>document.body.id=localStorage.getItem('test')?'member':'guest'</script>`,
       );
@@ -35,10 +41,10 @@ test('applies role state and steps independently to both sides of a comparison',
       })),
     }),
   );
-  const run = async (roles, code) => {
+  const run = async (roles, code, route = '/') => {
     writeFileSync(
       path.join(cwd, 'plan.json'),
-      JSON.stringify({ base: urls[0], head: urls[1], roles }),
+      JSON.stringify({ base: urls[0], head: urls[1], route, roles }),
     );
     const r = await promisify(execFile)(
       process.execPath,
@@ -59,6 +65,20 @@ test('applies role state and steps independently to both sides of a comparison',
       { action: 'visible', selector: 'dialog[open]' },
     ],
   };
+  if (!process.argv[2] || process.argv.includes('final-marker')) {
+    const stale = await run(
+      [{ name: 'stale', steps: [{ action: 'visible', selector: '#private-fixture' }] }],
+      0,
+      '/expired-view',
+    );
+    const warning = /final visible step could not be confirmed/;
+    assert.match(stale.results[0].review.checks[0].captureWarnings?.join(' ') ?? '', warning);
+    for (const file of ['report.json', 'report.html']) {
+      const content = readFileSync(path.join(cwd, 'runs/stale', file), 'utf8');
+      assert.match(content, warning);
+      assert.doesNotMatch(content, /private-fixture/);
+    }
+  }
   const plan = await run([member, guest], 1);
   assert.deepEqual(
     plan.results.map((x) => x.exitCode),

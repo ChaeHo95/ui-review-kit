@@ -568,6 +568,19 @@ export async function collectPageSnapshot(
       throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
     });
 
+    const finalStep = options.steps?.at(-1);
+    if (finalStep?.action === 'visible') {
+      const confirmed = await page
+        .locator('css=' + finalStep.selector)
+        .isVisible()
+        .catch(() => false);
+      if (!confirmed) {
+        captureWarnings.push(
+          'The final visible step could not be confirmed after capture. Verify the expected role in the screenshot and rerun the scenario.',
+        );
+      }
+    }
+
     if (documentStatus === 401 || documentStatus === 403) {
       captureWarnings.push(
         `The main document returned HTTP ${documentStatus}. Confirm the expected access for this role before you accept the result.`,

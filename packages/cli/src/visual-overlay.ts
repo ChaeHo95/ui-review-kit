@@ -49,7 +49,7 @@ function drawBox(png: PNG, region: PixelRect): void {
 }
 
 /**
- * Renders the diff mask over a washed-out grayscale head screenshot and outlines each changed
+ * Overwrites the request-local mask after region detection. Renders it over a washed-out grayscale head screenshot and outlines each changed
  * region, so the location of a change is readable without flipping between three images.
  */
 export function composeDiffOverlay(
@@ -58,7 +58,8 @@ export function composeDiffOverlay(
   diffPng: PNG,
 ): { png: PNG; regions: DiffRegion[] } {
   const { width, height } = diffPng;
-  const out = new PNG({ width, height });
+  const regions = findMaskRegions(diffPng);
+  const out = diffPng;
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -92,7 +93,6 @@ export function composeDiffOverlay(
     }
   }
 
-  const regions = findMaskRegions(diffPng);
   for (const region of regions) {
     drawBox(out, region);
   }

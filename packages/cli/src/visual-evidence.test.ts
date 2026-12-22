@@ -529,6 +529,23 @@ it('excludes the empty corner and crops the largest real strip first', () => {
   ]);
 });
 
+it('prioritizes coverage over a regression on a different screen', () => {
+  const png = paintPng(40, 40, () => WHITE);
+  const result = makeResult('/account', png, png);
+  result.newLayoutIssues = [
+    { type: 'broken-image', selector: 'img', detail: 'Broken image: /logo.png' },
+  ];
+  const report = makeReport([
+    { ...result, captureWarnings: ['Head only: The hash route changed.'] },
+  ]);
+  const json = buildAgentJsonSummary(report, 'r.json', 'r.html', 1, []);
+  expect(json.nextSteps[0]).toContain('captureWarnings');
+  expect(json.nextSteps[0]).toContain('/account [desktop]');
+  expect(json.nextSteps[1]).toContain('layout');
+  expect(json.nextSteps[1]).not.toContain('first');
+  expect(json.ok).toBe(false);
+});
+
 it('names the check when coverage is incomplete without claiming a visual change', () => {
   const png = paintPng(40, 40, () => WHITE);
   const report = makeReport([

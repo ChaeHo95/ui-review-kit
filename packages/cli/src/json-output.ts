@@ -197,13 +197,22 @@ const listChecks = (checks: Array<{ route: string; viewport: string }>): string 
   return checks.length > 3 ? `${names.join(', ')} and ${checks.length - 3} more` : names.join(', ');
 };
 
+function coverageSteps(checks: (AgentCheckEvidence | AgentInspectCheck)[]): string[] {
+  const partial = checks.filter((check) => check.captureWarnings?.length);
+  return partial.length
+    ? [
+        `Review captureWarnings for ${listChecks(partial)}. Confirm the expected screen and coverage before you edit code or accept the result.`,
+      ]
+    : [];
+}
+
 /** Turns the evidence into ordered instructions, so a reader does not have to infer the workflow. */
 export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): string[] {
-  const steps: string[] = [];
+  const steps = coverageSteps(checks);
   const failed = checks.filter((check) => check.status === 'fail');
   if (failed.length > 0) {
     steps.push(
-      `Fix ${failed.length === 1 ? 'the failing check' : `${failed.length} failing checks`} first: ${listChecks(failed)}. Each check lists its cause under layout, console and network.regressions.`,
+      `Fix ${failed.length === 1 ? 'the failing check' : `${failed.length} failing checks`}${steps.length ? '' : ' first'}: ${listChecks(failed)}. Each check lists its cause under layout, console and network.regressions.`,
     );
   }
   const visual = checks.filter((check) => check.visual.changed);
@@ -219,11 +228,6 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
     }
     steps.push(hints.join(' '));
   }
-  const partial = checks.filter((check) => check.captureWarnings?.length);
-  if (partial.length)
-    steps.push(
-      `Review captureWarnings for ${listChecks(partial)}. Confirm coverage before you accept the result.`,
-    );
   const network = checks.filter(
     (check) =>
       check.network.added.length ||
@@ -408,7 +412,7 @@ export function buildAgentJsonSummary(
 
 function buildInspectNextSteps(checks: AgentInspectCheck[]): string[] {
   const failed = checks.filter((check) => check.status === 'fail');
-  const steps: string[] = [];
+  const steps = coverageSteps(checks);
   if (failed.length > 0) {
     const names = failed.slice(0, 3).map((check) => `${check.route} [${check.viewport}]`);
     const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
@@ -417,11 +421,6 @@ function buildInspectNextSteps(checks: AgentInspectCheck[]): string[] {
       'Run the same command again after the fix. Exit code 0 means the policy passed.',
     );
   }
-  const partial = checks.filter((check) => check.captureWarnings?.length);
-  if (partial.length)
-    steps.push(
-      `Review captureWarnings for ${listChecks(partial)}. Confirm coverage before you accept the result.`,
-    );
   return steps.length > 0 ? steps : ['No action needed: no check has an issue.'];
 }
 

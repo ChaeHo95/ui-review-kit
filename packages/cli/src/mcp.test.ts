@@ -313,6 +313,28 @@ describe('MCP server tools', () => {
     expect(readFileSync(resolve('/a/b').filePath)).toEqual(makePngBuffer(3));
     expect(() => resolve('/a-b')).toThrow(/not found/);
   });
+  it('asks the agent to confirm capture coverage before fixing a failed inspection', async () => {
+    const report = makeInspectReport();
+    report.summary.status = 'fail';
+    report.results[0]!.status = 'fail';
+    report.results[0]!.captureWarnings = ['The main document returned HTTP 403.'];
+    const { client, close } = await connectTestMcp({
+      cwd: createTempDir(),
+      runInspectFn: async () => report,
+    });
+    try {
+      const result = await client.callTool({ name: 'inspect_url', arguments: { url: report.url } });
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: expect.stringMatching(/"nextSteps":\["[^"]*captureWarnings.*screenshotPath/),
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
   it('runs inspect_url, writes PNG screenshots, returns base64-free evidence, and hides secret headers', async () => {
     const dir = createTempDir();
     const storagePath = path.join(dir, 'auth.json');

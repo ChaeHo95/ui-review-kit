@@ -65,6 +65,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
+  let lastStderr = '';
   async function run(ids, expected, route = '/', property = 'color', token = '--accent') {
     const rules = ids.map((id) => ({
       id,
@@ -90,6 +91,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
       { cwd, timeout: 25000 },
     ).catch((e) => e);
     assert.equal(response.code ?? 0, expected, response.stderr);
+    lastStderr = response.stderr;
     if (route === '/role' || route === '/hash#/workspace') {
       assert.doesNotMatch(response.stderr, /private-fixture/);
       assert.equal(response.stdout, '');
@@ -162,6 +164,18 @@ test('checks a project policy against a live page and a static JSX import', asyn
     );
     const [check] = await run(['save'], 0);
     assert.equal(check.component, 'pass');
+  }
+  if (!process.argv[2] || process.argv.includes('parser')) {
+    // TypeScript 7 exports only its version from the package entry point.
+    const stub = path.join(cwd, 'node_modules/typescript');
+    mkdirSync(stub);
+    writeFileSync(path.join(stub, 'package.json'), '{"version":"7.1.2","main":"index.js"}');
+    writeFileSync(path.join(stub, 'index.js'), "exports.version = '7.1.2';");
+    const [check] = await run(['save'], 2);
+    assert.equal(check.component, 'unverified');
+    assert.equal(check.color, 'pass');
+    assert.match(lastStderr, /needs TypeScript 5 or 6/);
+    rmSync(stub, { recursive: true });
   }
   const unknown = await run(['absent', 'duplicate'], 2);
   assert.ok(unknown.every((item) => item.status === 'unverified'));

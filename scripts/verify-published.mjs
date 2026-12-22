@@ -148,6 +148,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 7 || (minor === 7 && patch >= 8))
                 ? ['theme']
                 : []),
+              ...(fixture === 'e2e-policy.mjs' &&
+              (major > 0 || minor > 7 || (minor === 7 && patch >= 19))
+                ? ['parser']
+                : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

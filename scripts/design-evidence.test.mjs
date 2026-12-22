@@ -370,3 +370,25 @@ test('traces re-exports written with emitted JavaScript names and directory spec
   write('kit.js', "export { Other as Action } from './other.js';");
   assert.equal(trace()['Panel.tsx:1'].reexports, undefined);
 });
+
+test('reports JS and TS files as unverified when the installed TypeScript has no compiler API', (t) => {
+  const { root, write } = fixture(t);
+  write('Page.tsx', "import { Button } from './shared/Button';\nexport const view = <Button />;");
+  write('page.css', '.page { color: var(--accent); }');
+  // TypeScript 7 exports only its version from the package entry point.
+  const result = collectEvidence(root, 'HEAD', { version: '7.1.2', versionMajorMinor: '7.1' });
+  assert.deepEqual(result.components, []);
+  assert.deepEqual(result.unverified, ['Page.tsx needs TypeScript 5 or 6 for its compiler API']);
+  assert.deepEqual(result.tokens[0].uses, ['page.css:1']);
+  mkdirSync(path.join(root, 'node_modules/typescript'), { recursive: true });
+  write('node_modules/typescript/package.json', '{"version":"7.1.2","main":"index.js"}');
+  write('node_modules/typescript/index.js', "exports.version = '7.1.2';");
+  write('.gitignore', 'node_modules');
+  const output = execFileSync(process.execPath, [path.resolve('scripts/design-evidence.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.deepEqual(JSON.parse(output).unverified, [
+    'Page.tsx needs TypeScript 5 or 6 for its compiler API',
+  ]);
+});

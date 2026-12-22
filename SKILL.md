@@ -135,7 +135,7 @@ Build a route-by-role table from the product requirements, route guards and test
 
 ## Check design tokens and shared components
 
-Check whether the policy names the same import path as the code. Follow re-exports to the implementation and verify the page state if a target stays hidden. Check the full JSX name. A reference to `Button.Icon` cannot establish use of `Button` as the rendered control. Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element.
+Check whether the policy names the same import path as the code. The helper follows top-level `const` aliases of imported identifiers. Check mutable aliases and wrappers manually. Follow re-exports to the implementation and verify the page state if a target stays hidden. Check the full JSX name. A reference to `Button.Icon` cannot establish use of `Button` as the rendered control. Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element.
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
 

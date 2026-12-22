@@ -35,6 +35,17 @@ function collectJsx(ts, file, text, report, ids) {
       for (const item of namedBindings.elements)
         if (!item.isTypeOnly) add(item.name, item.propertyName?.text ?? item.name.text);
   }
+  for (const stmt of tree.statements) {
+    if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const))
+      continue;
+    for (const { name, initializer } of stmt.declarationList.declarations) {
+      if (!ts.isIdentifier(name) || !initializer || !ts.isIdentifier(initializer)) continue;
+      const original = checker.getSymbolAtLocation(initializer);
+      const binding = original && bindings.get(original);
+      const alias = checker.getSymbolAtLocation(name);
+      if (alias && binding) bindings.set(alias, binding);
+    }
+  }
   const uses = new Map();
   function visit(node) {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -42,7 +53,8 @@ function collectJsx(ts, file, text, report, ids) {
       let root = node.tagName;
       while (ts.isPropertyAccessExpression(root)) root = root.expression;
       const symbol = checker.getSymbolAtLocation(root);
-      const binding = symbol && bindings.get(symbol);
+      const intrinsic = node.tagName === root && /^[a-z]/.test(name);
+      const binding = !intrinsic && symbol ? bindings.get(symbol) : undefined;
       if (ids) {
         const directMember =
           ts.isPropertyAccessExpression(node.tagName) &&
@@ -80,11 +92,7 @@ function collectJsx(ts, file, text, report, ids) {
               ...component,
               id: value.text,
               at: at(node),
-              kind: component
-                ? 'import'
-                : node.tagName === root && /^[a-z]/.test(name)
-                  ? 'native'
-                  : undefined,
+              kind: component ? 'import' : intrinsic ? 'native' : undefined,
             });
           }
           break;
@@ -309,7 +317,7 @@ async function runPolicy(root, base, ts, load, file) {
             id: z.string().regex(/^[a-zA-Z_][\w-]*$/),
             source: name,
             imported: name,
-            token: z.string().regex(/^--[\w-]+$/),
+            token: z.string().regex(/^--[\w\u0080-\uFFFF-]+$/),
             property: z.enum(['color', 'background-color']),
           }),
         )

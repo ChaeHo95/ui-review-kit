@@ -231,3 +231,24 @@ test('matches static JSX expressions and leaves dynamic IDs unverified', (t) => 
     ],
   );
 });
+
+test('tracks top-level const aliases without treating mutable or shadowed names as imports', (t) => {
+  const { root, write } = fixture(t);
+  write(
+    'Panel.tsx',
+    [
+      "import {Button as Save} from './ui';",
+      'const Confirm = Save, Action = Confirm;',
+      'let Mutable = Save; const button = Save;',
+      'const Wrapped = () => <Save/>;',
+      'function Local(Action){return <Action/>}',
+      "const screen = <><Action id='save'/><Mutable/><Wrapped/><button/></>;",
+    ].join('\n'),
+  );
+  const result = collectEvidence(root, 'HEAD', ts, [{ id: 'save' }]);
+  assert.ok(!result.components.some((c) => c.name === 'button'));
+  assert.equal(result.elements[0].imported, 'Button');
+  assert.equal(result.elements[0].source, './ui');
+  assert.deepEqual(result.components.find((c) => c.name === 'Action')?.uses, ['Panel.tsx:6']);
+  assert.equal(result.unverified.length, 3);
+});

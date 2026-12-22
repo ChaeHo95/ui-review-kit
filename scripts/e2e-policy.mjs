@@ -36,7 +36,7 @@ test('checks a project policy against a live page and a static JSX import', asyn
     'import {Button as Save} from \'./ui\';\nconst a=<Save id="save"/>;\nconst b=<button id="cancel"/>;',
   );
   const server = createServer((req, res) => {
-    res.setHeader('content-type', 'text/html');
+    res.setHeader('content-type', 'text/html; charset=utf-8');
     if (req.url === '/current' || req.url === '/hash') {
       res.end(
         '<style>body{color:blue}button{--accent:currentColor;color:red;background-color:currentColor}</style><button id="save">Save</button>' +
@@ -59,18 +59,18 @@ test('checks a project policy against a live page and a static JSX import', asyn
       return;
     }
     res.end(
-      '<style>:root{--accent:#123456}#save{color:var(--accent)}</style><button id="save">Save</button><button id="cancel">Cancel</button><div id="duplicate"></div><div id="duplicate"></div>',
+      '<style>:root{--accent:#123456;--강조색:var(--accent)}#save{color:var(--accent)}</style><button id="save">Save</button><button id="cancel">Cancel</button><div id="duplicate"></div><div id="duplicate"></div>',
     );
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  async function run(ids, expected, route = '/', property = 'color') {
+  async function run(ids, expected, route = '/', property = 'color', token = '--accent') {
     const rules = ids.map((id) => ({
       id,
       source: './ui',
       imported: 'Button',
-      token: '--accent',
+      token,
       property,
     }));
     writeFileSync(
@@ -146,6 +146,14 @@ test('checks a project policy against a live page and a static JSX import', asyn
       const [check] = await run(['save'], expected);
       assert.equal(check.component, expected === 0 ? 'pass' : 'unverified');
     }
+  }
+  if (!process.argv[2] || process.argv.includes('token-name')) {
+    writeFileSync(
+      path.join(cwd, 'Controls.tsx'),
+      "import { Button } from './ui'; const a=<Button id='save'/>;",
+    );
+    const [check] = await run(['save'], 0, '/', 'color', '--강조색');
+    assert.equal(check.color, 'pass');
   }
   const unknown = await run(['absent', 'duplicate'], 2);
   assert.ok(unknown.every((item) => item.status === 'unverified'));

@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.13
+## Upgrade to 0.7.14
 
-Run `pnpm add -D ui-review-kit@0.7.13` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.14` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+Rerun [role scenarios](auth.md) if the screen can change after a step succeeds. Check both screenshots when the CLI cannot confirm the final landmark after capture. The [design helper](agents.md#check-a-design-policy) now follows direct top-level `const` aliases and accepts token names such as `--강조색`. The [typography checks](audit.md) use rendered paragraph text and exclude hidden copy.
+
+## Fixes in 0.7.13
 
 Rerun [visual comparisons](checks.md) that use wide masks. The shift check measures movement across the remaining columns. The CLI and MCP tools now suggest `region: "size"` for size changes. Use a numeric index only when the selected check lists a region.
 

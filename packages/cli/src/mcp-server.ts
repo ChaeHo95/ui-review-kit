@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  openSync,
+  readSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -219,6 +228,22 @@ function determineReviewExitCode(
     return status === 'fail' || visualChanges > 0 ? 1 : 0;
   }
   return status === 'fail' ? 1 : 0;
+}
+
+function readStoredDimensions(file: string) {
+  const header = Buffer.alloc(24);
+  const fd = openSync(file, 'r');
+  try {
+    let offset = 0;
+    while (offset < header.length) {
+      const bytes = readSync(fd, header, offset, header.length - offset, offset);
+      if (bytes === 0) return undefined;
+      offset += bytes;
+    }
+    return readPngDimensions(header);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function readPngDimensions(buffer: Buffer): { width: number; height: number } | undefined {
@@ -935,12 +960,14 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
             composedFrom = [headPath, resolved.filePath];
           } else {
             regions = findMaskRegions(diffPng);
-            const baseSize = readPngDimensions(
-              args.kind === 'base' ? buffer : readFileSync(stored('base').filePath),
-            );
-            const headSize = readPngDimensions(
-              args.kind === 'head' ? buffer : readFileSync(stored('head').filePath),
-            );
+            const baseSize =
+              args.kind === 'base'
+                ? readPngDimensions(buffer)
+                : readStoredDimensions(stored('base').filePath);
+            const headSize =
+              args.kind === 'head'
+                ? readPngDimensions(buffer)
+                : readStoredDimensions(stored('head').filePath);
             sizeChange = baseSize && headSize ? findSizeChangeRects(baseSize, headSize) : [];
           }
 

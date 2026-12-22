@@ -76,6 +76,7 @@ export function NetworkDiffTables({
                     <td>
                       <span
                         className="status-transition"
+                        role="img"
                         aria-label={`${item.baseStatus} to ${item.headStatus}`}
                       >
                         <span className={getHttpStatusClass(item.baseStatus)}>
@@ -240,7 +241,7 @@ export function NetworkTab({ networkDiff }: NetworkTabProps) {
 
   return (
     <section className="panel" aria-label="Network diff">
-      <div className="summary-chips" aria-label="Network diff summary">
+      <div className="summary-chips" role="group" aria-label="Network diff summary">
         {summary
           .filter((item) => item.count > 0)
           .map((item) => (

@@ -1087,7 +1087,11 @@ export function VisualTab({
       </div>
 
       {hasDimensionChange && (
-        <div className="dimension-summary-bar" aria-label="Dimension and overlap diff summary">
+        <div
+          className="dimension-summary-bar"
+          role="group"
+          aria-label="Dimension and overlap diff summary"
+        >
           <span>
             Size: {baseWidth}x{baseHeight} -&gt; {headWidth}x{headHeight}
           </span>

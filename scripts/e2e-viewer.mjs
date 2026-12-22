@@ -492,6 +492,39 @@ try {
         );
 
         if (size.width === 1440) {
+          const search = viewerPage.getByLabel('Filter routes');
+          await search.fill('/item-2');
+          await viewerPage.locator('.route-item').last().click();
+          const selected = await viewerPage
+            .locator('.route-item--active')
+            .getAttribute('data-check-index');
+          await search.fill('');
+          await viewerPage
+            .locator('.route-item')
+            .nth(report.results.length - 1)
+            .waitFor({ state: 'attached' });
+          assert.equal(
+            await viewerPage.locator('.route-item--active').getAttribute('data-check-index'),
+            selected,
+          );
+          await viewerPage.waitForFunction(
+            () => {
+              const item = document.querySelector('.route-item--active');
+              const bounds = item.closest('.route-list').getBoundingClientRect();
+              const rect = item.getBoundingClientRect();
+              return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+            },
+            undefined,
+            { timeout: 2500 },
+          );
+          assert.equal(await search.evaluate((el) => document.activeElement === el), true);
+          await viewerPage.keyboard.press('Escape');
+          await viewerPage.keyboard.press('k');
+          await viewerPage.locator('.route-item--active:focus').waitFor({ timeout: 2500 });
+          assert.equal(
+            await viewerPage.locator('.check-position').innerText(),
+            Number(selected) + ' / ' + report.results.length,
+          );
           for (const position of [2, report.results.length]) {
             await viewerPage
               .locator('.route-item')

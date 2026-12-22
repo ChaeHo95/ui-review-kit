@@ -63,6 +63,7 @@ jobs:
           HUSKY: '0'
       - run: pnpm --filter @ui-review-kit/core build
       - run: pnpm --filter ui-review-kit test git-worktree --testTimeout=20000
+      - run: node --test scripts/design-evidence.test.mjs
 
   e2e:
     runs-on: ubuntu-latest

@@ -1,8 +1,12 @@
 # Choose a version
 
-## Upgrade to 0.7.17
+## Upgrade to 0.7.18
 
-Run `pnpm add -D ui-review-kit@0.7.17` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.7.18` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+
+The MCP server now tells agents which tools write files and how to retrieve screenshots. [Verify a noninteractive run](agents.md#verify-a-noninteractive-run) before you rely on the result. After a fix, use a new output directory to keep the original evidence.
+
+## Fixes in 0.7.17
 
 If Chromium is missing, run the install command from the error in the same environment as the CLI or MCP server. The command uses the installed Playwright version. For [role checks](auth.md), read the affected role's `error` field. For [audits](audit.md), read the top-level `error` string.
 

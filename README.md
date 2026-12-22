@@ -13,7 +13,7 @@ Check a web page for layout problems, console errors, and failed requests in Chr
 Use Node.js 20 or later and pnpm. In your project, install the CLI and Chromium. Replace the URL with your app's address.
 
 ```bash
-pnpm add -D ui-review-kit@0.7.15
+pnpm add -D ui-review-kit@0.7.16
 pnpm exec urk --version
 pnpm dlx playwright install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /
@@ -56,7 +56,7 @@ Open `.ui-review-kit/report.html` and select a route and viewport. The overlay h
 | Compare a Git branch, set routes, or reuse a configuration      | [CLI reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md)                         |
 | Compare guest and member screens after clicks                   | [Sign-in states and roles](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md)             |
 | Understand pixel thresholds, layout checks, and network results | [How checks work](https://github.com/chaeho95/ui-review-kit/blob/main/docs/checks.md)                    |
-| Use agents, design policies, or MCP reports and image limits    | [Agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md)                     |
+| Connect AI agents, check design policies, or share MCP reports  | [Agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md)                     |
 | Set a failure policy or post a pull request summary             | [GitHub Actions and CI](https://github.com/chaeho95/ui-review-kit/blob/main/docs/ci.md)                  |
 | Update an existing installation                                 | [Upgrade guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/upgrading.md)                   |
 | Run the demo, test a change, or submit a fix                    | [Development and contributions](https://github.com/chaeho95/ui-review-kit/blob/main/docs/development.md) |

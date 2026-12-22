@@ -3,7 +3,7 @@
 Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them **base** and **head**.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.15 \
+pnpm dlx ui-review-kit@0.7.16 \
   --base http://127.0.0.1:4173 \
   --head http://127.0.0.1:4174 \
   --routes /,/pricing \

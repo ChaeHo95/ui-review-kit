@@ -59,10 +59,12 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
     };
     const add = (id: string, el: Element, evidence: string, review: string) =>
       notes.push({ id, selector: selector(el), evidence, review });
-    const paragraphs = Array.from(document.querySelectorAll('p')).filter(visible);
+    const paragraphs = Array.from(document.querySelectorAll('p')).filter(
+      (p) => visible(p) && p.innerText.trim().length >= 80,
+    );
     const heading = Array.from(document.querySelectorAll('h1')).find(visible);
     const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
-    const body = paragraphs.find((p) => (p.textContent?.trim().length ?? 0) >= 80);
+    const body = paragraphs[0];
     if (heading && body && size(heading) <= size(body)) {
       add(
         'heading-scale',
@@ -84,13 +86,7 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
     };
     for (const p of paragraphs) {
       const line = parseFloat(getComputedStyle(p).lineHeight);
-      if (
-        line > 0 &&
-        size(p) > 0 &&
-        line / size(p) < 1.3 &&
-        (p.textContent?.trim().length ?? 0) >= 80 &&
-        spansLines(p, line)
-      ) {
+      if (line > 0 && size(p) > 0 && line / size(p) < 1.3 && spansLines(p, line)) {
         add(
           'line-spacing',
           p,

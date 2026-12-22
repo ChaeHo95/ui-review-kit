@@ -58,7 +58,7 @@ End each role with a `visible` step for an element unique to the expected screen
 | Exit 0 or 1 with a final `visible` step  | Check that the element identifies the expected role. A shared navigation bar can appear on several screens.   |
 | Exit 2                                   | Mark this attempt as unverified. Skip any report left by a previous run.                                      |
 
-The warning describes the plan. The CLI cannot infer which role a page represents. A successful step confirms visibility at that moment. The page can still change before capture.
+The CLI checks the last `visible` step again just after capture if it ends the plan. If the element disappears, becomes hidden or matches several elements, the report warns you. Check both screenshots before you accept the result. A page can change between the screenshot and the check, and the CLI cannot infer the role from a selector.
 
 When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
 

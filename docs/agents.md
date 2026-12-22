@@ -72,6 +72,8 @@ Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID acr
 
 The helper waits up to three seconds for all targets together. A missing, transparent or duplicate target stays `unverified`. A redirect to another origin, path or hash route (`#/` or `#!/`) stops the check. Verify the role in the live app if the sign-in screen uses the same address.
 
+In source reports, `components[].reexports` lists each explicit named re-export with its file, line, module and original name. The helper follows relative imports with one matching JS or TS file or directory index. Check wildcard exports, package aliases and ambiguous paths manually. A cycle appears under `unverified`.
+
 Policy rules compare the import path as written. If a barrel file re-exports a shared component, use the public import path in the policy and inspect the re-export. A local wrapper requires manual confirmation.
 
 Read `checks[].locations` for source lines and `component` and `color` for separate verdicts. The command exits with 0 for agreement, 1 for a mismatch, or 2 for an incomplete check or execution error. An incomplete check takes precedence.

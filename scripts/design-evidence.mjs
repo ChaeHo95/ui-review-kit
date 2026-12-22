@@ -166,12 +166,20 @@ function traceReexports(root, ts, report, paths) {
       imported = component.name.split('.')[1];
     } else if (component.name.includes('.')) continue;
     const seen = new Set();
-    while (source.startsWith('./') || source.startsWith('../')) {
+    while (/^\.\.?(\/|$)/.test(source)) {
       const stem = path.posix.join(path.posix.dirname(file), source);
-      const matches = [
-        stem,
-        ...['.ts', '.tsx', '.js', '.jsx'].flatMap((ext) => [stem + ext, stem + '/index' + ext]),
-      ].filter((f) => paths.has(f));
+      const indexes = ['.ts', '.tsx', '.js', '.jsx'].map((ext) =>
+        path.posix.join(stem, 'index' + ext),
+      );
+      // ".", ".." and a trailing slash name a directory, so a sibling file with that stem cannot match.
+      const candidates = /(^|\/)\.{0,2}$/.test(source)
+        ? indexes
+        : [stem, ...['.ts', '.tsx', '.js', '.jsx'].map((ext) => stem + ext), ...indexes];
+      // TypeScript projects import a source file by the name of its emitted JavaScript.
+      const emitted = /^(.+)\.js(x?)$/.exec(stem);
+      if (emitted)
+        candidates.push(emitted[1] + '.tsx', ...(emitted[2] ? [] : [emitted[1] + '.ts']));
+      const matches = candidates.filter((f) => paths.has(f));
       if (matches.length !== 1) break;
       file = matches[0];
       const entry = exportsOf(file).get(imported);

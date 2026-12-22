@@ -325,3 +325,48 @@ test('traces named re-exports without changing the public import used for policy
   write('shared/controls.ts', "export * from './Button';");
   assert.equal(collectEvidence(root, 'HEAD', ts).components[0].reexports.length, 1);
 });
+
+test('traces re-exports written with emitted JavaScript names and directory specifiers', (t) => {
+  const { root, git, write } = fixture(t);
+  mkdirSync(path.join(root, 'shared/nested'));
+  write('shared/index.ts', "export { Button as Primary } from './Button.js';");
+  write('shared.ts', "export { Other as Primary } from './other';");
+  write('kit.ts', "export { Primary as Action } from './shared/index.js';");
+  write('slash.ts', "export { Primary as Action } from './shared/';");
+  write('shared/local.ts', "export { Primary as Action } from '.';");
+  write('shared/nested/kit.ts', "export { Primary as Action } from '..';");
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'barrels');
+  const panel = (source) =>
+    `import {Action as Go} from '${source}';\nfunction Label(){const Go='label';return <b>{Go}</b>}\nconst view=<Go/>;`;
+  write('Panel.tsx', panel('./kit.js'));
+  write('Slash.tsx', panel('./slash'));
+  write('shared/Local.tsx', panel('./local'));
+  write('shared/nested/Deep.tsx', panel('./kit'));
+  const barrel = { at: 'shared/index.ts:1', source: './Button.js', imported: 'Button' };
+  const trace = () =>
+    Object.fromEntries(collectEvidence(root, 'HEAD', ts).components.map((c) => [c.at, c]));
+  const traced = trace();
+  assert.deepEqual(traced['Panel.tsx:1'], {
+    name: 'Go',
+    imported: 'Action',
+    source: './kit.js',
+    at: 'Panel.tsx:1',
+    uses: ['Panel.tsx:3'],
+    reexports: [{ at: 'kit.ts:1', source: './shared/index.js', imported: 'Primary' }, barrel],
+  });
+  assert.deepEqual(traced['Slash.tsx:1'].reexports, [
+    { at: 'slash.ts:1', source: './shared/', imported: 'Primary' },
+    barrel,
+  ]);
+  assert.deepEqual(traced['shared/Local.tsx:1'].reexports, [
+    { at: 'shared/local.ts:1', source: '.', imported: 'Primary' },
+    barrel,
+  ]);
+  assert.deepEqual(traced['shared/nested/Deep.tsx:1'].reexports, [
+    { at: 'shared/nested/kit.ts:1', source: '..', imported: 'Primary' },
+    barrel,
+  ]);
+  write('kit.js', "export { Other as Action } from './other.js';");
+  assert.equal(trace()['Panel.tsx:1'].reexports, undefined);
+});

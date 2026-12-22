@@ -49,6 +49,7 @@ import {
 } from './write-images.js';
 
 export type McpServerDeps = {
+  maxImageFrameBytes?: number;
   cwd?: string;
   templatePath?: string;
   version?: string;
@@ -911,7 +912,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
       inputSchema: getVisualDiffInputSchema,
     },
-    async (args) => {
+    async (args, { requestId }) => {
       try {
         const stored = (kind: StoredImageKind) =>
           resolveVisualDiffImagePath({
@@ -998,14 +999,10 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
         }
 
         const dimensions = readPngDimensions(buffer);
-
-        return {
+        const imageBlock = { type: 'image' as const, data: '', mimeType: 'image/png' as const };
+        const result = {
           content: [
-            {
-              type: 'image' as const,
-              data: buffer.toString('base64'),
-              mimeType: 'image/png',
-            },
+            imageBlock,
             {
               type: 'text' as const,
               text: JSON.stringify({
@@ -1023,6 +1020,32 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
             },
           ],
         };
+        if (deps.maxImageFrameBytes !== undefined) {
+          // Base64 needs no JSON escapes. Count the envelope and newline before encoding.
+          const frame = JSON.stringify({ jsonrpc: '2.0', id: requestId, result });
+          const bytes = Buffer.byteLength(frame) + 4 * Math.ceil(buffer.length / 3) + 1;
+          if (bytes > deps.maxImageFrameBytes) {
+            const failure = {
+              code: 'RUNTIME_ERROR',
+              message:
+                'The image response needs ' +
+                bytes +
+                ' bytes and exceeds the stdio limit of ' +
+                deps.maxImageFrameBytes +
+                ' bytes.',
+              hint:
+                args.kind === 'inspect'
+                  ? 'Open the saved inspection PNG locally.'
+                  : 'Request a smaller region from visual.regions or open the saved report locally.',
+            };
+            return {
+              isError: true,
+              content: [{ type: 'text' as const, text: JSON.stringify(failure) }],
+            };
+          }
+        }
+        imageBlock.data = buffer.toString('base64');
+        return result;
       } catch (error) {
         return toMcpErrorResult(error, 'get_visual_diff');
       }
@@ -1041,7 +1064,11 @@ export async function startMcpStdioServer(deps: McpServerDeps = {}): Promise<voi
   console.info = writeStderr;
   console.warn = writeStderr;
 
-  const server = createMcpServer(deps);
+  const limit = Number(process.env['UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES']);
+  const server = createMcpServer({
+    ...deps,
+    maxImageFrameBytes: Number.isSafeInteger(limit) && limit > 0 ? limit : 10 * 1024 * 1024,
+  });
   const transport = new StdioServerTransport();
 
   await server.connect(transport);

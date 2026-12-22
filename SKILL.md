@@ -92,6 +92,8 @@ Read the fields on the affected check. Start with the evidence that explains the
 | `visual`                    | Read `summary` first. `changeReasons` says why `changed` is true: `ratio` (over 0.1% of the pixels), `region` (one dense region of 100 pixels or more) or `size` (the page grew or shrank). Use `regions` for the changed rectangles, `baseDimensions` and `headDimensions` for a size change, and `verticalShift` for content that only moved. |
 | `captureWarnings`           | The capture is incomplete or unstable. An inner scroll container means part of the page is unchecked. `Content changed between two captures` gives the rectangle of moving content: add a `mask` selector for it and run again.                                                                                                                 |
 
+If a stdio image exceeds the frame limit, request a smaller listed region or open the local report. Use the saved PNG for an inspection. Keep the connection open.
+
 To see a screenshot from the inspection above, call `get_visual_diff` with the same output directory.
 
 ```json

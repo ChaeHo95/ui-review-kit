@@ -122,6 +122,12 @@ For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.15/SKILL.md) for the repair loop and error codes.
 
+### Handle large screenshots
+
+The stdio server limits each image response to 10 MiB (10485760 bytes). This includes the encoded PNG, metadata and JSON-RPC envelope. If the image exceeds the limit, the tool returns a text error and keeps the connection open. Request a smaller region from `visual.regions` or open the report locally. For an inspection, open the saved PNG.
+
+If your client accepts larger frames, set `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES` in the server environment to a positive integer within the client's limit. For example, use `33554432` for a client configured for 32 MiB. Restart the server after a change. This setting controls image responses over stdio only.
+
 ## Retry a failed tool call
 
 If the client rejects an argument, check the tool schema. For a tool error, read the first text block for `code`, `message` and `hint`. Correct the cause and repeat one route at one viewport before you expand the check.

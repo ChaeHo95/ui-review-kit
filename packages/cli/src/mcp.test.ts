@@ -226,6 +226,14 @@ describe('MCP server tools', () => {
         'get_visual_diff',
       ]);
 
+      expect(client.getInstructions()).toMatch(/nextSteps.*captureWarnings/);
+      expect(client.getInstructions()).toContain('get_visual_diff');
+      for (const tool of result.tools) {
+        expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'get_visual_diff');
+      }
+      expect(
+        result.tools.find((t) => t.name === 'get_visual_diff')?.annotations?.openWorldHint,
+      ).toBe(false);
       const inspectTool = result.tools.find((t) => t.name === 'inspect_url');
       expect(inspectTool?.inputSchema.required).toEqual(['url']);
       expect(inspectTool?.inputSchema.properties).toMatchObject({

@@ -46,6 +46,17 @@ test('applies role state and steps independently to both sides of a comparison',
         );
         return;
       }
+      if (_req.url === '/overlay') {
+        res.end(`<!doctype html><button id="open">Open</button><span id="tip" hidden>Tip</span>
+          <dialog id="panel"><input id="name"><button id="admin-only" hidden>Admin</button><p id="echo"></p></dialog>
+          <script>
+            const byId = (id) => document.getElementById(id);
+            byId('open').onmouseenter = () => { byId('tip').hidden = false; };
+            byId('open').onclick = () => byId('panel').showModal();
+            byId('name').oninput = () => { byId('echo').textContent = 'typed ' + byId('name').value.length; };
+          </script>`);
+        return;
+      }
       if (_req.url === '/expired-view') {
         res.end(
           '<!doctype html><main id="private-fixture">Member</main><script>setTimeout(()=>{document.body.innerHTML="<main>Sign in</main>"},300)</script>',
@@ -114,6 +125,39 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.match((await run(roles, 2, '/scheme')).error, /colorScheme/);
     } finally {
       rmSync(config, { force: true });
+    }
+  }
+  if (!process.argv[2] || process.argv.includes('overlay-steps')) {
+    const steps = [
+      { action: 'hover', selector: '#open' },
+      { action: 'visible', selector: '#tip' },
+      { action: 'click', selector: '#open' },
+      { action: 'visible', selector: 'dialog[open]' },
+      { action: 'fill', selector: '#name', value: 'private-fixture' },
+      { action: 'visible', selector: '#echo' },
+      { action: 'hidden', selector: '#admin-only' },
+      { action: 'press', key: 'Escape' },
+      { action: 'hidden', selector: 'dialog[open]' },
+      { action: 'visible', selector: '#open' },
+      { action: 'hidden', selector: '#admin-only' },
+    ];
+    const overlay = await run([{ name: 'overlay', steps }], 0, '/overlay');
+    assert.equal(overlay.results[0].exitCode, 0);
+    assert.equal(overlay.results[0].review.checks[0].captureWarnings, undefined);
+    // A plan that ends with a key press has not confirmed the screen it leaves behind.
+    const open = await run([{ name: 'unconfirmed', steps: steps.slice(0, 8) }], 0, '/overlay');
+    assert.match(
+      open.results[0].review.checks[0].captureWarnings?.join(' ') ?? '',
+      /final visible step/i,
+    );
+    for (const step of [
+      { action: 'press' },
+      { action: 'press', key: 'Escape; rm' },
+      { action: 'fill', selector: '#name' },
+      { action: 'hidden' },
+      { action: 'hover', selector: '#open', value: 'x' },
+    ]) {
+      assert.equal((await run([{ name: 'invalid', steps: [step] }], 2, '/overlay')).exitCode, 2);
     }
   }
   if (!process.argv[2] || process.argv.includes('final-marker')) {

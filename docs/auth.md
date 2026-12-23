@@ -50,13 +50,26 @@ Use a trusted test environment. A scenario applies the same steps to both builds
 pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
 ```
 
-Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A click can change application data. Use test accounts and reversible actions.
+Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A step that acts on the page can change application data. Use test accounts and reversible actions.
+
+| Step      | Fields              | What it does                                                                      |
+| --------- | ------------------- | --------------------------------------------------------------------------------- |
+| `visible` | `selector`          | Waits until the element is visible.                                               |
+| `hidden`  | `selector`          | Waits until the element is hidden or absent.                                      |
+| `click`   | `selector`          | Clicks the element.                                                               |
+| `hover`   | `selector`          | Moves the pointer over the element, for a tooltip or a menu.                      |
+| `fill`    | `selector`, `value` | Types the value into a field. The value appears in no output.                     |
+| `press`   | `key`, `selector`   | Presses a key such as `Escape`, `Enter` or `Shift+Tab`. The selector is optional. |
+
+To check a dialog, open it with `click`, confirm it with `visible`, then capture it open. To check that it closes, add `press` with `Escape` and a `hidden` step for the dialog. Use `hidden` for a control that a role must not see, such as an administrator button on a member screen. A step that waits for an element covered by an overlay stops with `TIMEOUT`. Close the overlay with an earlier step.
+
+Keep real passwords out of a plan. A `fill` value is stored in the scenario file as plain text.
 
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
 ## Verify the final screen
 
-End each role with a `visible` step for an element unique to the expected screen. Check the starting screen before a click and the result after it. For example, a guest might see a sign-in form, a restricted member an access notice and an administrator a workspace. Use your app's own selectors.
+End each role with a `visible` step for an element unique to the expected screen. A `hidden` step may follow it. The plan must have a `visible` step after its last `click`, `hover`, `fill` or `press`. Check the starting screen before a click and the result after it. For example, a guest might see a sign-in form, a restricted member an access notice and an administrator a workspace. Use your app's own selectors.
 
 | Result                                   | What to check                                                                                                 |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |

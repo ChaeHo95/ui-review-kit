@@ -1,8 +1,8 @@
 # Choose a version
 
-## Changes after 0.10.0
+## Upgrade to 0.10.1
 
-These changes are on `main` and are not in a published version yet.
+Run `pnpm add -D ui-review-kit@0.10.1` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. This patch keeps every contract of 0.10.0: the exit codes, report schema `0.1`, the four MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change. One result can differ: a page with an open dialog cut off at the left edge now fails the layout check.
 
 A damaged [storage state file](auth.md) now gets the same treatment everywhere. The `audit` command stops before the browser starts and says what is wrong with the file. A scenario role reports that reason in `results[].error`. An MCP tool keeps the hint to save the state again, where it used to point at the input schema.
 
@@ -14,9 +14,9 @@ The Markdown summary keeps its table intact when a route holds a backtick. A rou
 
 The four MCP tools now state every [annotation hint](agents.md#tool-annotations). The check tools declare `destructiveHint: false`, so a client that treated the missing hint as destructive may ask for approval less often. Tool names and inputs are unchanged.
 
-## Upgrade to 0.10.0
+## Changes in 0.10.0
 
-Run `pnpm add -D ui-review-kit@0.10.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps its exit codes, the report keeps schema version `0.1` and the four MCP tools keep their names and inputs. Three results can differ from 0.9.0: a crawl lists fewer routes, a page with a wide open dialog fails the layout check, and a damaged storage state file returns another error code. If your workflow pins the action to `v0.9`, change the pin to `v0.10`.
+The CLI keeps its exit codes, the report keeps schema version `0.1` and the four MCP tools keep their names and inputs. Three results can differ from 0.9.0: a crawl lists fewer routes, a page with a wide open dialog fails the layout check, and a damaged storage state file returns another error code. If your workflow pins the action to `v0.9`, change the pin to `v0.10`.
 
 The crawler no longer follows links to sign-out or destructive paths such as `/logout` or `/account/delete`. [Name such a route](checks.md) in `--routes` to check it.
 

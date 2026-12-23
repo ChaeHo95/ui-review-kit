@@ -21,15 +21,16 @@ The collector takes a second capture 250 ms after the first one. If the two diff
 
 A check lists these warnings under `captureWarnings`:
 
-| Warning                                               | Meaning                                                                               |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `Inner scroll container ... holds Npx`                | The content scrolls inside a container, and only the visible part is captured.        |
-| `Content changed between two captures ...`            | Something in that rectangle still moves. Mask it.                                     |
-| `The page changed size between two captures ...`      | The page is still loading or moving.                                                  |
-| `Scrolling stopped after 60 screens ...`              | The page extends past the scroll limit. Check for missing content below it.           |
-| `The page opened N native dialogs ...`                | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel. |
-| `The page opened N new tabs or windows ...`           | Only the original page is captured. Check the new page with its own route.            |
-| `Requests from the page returned HTTP 401 or 403 ...` | The page may show a signed-out shell. Check the sign-in state and role.               |
+| Warning                                               | Meaning                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Inner scroll container ... holds Npx`                | The content scrolls inside a container, and only the visible part is captured.              |
+| `Content changed between two captures ...`            | Something in that rectangle still moves. Mask it.                                           |
+| `The page changed size between two captures ...`      | The page is still loading or moving.                                                        |
+| `Scrolling stopped after 60 screens ...`              | The page extends past the scroll limit. Check for missing content below it.                 |
+| `The page opened N native dialogs ...`                | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.       |
+| `The page opened N new tabs or windows ...`           | Only the original page is captured. Check the new page with its own route.                  |
+| `Storage state has N expired cookies ...`             | The saved sign-in state is stale for this site. Save it again if the page looks signed out. |
+| `Requests from the page returned HTTP 401 or 403 ...` | The page may show a signed-out shell. Check the sign-in state and role.                     |
 
 A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
 

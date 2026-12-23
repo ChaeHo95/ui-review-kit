@@ -1,14 +1,22 @@
 // Real-browser checks for capture stability. Requires "pnpm run build" and Playwright Chromium.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const coreDir = path.join(repoRoot, 'packages/core');
-const { discoverRoutes, collectPageSnapshot, compareScreenshots, launchReviewBrowser, runReview } =
-  await import(pathToFileURL(path.join(coreDir, 'dist/index.js')).href);
+const {
+  discoverRoutes,
+  collectPageSnapshot,
+  compareScreenshots,
+  launchReviewBrowser,
+  runInspect,
+  runReview,
+} = await import(pathToFileURL(path.join(coreDir, 'dist/index.js')).href);
 const { PNG } = createRequire(path.join(coreDir, 'package.json'))('pngjs');
 
 const redSquare = new PNG({ width: 200, height: 200 });
@@ -575,6 +583,48 @@ try {
     (await collectPageSnapshot(browser, `${origin}/fit-dialog`, phone, 15000)).layoutIssues,
     [],
   );
+
+  // An expired cookie in the saved state is reported before the capture warnings of each check.
+  const stateDir = mkdtempSync(path.join(tmpdir(), 'urk-cookie-'));
+  try {
+    const storageState = path.join(stateDir, 'state.json');
+    const cookie = { name: 'sid', value: 'private-fixture', domain: '127.0.0.1', path: '/' };
+    writeFileSync(
+      storageState,
+      JSON.stringify({ cookies: [{ ...cookie, expires: 1 }], origins: [] }),
+    );
+    const expiredText =
+      'Storage state has 1 expired cookie for the target site. Sign in again and save the state with Playwright storageState() if the page appears signed out.';
+    const staleInspect = await runInspect({
+      url: origin,
+      routes: ['/text'],
+      viewports: [viewport],
+      storageState,
+    });
+    assert.deepEqual(staleInspect.results[0].captureWarnings, [expiredText]);
+    const staleReview = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/text'],
+      viewports: [viewport],
+      storageState,
+    });
+    assert.deepEqual(staleReview.results[0].captureWarnings, [expiredText]);
+    assert.doesNotMatch(JSON.stringify([staleInspect, staleReview]), /private-fixture/);
+    writeFileSync(
+      storageState,
+      JSON.stringify({ cookies: [{ ...cookie, expires: -1 }], origins: [] }),
+    );
+    const fresh = await runInspect({
+      url: origin,
+      routes: ['/text'],
+      viewports: [viewport],
+      storageState,
+    });
+    assert.equal(fresh.results[0].captureWarnings, undefined);
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(

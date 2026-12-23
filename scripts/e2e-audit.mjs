@@ -304,6 +304,33 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       assert.ok(Date.now() - started < 5000);
     }
   }
+  if (!process.argv[2] || process.argv.includes('expired-cookie')) {
+    // An expired cookie for the audited site is reported on every viewport and changes no exit code.
+    const cookie = { name: 'sid', value: 'private-fixture', domain: '127.0.0.1', path: '/' };
+    const save = (cookies) =>
+      writeFileSync(path.join(cwd, 'cookies.json'), JSON.stringify({ cookies, origins: [] }));
+    save([
+      { ...cookie, expires: 1 },
+      { ...cookie, domain: '.other.test', expires: 1 },
+    ]);
+    const stale = await invoke(
+      '/',
+      ['--viewports', 'desktop', '--storage-state', 'cookies.json'],
+      0,
+    );
+    assert.match(
+      stale.checks[0].warning,
+      /^Storage state has 1 expired cookie for the target site\./,
+    );
+    assert.match(readFileSync(stale.reportHtmlPath, 'utf8'), /1 expired cookie/);
+    save([{ ...cookie, expires: -1 }]);
+    const session = await invoke(
+      '/',
+      ['--viewports', 'desktop', '--storage-state', 'cookies.json'],
+      0,
+    );
+    assert.doesNotMatch(session.checks[0].warning ?? '', /expired/);
+  }
   if (!process.argv[2] || process.argv.includes('color-scheme')) {
     const desktop = ['--viewports', 'desktop'];
     const strict = [...desktop, '--fail-on', 'accessibility'];

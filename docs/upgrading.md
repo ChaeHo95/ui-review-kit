@@ -6,6 +6,8 @@ These changes are on `main` and are not in a published version yet.
 
 A damaged [storage state file](auth.md) now gets the same treatment everywhere. The `audit` command stops before the browser starts and says what is wrong with the file. A scenario role reports that reason in `results[].error`. An MCP tool keeps the hint to save the state again, where it used to point at the input schema.
 
+A check now lists a [capture warning](checks.md) when the storage state holds expired cookies for the target site. The `audit` command shows it in each viewport's `warning`. The warning holds a count only and does not change the exit code.
+
 ## Upgrade to 0.10.0
 
 Run `pnpm add -D ui-review-kit@0.10.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps its exit codes, the report keeps schema version `0.1` and the four MCP tools keep their names and inputs. Three results can differ from 0.9.0: a crawl lists fewer routes, a page with a wide open dialog fails the layout check, and a damaged storage state file returns another error code. If your workflow pins the action to `v0.9`, change the pin to `v0.10`.

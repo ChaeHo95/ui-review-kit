@@ -86,3 +86,46 @@ export function readStorageState(filePath: string): ParsedStorageState {
 export function assertStorageState(filePath: string | undefined): void {
   if (filePath !== undefined) readStorageState(filePath);
 }
+
+function cookieApplies(cookie: StorageStateCookie, target: URL): boolean {
+  if (cookie.domain === undefined) return false;
+  // A cookie marked secure is never sent over plain HTTP, so it cannot explain a signed-out
+  // page there (RFC 6265, section 5.4).
+  if (cookie.secure === true && target.protocol !== 'https:') return false;
+  const host = target.hostname.toLowerCase();
+  const domain = cookie.domain.toLowerCase();
+  const hostMatches = domain.startsWith('.')
+    ? host === domain.slice(1) || host.endsWith(domain)
+    : host === domain;
+  if (!hostMatches) return false;
+  const cookiePath = cookie.path;
+  if (cookiePath === undefined || cookiePath === '' || cookiePath === '/') return true;
+  const { pathname } = target;
+  return (
+    pathname === cookiePath ||
+    pathname.startsWith(cookiePath.endsWith('/') ? cookiePath : cookiePath + '/')
+  );
+}
+
+/**
+ * A warning when the saved state holds cookies that expired and would have been sent to one of
+ * the targets. Session cookies have no expiry and never count. The text holds a count only.
+ */
+export function expiredCookieWarning(
+  state: ParsedStorageState | undefined,
+  targetUrls: readonly string[],
+  nowSeconds = Date.now() / 1000,
+): string | undefined {
+  if (!state) return undefined;
+  const targets = targetUrls.flatMap((url) => (URL.canParse(url) ? [new URL(url)] : []));
+  const expired = state.cookies.filter(
+    (cookie) =>
+      typeof cookie.expires === 'number' &&
+      Number.isFinite(cookie.expires) &&
+      cookie.expires > 0 &&
+      cookie.expires <= nowSeconds &&
+      targets.some((target) => cookieApplies(cookie, target)),
+  ).length;
+  if (expired === 0) return undefined;
+  return `Storage state has ${expired === 1 ? '1 expired cookie' : `${expired} expired cookies`} for the target site. Sign in again and save the state with Playwright storageState() if the page appears signed out.`;
+}

@@ -1,4 +1,4 @@
-import { assertStorageState } from './storage-state.js';
+import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
   collectPageSnapshot,
   launchReviewBrowser,
@@ -90,7 +90,8 @@ export function computeInspectSummary(results: InspectCheckResult[]): InspectSum
 
 export async function runInspect(options: RunInspectOptions): Promise<InspectReport> {
   const validatedUrl = validateTargetUrl(options.url, 'target');
-  assertStorageState(options.storageState);
+  const savedState =
+    options.storageState === undefined ? undefined : readStorageState(options.storageState);
   const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
     normalizeRoute,
   );
@@ -145,6 +146,8 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
       const layoutIssues = diffLayoutIssues([], snapshot.layoutIssues).newLayoutIssues;
       const consoleIssues = diffConsoleIssues([], snapshot.consoleIssues).newConsoleIssues;
       const failedRequests = collectFailedRequests(snapshot.networkRequests);
+      const expired = expiredCookieWarning(savedState, [task.targetUrl]);
+      if (expired) snapshot.captureWarnings.unshift(expired);
       if (incomplete.has(task.route))
         snapshot.captureWarnings.push(
           'Crawl could not collect links on this route. Check the page and list child routes explicitly.',

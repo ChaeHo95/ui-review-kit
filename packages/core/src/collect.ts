@@ -48,6 +48,8 @@ export type CollectPageOptions = {
   mask?: string[];
   /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
   scrollPage?: boolean;
+  /** Color scheme the page is asked to render. The default is light. */
+  colorScheme?: 'light' | 'dark';
   storageState?: string;
   headers?: Record<string, string>;
 };
@@ -173,7 +175,7 @@ export async function collectPageSnapshot(
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: 1,
-    colorScheme: 'light',
+    colorScheme: options.colorScheme ?? 'light',
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
   });

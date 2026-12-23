@@ -60,6 +60,10 @@
       "type": "boolean",
       "description": "Scroll each page to the bottom before capture so content that loads on scroll is included. Leave it off for pages that scroll without end."
     },
+    "colorScheme": {
+      "enum": ["light", "dark"],
+      "description": "Color scheme the pages are asked to render through prefers-color-scheme. The default is light."
+    },
     "crawl": {
       "type": "boolean",
       "description": "Automatically discover same-origin routes by crawling links from the seed routes."

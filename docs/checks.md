@@ -13,6 +13,8 @@ Chromium captures the full page at a device scale factor of 1 with the light col
 
 Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
 
+Pages render their light theme by default. Add `--color-scheme dark` to ask each page for its dark theme through `prefers-color-scheme`. Both sides of a comparison use the same scheme. To review both themes, run once per scheme with a separate `--out` directory. A site that switches themes with a class or a stored preference needs that state set another way, such as `--storage-state`.
+
 A failed second capture leaves the first screenshot available and adds a stability warning. The collector also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
 
 The collector takes a second capture 250 ms after the first one. If the two differ, the check lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison.

@@ -21,6 +21,7 @@ export type ParsedRunArgs = {
   routes: string[];
   crawl?: boolean;
   scrollPage?: boolean;
+  colorScheme?: 'light' | 'dark';
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -46,6 +47,7 @@ export type ParsedGitRefArgs = {
   routes: string[];
   crawl?: boolean;
   scrollPage?: boolean;
+  colorScheme?: 'light' | 'dark';
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -67,6 +69,7 @@ export type ParsedInspectArgs = {
   routes: string[];
   crawl?: boolean;
   scrollPage?: boolean;
+  colorScheme?: 'light' | 'dark';
   maxRoutes?: number;
   viewports: ViewportPreset[];
   outDir: string;
@@ -254,11 +257,19 @@ function mergeHeaders(
   };
 }
 
+function parseColorScheme(value: string): 'light' | 'dark' {
+  if (value !== 'light' && value !== 'dark') {
+    throw new CliUsageError('Flag "--color-scheme" must be "light" or "dark".');
+  }
+  return value;
+}
+
 function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   let rawUrl: string | undefined;
   let cliRoutes: string[] | undefined;
   let cliCrawl: boolean | undefined;
   let cliScrollPage: boolean | undefined;
+  let cliColorScheme: 'light' | 'dark' | undefined;
   let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
@@ -339,6 +350,9 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
           throw new CliUsageError('Flag "--no-scroll-page" does not accept a value.');
         }
         cliScrollPage = false;
+        break;
+      case '--color-scheme':
+        cliColorScheme = parseColorScheme(readValue());
         break;
       case '--max-routes':
         cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
@@ -450,6 +464,7 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   const headers = mergeHeaders(loadedConfig?.config.headers, cliHeaders);
   const crawl = cliCrawl ?? loadedConfig?.config.crawl;
   const scrollPage = cliScrollPage ?? loadedConfig?.config.scrollPage;
+  const colorScheme = cliColorScheme ?? loadedConfig?.config.colorScheme;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
   return {
@@ -458,6 +473,7 @@ function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
     ...(crawl ? { crawl: true } : {}),
     ...(scrollPage ? { scrollPage: true } : {}),
+    ...(colorScheme ? { colorScheme } : {}),
     ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
@@ -506,6 +522,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
   let cliRoutes: string[] | undefined;
   let cliCrawl: boolean | undefined;
   let cliScrollPage: boolean | undefined;
+  let cliColorScheme: 'light' | 'dark' | undefined;
   let cliMaxRoutes: number | undefined;
   let cliViewports: ViewportPreset[] | undefined;
   let cliOutDir: string | undefined;
@@ -619,6 +636,9 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
           throw new CliUsageError('Flag "--no-scroll-page" does not accept a value.');
         }
         cliScrollPage = false;
+        break;
+      case '--color-scheme':
+        cliColorScheme = parseColorScheme(readValue());
         break;
       case '--max-routes':
         cliMaxRoutes = parsePositiveInt(readValue(), '--max-routes');
@@ -752,6 +772,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     cliVisualMinRegionPixels ?? loadedConfig?.config.visualMinRegionPixels;
   const crawl = cliCrawl ?? loadedConfig?.config.crawl;
   const scrollPage = cliScrollPage ?? loadedConfig?.config.scrollPage;
+  const colorScheme = cliColorScheme ?? loadedConfig?.config.colorScheme;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
   const useGitRefMode =
@@ -782,6 +803,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
       ...(crawl ? { crawl: true } : {}),
       ...(scrollPage ? { scrollPage: true } : {}),
+      ...(colorScheme ? { colorScheme } : {}),
       ...(maxRoutes !== undefined ? { maxRoutes } : {}),
       viewports: cliViewports ??
         loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],
@@ -831,6 +853,7 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
     routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
     ...(crawl ? { crawl: true } : {}),
     ...(scrollPage ? { scrollPage: true } : {}),
+    ...(colorScheme ? { colorScheme } : {}),
     ...(maxRoutes !== undefined ? { maxRoutes } : {}),
     viewports: cliViewports ??
       loadedConfig?.config.viewports ?? [VIEWPORT_PRESETS.desktop, VIEWPORT_PRESETS.mobile],

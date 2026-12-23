@@ -28,6 +28,8 @@ const PAGES = {
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
 
+  '/scheme':
+    '<body style="margin:0"><style>body{background:rgb(255,255,255)}@media (prefers-color-scheme: dark){body{background:rgb(0,0,128)}}</style>theme</body>',
   '/reveal':
     '<body style="margin:0"><div style="height:3000px">top</div><div id="late" style="height:200px"></div>' +
     '<script>addEventListener("scroll",()=>{if(scrollY>1000)document.getElementById("late").style.background="rgb(255,0,0)"})</script></body>',
@@ -383,6 +385,21 @@ try {
   assert.ok(
     videoPixel[0] > 180 && videoPixel[1] < 90 && videoPixel[2] < 90,
     `video frame is not the first one: rgb(${videoPixel.join(', ')})`,
+  );
+
+  // The page renders its light theme by default and its dark theme on request.
+  const themeAt = (snapshot) => pixelAt(snapshot.screenshot, 300, 300).rgb;
+  assert.deepEqual(
+    themeAt(await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000)),
+    [255, 255, 255],
+  );
+  assert.deepEqual(
+    themeAt(
+      await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000, {
+        colorScheme: 'dark',
+      }),
+    ),
+    [0, 0, 128],
   );
 
   // Content that appears on scroll is missing by default and present with the page walk.

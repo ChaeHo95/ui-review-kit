@@ -347,6 +347,12 @@ export function resolveVisualDiffImagePath(options: {
 const inspectUrlInputSchema = {
   url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  colorScheme: z
+    .enum(['light', 'dark'])
+    .optional()
+    .describe(
+      'Color scheme the pages are asked to render through prefers-color-scheme (default: light). Run once per scheme with a new out directory to check both themes.',
+    ),
   scrollPage: z
     .boolean()
     .optional()
@@ -403,6 +409,12 @@ const compareUrlsInputSchema = {
   baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
   headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  colorScheme: z
+    .enum(['light', 'dark'])
+    .optional()
+    .describe(
+      'Color scheme the pages are asked to render through prefers-color-scheme (default: light). Run once per scheme with a new out directory to check both themes.',
+    ),
   scrollPage: z
     .boolean()
     .optional()
@@ -500,6 +512,12 @@ const compareGitRefInputSchema = {
     .optional()
     .describe('Local server startup timeout in milliseconds (default: 30000).'),
   routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  colorScheme: z
+    .enum(['light', 'dark'])
+    .optional()
+    .describe(
+      'Color scheme the pages are asked to render through prefers-color-scheme (default: light). Run once per scheme with a new out directory to check both themes.',
+    ),
   scrollPage: z
     .boolean()
     .optional()
@@ -662,6 +680,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
           ...(args.scrollPage ? { scrollPage: true } : {}),
+          ...(args.colorScheme ? { colorScheme: args.colorScheme } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -744,6 +763,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
           ...(routes !== undefined ? { routes } : {}),
           ...(args.crawl ? { crawl: true } : {}),
           ...(args.scrollPage ? { scrollPage: true } : {}),
+          ...(args.colorScheme ? { colorScheme: args.colorScheme } : {}),
           ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
           ...(viewports !== undefined ? { viewports } : {}),
           ...(mask !== undefined ? { mask } : {}),
@@ -856,6 +876,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
               ...(routes !== undefined ? { routes } : {}),
               ...(args.crawl ? { crawl: true } : {}),
               ...(args.scrollPage ? { scrollPage: true } : {}),
+              ...(args.colorScheme ? { colorScheme: args.colorScheme } : {}),
               ...(args.maxRoutes !== undefined ? { maxRoutes: args.maxRoutes } : {}),
               ...(viewports !== undefined ? { viewports } : {}),
               ...(mask !== undefined ? { mask } : {}),

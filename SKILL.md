@@ -27,7 +27,7 @@ Check that the CLI help lists `audit`. Run `pnpm exec urk audit http://localhost
 | Two servers          | `compare_urls`    | `baseUrl` and `headUrl`                                                                 |
 | A local Git checkout | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
 
-Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load, such as a clock or an animated image. The comparison tools accept `visualMinRegionPixels`; leave it at the default of 100 unless small intended changes flood the result. Set `scrollPage: true` when content appears only after the page scrolls. Give each concurrent run a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
+Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load, such as a clock or an animated image. The comparison tools accept `visualMinRegionPixels`; leave it at the default of 100 unless small intended changes flood the result. Set `scrollPage: true` when content appears only after the page scrolls. Set `colorScheme: "dark"` to capture the dark theme of a page that follows `prefers-color-scheme`, and use a new `out` directory for each scheme. Give each concurrent run a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
 
 For a single-server check, call `inspect_url` with these arguments.
 

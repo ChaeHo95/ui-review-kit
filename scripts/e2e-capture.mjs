@@ -35,6 +35,15 @@ const PAGES = {
     '<body><a id="tab" href="/text" target="_blank">tab</a><button id="win" onclick="window.open(\'/text\')">window</button></body>',
   '/denied':
     '<body><h1>App shell</h1><script>fetch("/api/denied");fetch("/api/denied?again");fetch("/api/forbidden")</script></body>',
+  // A fixed dialog does not widen the document, so the page itself reports no overflow.
+  '/wide-dialog':
+    '<body style="margin:0"><p>Page</p><div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,.4)">' +
+    '<div id="sheet" style="position:fixed;top:40px;left:20px;width:600px;height:200px;background:#fff"><button id="close" style="position:absolute;right:8px">Close</button></div></div></body>',
+  '/fit-dialog':
+    '<body style="margin:0"><p>Page</p><dialog open style="position:fixed;top:40px;left:20px;width:300px;margin:0;padding:0">' +
+    '<div style="overflow-x:auto"><table style="width:900px"><tr><td>wide table that scrolls inside</td></tr></table></div></dialog>' +
+    '<div role="dialog" style="position:fixed;top:0;left:100%;width:320px;height:100px">closed drawer</div>' +
+    '<div role="dialog" style="position:fixed;top:0;left:0;width:900px;height:100px;visibility:hidden">hidden</div></body>',
   '/tall': '<style>body{margin:0;height:13000px}</style><body>finite</body>',
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
@@ -547,6 +556,25 @@ try {
   assert.deepEqual(refused.results[0].captureWarnings, [
     'Requests from the page returned HTTP 401 or 403 on 2 paths. Confirm the sign-in state and role before you accept the result.',
   ]);
+
+  // An open dialog wider than the screen hides its own controls, and is a layout issue.
+  const phone = { name: 'mobile', width: 375, height: 812 };
+  const wideDialog = await collectPageSnapshot(browser, `${origin}/wide-dialog`, phone, 15000);
+  assert.deepEqual(wideDialog.layoutIssues, [
+    {
+      type: 'horizontal-overflow',
+      selector: 'div#sheet',
+      detail: 'Dialog content right edge (620px) exceeds viewport width (375px)',
+    },
+  ]);
+  assert.deepEqual(
+    (await collectPageSnapshot(browser, `${origin}/wide-dialog`, viewport, 15000)).layoutIssues,
+    [],
+  );
+  assert.deepEqual(
+    (await collectPageSnapshot(browser, `${origin}/fit-dialog`, phone, 15000)).layoutIssues,
+    [],
+  );
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(

@@ -47,7 +47,7 @@ When both PNG files contain identical bytes, the comparison decodes the image on
 
 ## Layout and console
 
-A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken. The finding names the image address without its query string or fragment, so a signed or cache-busting address matches between the two builds. An inline `data:` image is named by its media type.
+A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. An open dialog is usually fixed and does not widen the document, so the collector also checks `dialog[open]`, `role="dialog"`, `role="alertdialog"` and `aria-modal="true"` elements. It reports dialog content that runs past the right edge of the viewport, unless a box inside the dialog clips or scrolls it. It flags a completed image with zero natural width as broken. The finding names the image address without its query string or fragment, so a signed or cache-busting address matches between the two builds. An inline `data:` image is named by its media type.
 
 Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. A warning that becomes an error counts as a new error. Ordinary warnings remain available in the report.
 

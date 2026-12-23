@@ -537,6 +537,50 @@ export async function collectPageSnapshot(
         }
       }
 
+      // An open dialog is usually fixed, so it never widens the document and the check above
+      // misses it. Content that runs past the right edge there hides its own controls.
+      const dialogs = Array.from(
+        document.querySelectorAll(
+          'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
+        ),
+      );
+      const wide: Element[] = [];
+      for (const dialog of dialogs) {
+        if (!dialog.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+        const parts = [dialog, ...Array.from(dialog.querySelectorAll('*')).slice(0, 2000)];
+        for (const part of parts) {
+          if (wide.length >= 5) break;
+          if (wide.some((found) => found.contains(part))) continue;
+          const rect = part.getBoundingClientRect();
+          // An element that starts past the edge is an off-screen drawer, not an overflow.
+          if (
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            rect.left >= viewportWidth ||
+            rect.right <= viewportWidth + 1
+          )
+            continue;
+          // Content inside a box that clips or scrolls sideways does not spill out of it.
+          let clipped = false;
+          for (
+            let box = part.parentElement;
+            box && !clipped && dialog.contains(box);
+            box = box.parentElement
+          ) {
+            clipped =
+              getComputedStyle(box).overflowX !== 'visible' &&
+              box.getBoundingClientRect().right <= viewportWidth + 1;
+          }
+          if (clipped) continue;
+          wide.push(part);
+          issues.push({
+            type: 'horizontal-overflow',
+            selector: buildSelector(part),
+            detail: `Dialog content right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px)`,
+          });
+        }
+      }
+
       const images = Array.from(document.querySelectorAll('img'));
       for (const img of images) {
         if (img.complete && img.naturalWidth === 0) {

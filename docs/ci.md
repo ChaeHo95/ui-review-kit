@@ -16,10 +16,10 @@ Give each viewport size a unique name. If two sizes share a name, the first size
 
 ## Add a GitHub Actions step
 
-Add this step to a job after both servers respond on the runner. The example uses the `v0.7` action and leaves PR comments off.
+Add this step to a job after both servers respond on the runner. The example uses the `v0.8` action and leaves PR comments off.
 
 ```yaml
-- uses: chaeho95/ui-review-kit@v0.7
+- uses: chaeho95/ui-review-kit@v0.8
   with:
     base-url: http://127.0.0.1:4173
     head-url: http://127.0.0.1:4174

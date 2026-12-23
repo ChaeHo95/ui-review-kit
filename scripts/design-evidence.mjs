@@ -265,7 +265,8 @@ function cssTokens(text) {
 }
 
 // Lists each token occurrence with its line and the line ranges that decide its meaning: its own
-// statement and the prelude of every enclosing block. `owner` is the definition a use belongs to.
+// statement, the prelude of every enclosing block and each `@import`, `@layer` order or `@namespace`
+// statement in the file. `owner` is the definition a use belongs to.
 function scanCss(text) {
   const breaks = [];
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) breaks.push(i);
@@ -281,6 +282,7 @@ function scanCss(text) {
   };
   const found = [];
   const blocks = [];
+  const sheet = [];
   let pending = [],
     start = 0,
     owner;
@@ -298,12 +300,17 @@ function scanCss(text) {
     owner = undefined;
     if (match[0] === '{') blocks.push(range);
     else if (match[0] === '}') blocks.pop();
+    else if (
+      /^(?:\/\*[\s\S]*?\*\/\s*)*@(?:import|layer|namespace)\b/i.test(text.slice(start, match.index))
+    )
+      sheet.push(range);
     start = match.index + 1;
     while (/\s/.test(text[start] ?? '')) start++;
   }
   // A stylesheet can end inside an unfinished statement.
   const tail = [lineAt(start), breaks.length + 1];
   for (const item of pending) found.push({ ...item, ranges: [tail, ...blocks] });
+  for (const item of found) item.ranges.push(...sheet);
   return found;
 }
 

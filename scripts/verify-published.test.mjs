@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { waitForRegistry } from './wait-for-registry.mjs';
+import { checkHelperTokens } from './verify-agent-review.mjs';
 import { checkCli, checkFiles, checkReadme } from './verify-published.mjs';
 
 test('requires the exact package version even when help succeeds', () => {
@@ -108,4 +111,8 @@ test('retries only transient registry failures before a successful lookup', asyn
   };
   await waitForRegistry('0.7.1', probe);
   assert.equal(probe.now(), 150000);
+});
+
+test('checks the token list of the source helper in this checkout', () => {
+  checkHelperTokens(fileURLToPath(new URL('design-evidence.mjs', import.meta.url)), tmpdir());
 });

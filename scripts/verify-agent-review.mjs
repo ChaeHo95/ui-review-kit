@@ -1,14 +1,53 @@
 import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// The helper lists the token on an edited line, the token that an added rule overrides and every
+// token in a file whose layer order changed. A token next to an unrelated edit stays out.
+export function checkHelperTokens(helper, parent) {
+  const cwd = mkdtempSync(path.join(parent, 'tokens-'));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  const write = (file, text) => writeFileSync(path.join(cwd, file), text);
+  try {
+    git('init', '-q');
+    write('theme.css', ':root {\n  --ink: navy;\n  --paper: white;\n  --edge: gray;\n}\n');
+    write('card.css', '.card {\n  color: var(--ink);\n  margin: 0;\n}\n');
+    write('note.css', '.note {\n  background: var(--paper);\n}\n');
+    write(
+      'layers.css',
+      '@layer reset, theme;\n@layer theme {\n  .box { border-color: var(--edge); }\n}\n',
+    );
+    git('add', '.');
+    git('-c', 'user.name=Check', '-c', 'user.email=check@example.com', 'commit', '-qm', 'base');
+    const names = () =>
+      JSON.parse(execFileSync(process.execPath, [helper, 'HEAD'], { cwd, encoding: 'utf8' }))
+        .tokens.map((token) => token.name)
+        .sort();
+    write('card.css', '.card {\n  color: var(--ink);\n  margin: 4px;\n}\n');
+    assert.deepEqual(names(), []);
+    write(
+      'card.css',
+      '.card {\n  color: var(--ink);\n  margin: 0;\n}\n.note {\n  background: red;\n}\n',
+    );
+    assert.deepEqual(names(), ['--paper']);
+    git('checkout', '-q', '--', 'card.css');
+    write(
+      'layers.css',
+      '@layer theme, reset;\n@layer theme {\n  .box { border-color: var(--edge); }\n}\n',
+    );
+    assert.deepEqual(names(), ['--edge']);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 // Resolve the dependencies that shipped with the CLI, even with pnpm's isolated layout.
-export async function checkAgentReview(cwd) {
+export async function checkAgentReview(cwd, { tokens = false } = {}) {
   const load = createRequire(
     realpathSync(path.join(cwd, 'node_modules/ui-review-kit/package.json')),
   );
@@ -82,6 +121,7 @@ export async function checkAgentReview(cwd) {
       evidence.revision,
       execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim(),
     );
+    if (tokens) checkHelperTokens(helper, cwd);
     browser = await chromium.launch();
     const page = await browser.newPage({ offline: true });
     const requests = [];

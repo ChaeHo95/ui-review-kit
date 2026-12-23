@@ -83,7 +83,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         readFileSync(path.join(installed, 'README.md'), 'utf8'),
       );
     if (browser) {
-      await checkAgentReview(cwd);
+      // Versions after 0.7.19 list only the tokens that an edit can affect.
+      await checkAgentReview(cwd, {
+        tokens: major > 0 || minor > 7 || (minor === 7 && patch >= 20),
+      });
       if (workflows)
         for (const fixture of [
           'e2e-policy.mjs',

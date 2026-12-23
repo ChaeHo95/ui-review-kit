@@ -45,7 +45,33 @@ The helper prints JSON to stdout and reads the project's installed TypeScript pa
 | Static JSX import          | Trace any re-export or wrapper and confirm that the control appears on the tested route.                                            |
 | Missing or uncertain match | Inspect dynamic imports, generated styles, and framework templates manually. Mark the result as unverified until you have evidence. |
 
+### Source evidence helper scope and boundaries
+
+The helper is a small static reader that points you to source lines. Its scope is frozen: it gains no new parsers or syntax. Verify everything outside this scope in the browser with the CLI or MCP tools, or search the project yourself.
+
+| Supported                                                                                         | Out of scope                                                                                  |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| CSS custom property (`--*`) definitions and uses in `.css`, `.scss` and `.less` files             | Sass and Less variables, mixins and functions, and the indented `.sass` syntax                |
+| Tokens on edited or removed lines, with the same selector and property matched across stylesheets | Specificity, shorthand properties and source order in the cascade                             |
+| Static JSX imports and uses, read with the project's TypeScript 5, 6 or 7                         | Vue, Svelte and other template formats                                                        |
+| Relative named re-exports and an `export *` statement with one providing module                   | `tsconfig` path aliases, package aliases, bundler plugins and `export * as` namespace exports |
+| Top-level `const` aliases and direct namespace exports such as `UI.Button`                        | Mutable aliases, wrappers, dynamic imports and CSS-in-JS or inline styles                     |
+
 > Review the pricing page on mobile and desktop. Trace the plan cards' colors and spacing to theme tokens. Check whether the upgrade button uses the shared button component. For each finding, show the rule, file and line, screenshot and report path. List any states you could not check. After a fix, repeat the comparison and flag any visible differences.
+
+### Review procedure
+
+Write a review table from `tokens` and `components` without asking the user to locate the files. Include one row per relevant token or control with its declaration or import, use sites, rendered evidence, verdict and recommended action. Group repeated uses. Keep the raw inventory local.
+
+Check the full JSX name. A reference to `Button.Icon` cannot establish use of `Button` as the rendered control. Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element. For an edited token definition, follow the reported aliases to their uses in other stylesheets. For `currentColor`, compare the inherited text color with the element's own color. Confirm which branch the browser used before you recommend a change.
+
+1. Read the project's design guidelines and the changed files. Locate the theme definitions, token aliases, shared component exports and relevant examples. Use the project's own conventions to decide which values and controls require reuse.
+2. Trace each changed color, spacing value, radius and text style from the rendered element to the winning CSS rule and its token definition. Follow aliases through theme overrides, utility classes and CSS variables. Check fallbacks and inline styles. Record a literal as a violation only if a project rule applies and a matching semantic token exists.
+3. Follow imports through re-exports and wrappers to the shared implementation. Compare the local control with the supported variants, accessible name, focus behavior and states. Document a justified exception if the shared component cannot meet the requirement.
+4. Run the affected route at desktop and mobile widths. Use the same data and state in both builds. Read capture warnings and open the relevant image with `get_visual_diff`. Use browser inspection for computed values and interactive states when available. Record which themes, states and widths you actually exercised.
+5. Report each finding with the rule, source file and line, expected token or component, observed implementation, route, viewport and evidence path. Mark missing source, uncertain build identity and untested states as unverified.
+
+After a fix, check the source again and repeat the same comparison in a fresh directory. Confirm that a reuse-only change preserves appearance and behavior. Give the reviewer both report paths and any unresolved exceptions.
 
 ### Check a design policy
 
@@ -79,6 +105,17 @@ In source reports, `components[].reexports` lists each explicit named re-export 
 Policy rules compare the import path as written. If a barrel file re-exports a shared component, use the public import path in the policy and inspect the re-export. A local wrapper requires manual confirmation.
 
 Read `checks[].locations` for source lines and `component` and `color` for separate verdicts. The command exits with 0 for agreement, 1 for a mismatch, or 2 for an incomplete check or execution error. An incomplete check takes precedence.
+
+## Review sign-in and role-specific screens
+
+Build a route-by-role table from the product requirements, route guards and test fixtures. Include a guest, a permitted role and a restricted role when the project defines them. Record the expected destination and a visible landmark for each row. Mark expectations without a source as unverified. The [sign-in guide](auth.md) has the commands and the scenario plan format.
+
+1. Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP. Use `--no-config` for a guest CLI run so the project config cannot supply a signed-in state.
+2. Check each build with `inspect_url` first. Read `captureWarnings` and verify the landmark in the screenshot. A redirect, sign-in form or access denial may be correct for one role and a coverage gap for another. A sign-in form can return HTTP 200 at the requested URL.
+3. Compare the same role on both builds with the same routes and viewports. A comparison accepts one state file for both builds. If the two environments require separate states, keep the inspections separate and mark the automated comparison unverified. Keep the original exit code.
+4. Give the reviewer the role label, route, viewport, expected and observed screen, warnings, verdict and local evidence path. Use `get_visual_diff` with the matching output folder. If a required fixture is missing or has expired, report that row as unverified. Never substitute a different role.
+
+End each role's scenario plan with a `visible` step for its expected screen. If the final check is missing or the CLI cannot confirm it after capture, mark coverage as unverified until you confirm both screenshots. Rerun with a specific landmark in a fresh output directory. For failed scenarios, skip old reports and check each role for `failure.side`, `failure.step` and `failure.hint`.
 
 ## Connect an MCP client
 
@@ -144,7 +181,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 | `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
 | `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
 
-For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels, a box around each region and an amber wash over a size change on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.8.0/SKILL.md) for the repair loop and error codes.
 

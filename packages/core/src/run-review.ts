@@ -3,6 +3,7 @@ import {
   launchReviewBrowser,
   normalizeRoute,
   resolveRouteUrl,
+  splitUrlCredentials,
   validateTargetUrl,
   type CollectPageOptions,
 } from './collect.js';
@@ -149,8 +150,8 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
       return {
         route: task.route,
         viewport: task.viewport.name,
-        baseUrl: task.routeBaseUrl,
-        headUrl: task.routeHeadUrl,
+        baseUrl: baseSnapshot.url,
+        headUrl: headSnapshot.url,
         screenshots,
         newLayoutIssues,
         existingLayoutIssues,
@@ -169,8 +170,8 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   return {
     schemaVersion: '0.1',
     createdAt: new Date().toISOString(),
-    baseUrl: validatedBaseUrl,
-    headUrl: validatedHeadUrl,
+    baseUrl: splitUrlCredentials(validatedBaseUrl).url,
+    headUrl: splitUrlCredentials(validatedHeadUrl).url,
     routes,
     viewports,
     visualThreshold,

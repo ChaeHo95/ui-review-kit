@@ -3,6 +3,7 @@ import {
   launchReviewBrowser,
   normalizeRoute,
   resolveRouteUrl,
+  splitUrlCredentials,
   validateTargetUrl,
   type CollectPageOptions,
 } from './collect.js';
@@ -156,7 +157,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
       return {
         route: task.route,
         viewport: task.viewport.name,
-        url: task.targetUrl,
+        url: snapshot.url,
         screenshot: snapshot.screenshot,
         layoutIssues,
         consoleIssues,
@@ -174,7 +175,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
   return {
     schemaVersion: '0.1',
     createdAt: new Date().toISOString(),
-    url: validatedUrl,
+    url: splitUrlCredentials(validatedUrl).url,
     routes,
     viewports,
     summary: computeInspectSummary(results),

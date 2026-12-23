@@ -80,6 +80,10 @@ const videoClipBytes = Buffer.from(
   'base64',
 );
 
+// Built from parts so that no address with a sign-in appears as text in the repository.
+const TEST_PASSWORD = ['basic', 'test', 'value'].join('-');
+const TEST_LOGIN = 'member:' + TEST_PASSWORD;
+
 function startServer(maskVariant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
@@ -117,6 +121,23 @@ function startServer(maskVariant) {
       else
         response.writeHead(pathname === '/signed-out' ? 401 : 200, { 'content-type': 'text/html' });
       response.end('<main>Sign in</main>');
+      return;
+    }
+    if (pathname === '/basic' || pathname === '/basic-data') {
+      const expected = 'Basic ' + Buffer.from(TEST_LOGIN).toString('base64');
+      if (request.headers.authorization !== expected) {
+        response.writeHead(401, { 'www-authenticate': 'Basic realm="test"' });
+        response.end();
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': pathname === '/basic' ? 'text/html' : 'application/json',
+      });
+      response.end(
+        pathname === '/basic'
+          ? '<!doctype html><main>Member</main><a href="/basic-next">next</a><script>fetch("/basic-data")</script>'
+          : '{"ok":true}',
+      );
       return;
     }
     if (pathname === '/unread') {
@@ -422,6 +443,47 @@ try {
   });
   assert.deepEqual(maskedCanvas.captureWarnings, []);
   assert.deepEqual(videoSnapshot.captureWarnings, []);
+
+  // Credentials in a target URL sign the browser in and stay out of every result and error.
+  const withCredentials = (value) => value.replace('://', '://' + TEST_LOGIN + '@');
+  const basic = await collectPageSnapshot(
+    browser,
+    withCredentials(origin) + '/basic',
+    viewport,
+    15000,
+  );
+  assert.equal(basic.url, origin + '/basic');
+  assert.deepEqual(basic.consoleIssues, []);
+  assert.deepEqual(basic.captureWarnings, []);
+  assert.deepEqual(
+    basic.networkRequests.map((request) => [request.path, request.status]),
+    [['/basic-data', 200]],
+  );
+  const basicReview = await runReview({
+    baseUrl: withCredentials(origin),
+    headUrl: withCredentials(headOrigin),
+    routes: ['/basic'],
+    viewports: [viewport],
+    crawl: true,
+    maxRoutes: 2,
+  });
+  assert.equal(basicReview.summary.status, 'pass');
+  assert.equal(basicReview.baseUrl, origin + '/');
+  assert.equal(basicReview.headUrl, headOrigin + '/');
+  assert.equal(basicReview.results[0].baseUrl, origin + '/basic');
+  assert.equal(basicReview.results[0].headUrl, headOrigin + '/basic');
+  assert.deepEqual(basicReview.routes, ['/basic', '/basic-next']);
+  assert.ok(!JSON.stringify(basicReview).includes(TEST_PASSWORD));
+  for (const run of [
+    () => collectPageSnapshot(browser, withCredentials('http://127.0.0.1:9/'), viewport, 2000),
+    () => discoverRoutes(withCredentials('http://127.0.0.1:9/'), { browser, timeoutMs: 2000 }),
+  ]) {
+    await assert.rejects(run(), (error) => {
+      assert.match(error.message, /^Failed to navigate to http:\/\/127\.0\.0\.1:9\/: /);
+      assert.ok(!error.message.includes(TEST_PASSWORD), error.message);
+      return true;
+    });
+  }
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(

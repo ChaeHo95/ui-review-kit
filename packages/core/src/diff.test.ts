@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeRoute, resolveRouteUrl, validateTargetUrl } from './collect.js';
+import {
+  normalizeRoute,
+  resolveRouteUrl,
+  splitUrlCredentials,
+  validateTargetUrl,
+} from './collect.js';
 import {
   classifyConsoleSource,
   computeSummary,
@@ -40,6 +45,10 @@ function makeRouteResult(overrides: Partial<RouteDiffResult> = {}): RouteDiffRes
   };
 }
 
+// Built from parts so that no address with a sign-in appears as text in the repository.
+const signedIn = (login: string, rest: string, scheme = 'http') =>
+  scheme + '://' + login + '@' + rest;
+
 describe('URL validation and route normalization', () => {
   it('accepts http and https URLs and rejects unsupported protocols', () => {
     expect(validateTargetUrl('http://localhost:3000', 'base')).toBe('http://localhost:3000/');
@@ -47,6 +56,49 @@ describe('URL validation and route normalization', () => {
     expect(() => validateTargetUrl('file:///etc/passwd', 'base')).toThrow(/Unsupported protocol/);
     expect(() => validateTargetUrl('javascript:alert(1)', 'head')).toThrow(/Unsupported protocol/);
     expect(() => validateTargetUrl('not-a-url', 'base')).toThrow(/Invalid base URL/);
+  });
+
+  it('moves URL credentials into browser sign-in options and out of the reported URL', () => {
+    // Each row lists the address, then the user name, secret and origin the browser receives.
+    const parts = (login: string, rest: string, scheme?: string) => {
+      const { url, httpCredentials: found } = splitUrlCredentials(signedIn(login, rest, scheme));
+      return [url, found?.username, found?.password, found?.origin];
+    };
+    expect(parts('member:p%40ss', 'localhost:3000/app?tab=1#top')).toEqual([
+      'http://localhost:3000/app?tab=1#top',
+      'member',
+      'p@ss',
+      'http://localhost:3000',
+    ]);
+    expect(parts('token', 'example.com/', 'https')).toEqual([
+      'https://example.com/',
+      'token',
+      '',
+      'https://example.com',
+    ]);
+    expect(parts('member:100%', 'localhost/')[2]).toBe('100%');
+    expect(splitUrlCredentials('http://localhost:3000/app')).toEqual({
+      url: 'http://localhost:3000/app',
+    });
+  });
+
+  it('keeps URL credentials out of validation errors', () => {
+    const messages = [
+      signedIn('member:hidden-value', 'example.com/', 'ftp'),
+      signedIn('member:hidden-value', ''),
+    ]
+      .map((url) => {
+        try {
+          validateTargetUrl(url, 'base');
+        } catch (error) {
+          return (error as Error).message;
+        }
+        return '';
+      })
+      .join(' ');
+    expect(messages).toMatch(/Unsupported protocol "ftp:" for base URL "ftp:\/\/example\.com\/"/);
+    expect(messages).toMatch(/Invalid base URL "http:\/\/"/);
+    expect(messages).not.toMatch(/hidden-value|member/);
   });
 
   it('normalizes routes to always start with a slash', () => {

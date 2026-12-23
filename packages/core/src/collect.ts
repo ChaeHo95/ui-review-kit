@@ -66,17 +66,51 @@ export type CollectedPageData = {
   captureWarnings: string[];
 };
 
+export type UrlCredentials = { username: string; password: string; origin: string };
+
+function decodeUrlPart(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Separates the user name and password of a URL from the address. The browser context signs in
+ * with them, and reports, file names and errors only ever see the address.
+ */
+export function splitUrlCredentials(rawUrl: string): {
+  url: string;
+  httpCredentials?: UrlCredentials;
+} {
+  const parsed = new URL(rawUrl);
+  if (!parsed.username && !parsed.password) {
+    return { url: rawUrl };
+  }
+  const httpCredentials = {
+    username: decodeUrlPart(parsed.username),
+    password: decodeUrlPart(parsed.password),
+    origin: parsed.origin,
+  };
+  parsed.username = '';
+  parsed.password = '';
+  return { url: parsed.toString(), httpCredentials };
+}
+
 export function validateTargetUrl(rawUrl: string, label: string): string {
+  // The input may not parse, so the credentials are cut from the text for the error.
+  const shown = rawUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1');
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Error(`Invalid ${label} URL "${rawUrl}". Provide a full http:// or https:// URL.`);
+    throw new Error(`Invalid ${label} URL "${shown}". Provide a full http:// or https:// URL.`);
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(
-      `Unsupported protocol "${parsed.protocol}" for ${label} URL "${rawUrl}". Only http: and https: are allowed.`,
+      `Unsupported protocol "${parsed.protocol}" for ${label} URL "${shown}". Only http: and https: are allowed.`,
     );
   }
 
@@ -166,11 +200,12 @@ async function parseJsonResponseKeys(
 
 export async function collectPageSnapshot(
   browser: Browser,
-  targetUrl: string,
+  rawTargetUrl: string,
   viewport: ViewportPreset,
   timeoutMs: number,
   options: CollectPageOptions = {},
 ): Promise<CollectedPageData> {
+  const { url: targetUrl, httpCredentials } = splitUrlCredentials(rawTargetUrl);
   const hasHeaders = options.headers !== undefined && Object.keys(options.headers).length > 0;
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -178,6 +213,7 @@ export async function collectPageSnapshot(
     colorScheme: options.colorScheme ?? 'light',
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
+    ...(httpCredentials ? { httpCredentials } : {}),
   });
 
   const consoleIssues: ConsoleIssue[] = [];

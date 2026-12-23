@@ -53,10 +53,17 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
       (await fetch(endpoint, { headers: { ...headers, origin: 'https://example.org' } })).status,
     ).toBe(403);
     await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers } }));
-    expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
-      'get_review_summary',
-      'get_visual_diff',
-    ]);
+    const savedReportHints = {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    };
+    const { tools } = await client.listTools();
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]))).toEqual({
+      get_review_summary: savedReportHints,
+      get_visual_diff: savedReportHints,
+    });
     const response = await client.callTool({ name: 'get_review_summary', arguments: {} });
     expect(JSON.stringify(response)).toContain('/a');
     expect(JSON.stringify(response)).not.toMatch(/base64|private-fixture/);

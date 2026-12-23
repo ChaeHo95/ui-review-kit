@@ -141,15 +141,18 @@ Check the command and arguments in Codex, the connection status in Claude Code o
 
 Each tool states all four MCP annotation hints, so a client does not fall back to a default. A client can use them to decide when to ask for approval.
 
-| Tool                          | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
-| ----------------------------- | -------------- | ----------------- | ---------------- | --------------- |
-| `inspect_url`, `compare_urls` | `false`        | `false`           | `false`          | `true`          |
-| `compare_git_ref`             | `false`        | `true`            | `false`          | `true`          |
-| `get_visual_diff`             | `true`         | `false`           | `true`           | `false`         |
+| Tool                                   | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+| -------------------------------------- | -------------- | ----------------- | ---------------- | --------------- |
+| `inspect_url`, `compare_urls`          | `false`        | `false`           | `false`          | `true`          |
+| `compare_git_ref`                      | `false`        | `true`            | `false`          | `true`          |
+| `get_visual_diff`                      | `true`         | `false`           | `true`           | `false`         |
+| `get_review_summary` (`mcp-http` only) | `true`         | `false`           | `true`           | `false`         |
 
 The three check tools open the target pages and write a report and images to the `out` directory. A second call replaces the files of the earlier run in the same `out`. `inspect_url` and `compare_urls` only open URLs that already run, and they edit neither the source files nor the Git work tree.
 
 `compare_git_ref` runs `serveCmd` and `baseSetupCmd` in a shell, and those commands can change anything your user account can. It declares `destructiveHint: true` so that a client asks for approval before the call. The hint does not block a command, and each client decides how to use it. Review the commands as you would in a terminal. `get_visual_diff` reads one saved image.
+
+The [shared report server](#share-a-read-only-report) has two tools, `get_review_summary` and its own `get_visual_diff`. Both read the saved report and declare the same four read-only hints.
 
 ### Verify a noninteractive run
 
@@ -223,6 +226,6 @@ pnpm exec urk mcp-http .ui-review-kit/report.json --port 8765
 
 Connect a native [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) MCP client to `http://127.0.0.1:8765/mcp`. Configure bearer authentication in the client with the same secret. For another machine, use an authenticated private tunnel that forwards the same loopback address and port. Keep the endpoint off the public network. The server accepts POST requests without a browser Origin header.
 
-Call `get_review_summary` for counts and zero-based check indexes. Pass `{"index":0,"kind":"diff"}` to `get_visual_diff` for the first image. Choose `base`, `head`, or `diff`. The server holds one snapshot in memory. Restart it to load another report or rotate the token. Stop it with Ctrl+C. Use stdio for live comparisons and Git commands.
+Call `get_review_summary` for counts and zero-based check indexes. Pass `{"index":0,"kind":"diff"}` to `get_visual_diff` for the first image. Choose `base`, `head`, or `diff`. The server holds one snapshot in memory. Restart it to load another report or rotate the token. Stop it with Ctrl+C. Both tools declare [read-only hints](#tool-annotations). Use stdio for live comparisons and Git commands.
 
 [Back to the guides](../README.md#guides)

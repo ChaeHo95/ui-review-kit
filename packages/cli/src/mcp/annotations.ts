@@ -14,7 +14,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
  * `CHECK_TOOL` without a review of `destructiveHint`.
  */
 
-/** Reads one saved PNG from an earlier run. */
+/** Reads a saved PNG or the summary of a saved report. The `mcp-http` tools use it too. */
 export const SAVED_IMAGE_TOOL: ToolAnnotations = {
   readOnlyHint: true,
   destructiveHint: false,

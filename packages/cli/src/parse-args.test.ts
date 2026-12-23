@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CliUsageError, parseCliArgs } from './parse-args.js';
+import { CliUsageError, parseCliArgs, parseColorScheme } from './parse-args.js';
 
 describe('parseCliArgs', () => {
   it('reads --color-scheme for inspect and compare and rejects other values', () => {
@@ -16,6 +16,14 @@ describe('parseCliArgs', () => {
       expect(() => parseCliArgs([...args, '--color-scheme', 'sepia', '--no-config'])).toThrow(
         /"--color-scheme" must be "light" or "dark"/,
       );
+    }
+  });
+
+  it('shares the --color-scheme check with audit and scenario', () => {
+    expect(parseColorScheme('light')).toBe('light');
+    expect(parseColorScheme('dark')).toBe('dark');
+    for (const value of ['sepia', 'Dark', '']) {
+      expect(() => parseColorScheme(value)).toThrow(CliUsageError);
     }
   });
 

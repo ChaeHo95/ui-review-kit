@@ -71,6 +71,12 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       );
       return;
     }
+    if (req.url === '/scheme') {
+      res.end(
+        '<!doctype html><html lang="en"><title>Scheme</title><style>p{color:#000;background:#fff}@media (prefers-color-scheme: dark){p{color:#777;background:#888}}</style><main><h1>Scheme</h1><p>Readable text for the contrast check.</p></main></html>',
+      );
+      return;
+    }
     if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
     if (req.url === '/hidden-copy') {
       res.end(
@@ -281,6 +287,36 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       ['/', ['--storage-state', 'private-fixture'], /state/i],
     ])
       assert.match((await invoke(url, flags, 2)).error, hint);
+  }
+  if (!process.argv[2] || process.argv.includes('color-scheme')) {
+    const desktop = ['--viewports', 'desktop'];
+    const strict = [...desktop, '--fail-on', 'accessibility'];
+    const contrast = (report) =>
+      report.checks[0].accessibility.violations.some((rule) => rule.id === 'color-contrast');
+    const light = await invoke('/scheme', strict, 0);
+    assert.equal(contrast(light), false);
+    assert.equal('colorScheme' in light, false);
+    const dark = await invoke('/scheme', [...strict, '--color-scheme', 'dark'], 1);
+    assert.equal(contrast(dark), true);
+    assert.equal(dark.colorScheme, 'dark');
+    assert.match(
+      (await invoke('/scheme', [...desktop, '--color-scheme', 'sepia'], 2)).error,
+      /color-scheme/,
+    );
+    const config = path.join(cwd, 'ui-review-kit.config.json');
+    try {
+      // The audit reads this one key and leaves the rest of the file unchecked.
+      writeFileSync(config, JSON.stringify({ colorScheme: 'dark', storageState: 'missing.json' }));
+      assert.equal(contrast(await invoke('/scheme', strict, 1)), true);
+      assert.equal(
+        contrast(await invoke('/scheme', [...strict, '--color-scheme', 'light'], 0)),
+        false,
+      );
+      writeFileSync(config, JSON.stringify({ colorScheme: 'sepia' }));
+      assert.match((await invoke('/scheme', desktop, 2)).error, /colorScheme/);
+    } finally {
+      rmSync(config, { force: true });
+    }
   }
   await invoke('/denied', [], 2);
   await invoke('/', ['--fail-on', 'wrong'], 2);

@@ -8,6 +8,7 @@ import {
   ConfigError,
   DEFAULT_CONFIG_FILENAME,
   loadConfigFile,
+  readConfigColorScheme,
 } from './config.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
@@ -462,6 +463,23 @@ describe('config file loading and CLI merging', () => {
     });
     writeFileSync(file, JSON.stringify({ ...config, colorScheme: 'sepia' }));
     expect(() => parseCliArgs([], { cwd: dir })).toThrow(/"colorScheme" must be "light" or "dark"/);
+  });
+
+  it('reads only colorScheme for commands that ignore the rest of the config', () => {
+    const dir = createTempDir();
+    const file = path.join(dir, DEFAULT_CONFIG_FILENAME);
+    expect(readConfigColorScheme(dir)).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ base: 'http://localhost:3000' }));
+    expect(readConfigColorScheme(dir)).toBeUndefined();
+    // Other keys stay unchecked, so a stale state path cannot stop an audit.
+    writeFileSync(file, JSON.stringify({ colorScheme: 'dark', storageState: 'missing.json' }));
+    expect(readConfigColorScheme(dir)).toBe('dark');
+    writeFileSync(file, JSON.stringify({ colorScheme: 'sepia' }));
+    expect(() => readConfigColorScheme(dir)).toThrow(/"colorScheme" must be "light" or "dark"/);
+    for (const text of ['{', '[]', 'null']) {
+      writeFileSync(file, text);
+      expect(() => readConfigColorScheme(dir)).toThrow(ConfigError);
+    }
   });
 
   it('supports crawl, maxRoutes, and baseRef worktree options in config and rejects baseRef + base/head conflict', () => {

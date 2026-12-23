@@ -257,7 +257,7 @@ function mergeHeaders(
   };
 }
 
-function parseColorScheme(value: string): 'light' | 'dark' {
+export function parseColorScheme(value: string): 'light' | 'dark' {
   if (value !== 'light' && value !== 'dark') {
     throw new CliUsageError('Flag "--color-scheme" must be "light" or "dark".');
   }

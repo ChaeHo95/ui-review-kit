@@ -13,7 +13,7 @@ Check a web page for layout problems, console errors, and failed requests in Chr
 Use Node.js 20 or later and pnpm. In your project, install the CLI and Chromium. Replace the URL with your app's address.
 
 ```bash
-pnpm add -D ui-review-kit@0.8.0
+pnpm add -D ui-review-kit@0.9.0
 pnpm exec urk --version
 pnpm dlx playwright@1.66.1 install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /

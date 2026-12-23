@@ -1,8 +1,16 @@
 # Choose a version
 
-## Upgrade to 0.8.0
+## Upgrade to 0.9.0
 
-Run `pnpm add -D ui-review-kit@0.8.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.7` keep the 0.7 line. Change the pin to `v0.8` to move.
+Run `pnpm add -D ui-review-kit@0.9.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.
+
+The `audit` and `scenario` commands now accept [`--color-scheme dark`](checks.md). An audit then runs the axe rules, including color contrast, on the dark theme. Both commands read `colorScheme` from `ui-review-kit.config.json` in the working directory and ignore every other key. They now stop with exit code 2 when that file is not a JSON object or holds another `colorScheme` value. The `v0.9` action adds the optional [`color-scheme` input](ci.md#add-a-github-actions-step).
+
+The bundled agent guide is about 40% shorter. It keeps the check loop, the tool choice, the exit codes and the error codes. The role review steps and the design review procedure moved to the [agent reference](agents.md). The [source helper scope](agents.md#source-evidence-helper-scope-and-boundaries) is now fixed: the helper code is unchanged, and it gains no new parsers or syntax.
+
+A [live demo report](https://chaeho95.github.io/ui-review-kit/) shows the offline viewer in a browser. The build now fails when the viewer template exceeds 300 KiB, and the CLI source moved into smaller modules. Neither change affects commands, output or tool responses.
+
+## Changes in 0.8.0
 
 Pages still render their light theme by default. Add [`--color-scheme dark`](checks.md), the `colorScheme` config key or the `colorScheme` tool field to capture the dark theme, and use a separate output directory for each scheme.
 

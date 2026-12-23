@@ -8,6 +8,8 @@ The crawler no longer follows links to sign-out or destructive paths such as `/l
 
 A check now lists a [capture warning](checks.md) when the page opens a native dialog, opens a new tab or window, or receives HTTP 401 or 403 on its own requests. Warnings do not change the exit code.
 
+A scenario plan accepts four more [step kinds](auth.md#compare-roles-and-interactions): `hidden`, `hover`, `fill` and `press`. Plans with `click` and `visible` steps run as before. A plan may now end with `hidden` steps after its last `visible` step.
+
 ## Upgrade to 0.9.0
 
 Run `pnpm add -D ui-review-kit@0.9.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.

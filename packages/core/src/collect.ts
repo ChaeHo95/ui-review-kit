@@ -29,12 +29,26 @@ const SCROLL_MAX_STEPS = 60;
 const SCROLL_PAUSE_MS = 100;
 const DRIFT_CHECK_GAP_MS = 250;
 
+/**
+ * One ordered step before capture. `visible` and `hidden` wait for a state and change nothing.
+ * The others act on the page. A `fill` value never reaches a result, a warning or an error.
+ */
+export type ScenarioStep =
+  | { action: 'click' | 'visible' | 'hidden' | 'hover'; selector: string }
+  | { action: 'fill'; selector: string; value: string }
+  | { action: 'press'; key: string; selector?: string };
+
+const isStateStep = (
+  step: ScenarioStep,
+): step is { action: 'visible' | 'hidden'; selector: string } =>
+  step.action === 'visible' || step.action === 'hidden';
+
 export class ScenarioStepError extends Error {
   constructor(
     readonly failure: {
       side: 'base' | 'head';
       step: number;
-      action: 'click' | 'visible';
+      action: ScenarioStep['action'];
       reason: 'TIMEOUT' | 'WRONG_ORIGIN' | 'STEP_FAILED';
     },
   ) {
@@ -44,7 +58,7 @@ export class ScenarioStepError extends Error {
 
 export type CollectPageOptions = {
   side?: 'base' | 'head';
-  steps?: { action: 'click' | 'visible'; selector: string }[];
+  steps?: ScenarioStep[];
   mask?: string[];
   /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
   scrollPage?: boolean;
@@ -331,12 +345,20 @@ export async function collectPageSnapshot(
           reason,
         });
       if (remaining <= 0) throw failed('TIMEOUT');
-      if (step.action === 'click' && new URL(page.url()).origin !== new URL(targetUrl).origin)
+      // A step that acts on the page must not run on a sign-in page of another origin.
+      if (!isStateStep(step) && new URL(page.url()).origin !== new URL(targetUrl).origin)
         throw failed('WRONG_ORIGIN');
       try {
-        const element = page.locator('css=' + step.selector);
-        if (step.action === 'click') await element.click({ timeout: remaining });
-        else await element.waitFor({ state: 'visible', timeout: remaining });
+        const element =
+          step.selector === undefined ? undefined : page.locator('css=' + step.selector);
+        const timeout = { timeout: remaining };
+        if (step.action === 'press') {
+          if (element) await element.press(step.key, timeout);
+          else await page.keyboard.press(step.key);
+        } else if (step.action === 'click') await element?.click(timeout);
+        else if (step.action === 'hover') await element?.hover(timeout);
+        else if (step.action === 'fill') await element?.fill(step.value, timeout);
+        else await element?.waitFor({ state: step.action, ...timeout });
       } catch (error) {
         throw failed(
           error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'STEP_FAILED',
@@ -637,16 +659,22 @@ export async function collectPageSnapshot(
       throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
     });
 
-    const finalStep = options.steps?.at(-1);
-    if (finalStep?.action === 'visible') {
-      const confirmed = await page
-        .locator('css=' + finalStep.selector)
-        .isVisible()
-        .catch(() => false);
+    // The states asserted after the last action must still hold once the capture is done.
+    const steps = options.steps ?? [];
+    let lastAction = steps.length - 1;
+    while (lastAction >= 0 && isStateStep(steps[lastAction] as ScenarioStep)) lastAction -= 1;
+    for (const step of steps.slice(lastAction + 1).filter(isStateStep)) {
+      const element = page.locator('css=' + step.selector);
+      const confirmed = await (
+        step.action === 'visible' ? element.isVisible() : element.isHidden()
+      ).catch(() => false);
       if (!confirmed) {
         captureWarnings.push(
-          'The final visible step could not be confirmed after capture. Verify the expected role in the screenshot and rerun the scenario.',
+          step.action === 'visible'
+            ? 'The final visible step could not be confirmed after capture. Verify the expected role in the screenshot and rerun the scenario.'
+            : 'A final hidden step could not be confirmed after capture. An element that must stay hidden appeared. Verify the screenshot and rerun the scenario.',
         );
+        break;
       }
     }
 

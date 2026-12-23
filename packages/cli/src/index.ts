@@ -57,7 +57,7 @@ export function formatHelp(): string {
     '  audit <url>              Check accessibility with axe and review design observations.',
     '  mcp-http FILE --port N   Share a saved report on loopback. Set UI_REVIEW_KIT_MCP_TOKEN.',
     '  history FILE FILE ...    Compare saved reports in argument order and print JSON trends.',
-    '  scenario FILE --out DIR  Compare roles and ordered click or visible steps. Returns JSON.',
+    '  scenario FILE --out DIR  Compare roles after ordered steps (click, fill, press, hover, visible, hidden). Returns JSON.',
     '  inspect <url>            Inspect a single running URL without a base server',
     '  mcp                      Start the STDIO MCP server (inspect_url, compare_urls, compare_git_ref, get_visual_diff)',
     '                           UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES sets the image frame limit (default 10485760).',

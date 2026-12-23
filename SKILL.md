@@ -126,6 +126,24 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Retry 
 
 Use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan for role-specific interactions. The [role review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#review-sign-in-and-role-specific-screens) describe the full procedure.
 
+Run `pnpm exec urk scenario plan.json --out DIR`. A plan has `base`, `head`, `route`, `viewport` and `roles`. Each role has a `name`, an optional `storageState` path and ordered `steps`:
+
+```json
+{
+  "name": "member",
+  "storageState": "member.json",
+  "steps": [
+    { "action": "click", "selector": "#open-settings" },
+    { "action": "visible", "selector": "dialog[open]" },
+    { "action": "press", "key": "Escape" },
+    { "action": "hidden", "selector": "dialog[open]" },
+    { "action": "visible", "selector": "#workspace" }
+  ]
+}
+```
+
+Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visible` and `hidden`. Use `hidden` for a control that a role must not see.
+
 Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP and pass `--no-config` to the CLI.
 
 Confirm the role with a visible element unique to the expected screen. A sign-in form can return HTTP 200 at the requested URL, so end each role's plan with a `visible` step and inspect the screenshot. Read `captureWarnings` even on exit 0, including HTTP 401 or 403 after a click and hash route warnings. For a failed scenario, read `failure.side`, `failure.step` and `failure.hint`. If a fixture is missing or the final screen is unconfirmed, report that row as unverified. Never substitute a different role.

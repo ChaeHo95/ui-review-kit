@@ -10,10 +10,18 @@ const url = z.url({ protocol: /^https?$/ }).refine((value) => {
   const u = new URL(value);
   return !u.username && !u.password;
 });
-const step = z.strictObject({
-  action: z.enum(['click', 'visible']),
-  selector: z.string().trim().min(1).max(512),
-});
+const selector = z.string().trim().min(1).max(512);
+// `visible` and `hidden` assert a state. The other steps act on the page before capture.
+const step = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.enum(['click', 'visible', 'hidden', 'hover']), selector }),
+  z.strictObject({ action: z.literal('fill'), selector, value: z.string().max(512) }),
+  z.strictObject({
+    action: z.literal('press'),
+    // A key name such as Escape, Tab or Enter, with optional modifiers such as Shift+Tab.
+    key: z.string().regex(/^(?:(?:Shift|Control|Alt|Meta)\+)*[A-Za-z0-9]{1,16}$/),
+    selector: selector.optional(),
+  }),
+]);
 const role = z.strictObject({
   name: z
     .string()
@@ -120,7 +128,16 @@ export async function runScenario(
         runReviewFn: async (options) => {
           try {
             const report = await (io.runReviewFn ?? runReview)({ ...options, steps: role.steps });
-            if (role.steps.at(-1)?.action !== 'visible') {
+            // The screen is confirmed when a visible step follows the last step that acts.
+            const isState = (item: (typeof role.steps)[number]) =>
+              item.action === 'visible' || item.action === 'hidden';
+            let lastAction = role.steps.length - 1;
+            while (
+              lastAction >= 0 &&
+              isState(role.steps[lastAction] as (typeof role.steps)[number])
+            )
+              lastAction -= 1;
+            if (!role.steps.slice(lastAction + 1).some((item) => item.action === 'visible')) {
               for (const result of report.results) {
                 result.captureWarnings = [
                   ...(result.captureWarnings ?? []),
@@ -145,10 +162,11 @@ export async function runScenario(
               ...failure,
               hint: {
                 TIMEOUT: role.storageState
-                  ? 'Confirm the test state still covers both builds. Check the expected screen and selector before you rerun this role.'
-                  : 'Check the expected screen and selector in a fresh browser context before you rerun this role.',
+                  ? 'Confirm the test state still covers both builds. Check the expected screen and selector before you rerun this role. If an overlay covers the element, close it with an earlier step.'
+                  : 'Check the expected screen and selector in a fresh browser context before you rerun this role. If an overlay covers the element, close it with an earlier step.',
                 WRONG_ORIGIN: 'Check the sign-in redirect and renew the test state for this build.',
-                STEP_FAILED: 'Check that the CSS selector is valid and matches one element.',
+                STEP_FAILED:
+                  'Check that the CSS selector is valid and matches one element, and that a press step names a real key.',
               }[failure.reason],
             },
           }

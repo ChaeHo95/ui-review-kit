@@ -158,6 +158,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor >= 9)
                 ? ['color-scheme']
                 : []),
+              ...(fixture === 'e2e-scenario.mjs' &&
+              (major > 0 || minor > 9 || (minor === 9 && patch >= 1))
+                ? ['overlay-steps']
+                : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

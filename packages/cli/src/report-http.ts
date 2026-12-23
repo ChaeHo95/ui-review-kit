@@ -8,6 +8,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import type { CliIo } from './index.js';
 import { comparisonSchema } from './history.js';
+import { SAVED_IMAGE_TOOL } from './mcp/annotations.js';
 
 const prefix = 'data:image/png;base64,';
 const png = z
@@ -70,13 +71,18 @@ export function reportServer(filename: string, token: string, version: string) {
     const server = new McpServer({ name: 'ui-review-kit-report', version });
     server.registerTool(
       'get_review_summary',
-      { description: 'List the saved checks and their zero-based image indexes.', inputSchema: {} },
+      {
+        description: 'List the saved checks and their zero-based image indexes.',
+        annotations: SAVED_IMAGE_TOOL,
+        inputSchema: {},
+      },
       async () => ({ content: [{ type: 'text', text }] }),
     );
     server.registerTool(
       'get_visual_diff',
       {
         description: 'Read a saved base, head or diff image by check index.',
+        annotations: SAVED_IMAGE_TOOL,
         inputSchema: {
           index: z.number().int().nonnegative(),
           kind: z.enum(['base', 'head', 'diff']),

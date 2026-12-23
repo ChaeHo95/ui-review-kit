@@ -1,5 +1,11 @@
 # Choose a version
 
+## Changes after 0.10.2
+
+These changes are on `main` and are not in a published version yet.
+
+The two tools of the [shared report server](agents.md#share-a-read-only-report), `get_review_summary` and `get_visual_diff`, now state all four [annotation hints](agents.md#tool-annotations). They declare `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true` and `openWorldHint: false`. Version 0.10.2 left the hints out, so a client could fall back to the protocol defaults and treat these tools as destructive. Your client may now ask for approval less often when an agent calls them. Tool names, inputs and responses are unchanged, and so are the hints of the four stdio tools.
+
 ## Upgrade to 0.10.2
 
 Run `pnpm add -D ui-review-kit@0.10.2` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. This patch keeps every contract of 0.10.1: the exit codes, report schema `0.1`, the four MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.

@@ -13,6 +13,8 @@ pnpm exec ui-review-kit --base http://127.0.0.1:4173 --head http://127.0.0.1:417
 
 Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside version control. A comparison uses one state for both builds. If each environment needs its own state, inspect them separately. Keep role-specific reports private.
 
+A state file holds cookies and `localStorage` for each origin. It does not hold `sessionStorage`, so an app that keeps its token there starts signed out. Use a header for such an app, or keep the token in a cookie or `localStorage` in the test environment. A file that is empty, cut off or not a saved browser state stops the run with `INVALID_ARGS` before the browser starts. A state with expired cookies still loads. The page then renders signed out, which the landmark check and the HTTP 401 or 403 warning show.
+
 Check `captureWarnings` and the screenshot even when the policy passes. After a click, check the HTTP 401 or 403 warning for the main document that opened. An iframe response does not set this warning. The destination check compares the origin, path and hash routes that start with `#/` or `#!/`. A move from `#/workspace` to `#/sign-in` triggers a warning. Ordinary anchors, query strings and a trailing slash do not trigger it. Two identical sign-in screens can pass a comparison. A page whose own requests return HTTP 401 or 403 also lists a warning, because an expired session often leaves the document at HTTP 200. A warning alone does not change the exit code. If you see `Head only` for a member after a click, compare that member's screenshots and check the destination in the new build. A guest who sees the expected screen cannot confirm member access.
 
 ## Keep credentials out of reports

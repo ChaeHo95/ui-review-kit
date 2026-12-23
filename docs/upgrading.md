@@ -12,6 +12,8 @@ A scenario plan accepts four more [step kinds](auth.md#compare-roles-and-interac
 
 The layout check now reports an open dialog whose content runs past the right edge of the viewport as a [horizontal overflow](checks.md). A page that passed with such a dialog open, for example on a mobile viewport, now fails the default policy.
 
+A storage state file that is empty, cut off or not a saved browser state now stops a check before the browser starts. The error names the file and has the code `INVALID_ARGS`. It used the code `RUNTIME_ERROR` before.
+
 ## Upgrade to 0.9.0
 
 Run `pnpm add -D ui-review-kit@0.9.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.

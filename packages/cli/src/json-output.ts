@@ -545,6 +545,18 @@ export function classifyCliError(error: unknown): AgentJsonError {
     };
   }
 
+  if (message.startsWith('Storage state file ')) {
+    return {
+      ok: false,
+      exitCode: 2,
+      error: {
+        code: 'INVALID_ARGS',
+        message,
+        hint: 'Sign in with the test account again, save the state with Playwright storageState() and pass that file. Omit the storage state to check the page as a guest.',
+      },
+    };
+  }
+
   // The page loaded, so the servers are fine: the hint points at the page itself.
   if (message.startsWith('Failed to capture ')) {
     return {

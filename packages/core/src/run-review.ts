@@ -1,4 +1,5 @@
 import {
+  assertStorageState,
   collectPageSnapshot,
   launchReviewBrowser,
   normalizeRoute,
@@ -57,6 +58,7 @@ type ReviewTask = {
 export async function runReview(options: RunReviewOptions): Promise<ReviewReport> {
   const validatedBaseUrl = validateTargetUrl(options.baseUrl, 'base');
   const validatedHeadUrl = validateTargetUrl(options.headUrl, 'head');
+  assertStorageState(options.storageState);
 
   const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
     normalizeRoute,

@@ -104,6 +104,8 @@ pnpm run test:e2e
 pnpm --filter ui-review-kit pack --dry-run
 ```
 
+`pnpm install` sets up three Git hooks. The pre-commit hook runs ESLint and Prettier on staged files. The commit-msg hook checks the message format in the guidelines. The pre-push hook runs `pnpm run check`. If a hook does not run, restore the hook path with `node scripts/prepare.mjs`. `pnpm run check` reports a wrong hook path in a local checkout.
+
 To [report a bug](https://github.com/chaeho95/ui-review-kit/issues/new), include the CLI version, operating system, Node.js version, a minimal reproduction and the expected and actual results. Replace private URLs and account data with test values. Keep authentication files, headers and private screenshots out of public issues. Review reports before you attach them.
 
 [Back to the guides](../README.md#guides)

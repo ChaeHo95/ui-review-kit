@@ -53,6 +53,12 @@ The source test traces aliases and cycles. Check the active theme and [CSS fallb
 
 A quiet network can precede the final render. Follow [Playwright's guidance on readiness](https://playwright.dev/docs/api/class-page#page-wait-for-load-state) and check [image decoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode) before capture. For more examples, see the [study of visual test instability](https://www.sciencedirect.com/science/article/abs/pii/S0164121226000609).
 
+## Source evidence helper scope and boundaries
+
+The scope of `scripts/design-evidence.mjs` is frozen. Fix defects inside the [supported scope](agents.md#source-evidence-helper-scope-and-boundaries), and keep the parser list and the syntax it reads as they are. The helper reads CSS custom properties in `.css`, `.scss` and `.less` files, static JSX through TypeScript 5, 6 or 7, relative named re-exports and an `export *` statement with one providing module.
+
+Decline requests for `tsconfig` path aliases, bundler plugins, `export * as` namespaces, Sass or Less evaluation, CSS-in-JS, Vue or Svelte parsing, and specificity or shorthand modeling. Those cases belong to the browser capture, where the CLI and MCP tools record what the page renders. Add a new runtime check in `packages/core` when a review needs more evidence.
+
 ## Check large reports
 
 Run `node scripts/e2e-viewer.mjs --large` after the build. The CLI compares 100 local routes at two viewport sizes. The test checks all 200 entries, opens the report offline and exercises keyboard navigation and route selection. It prints the HTML size in bytes and the elapsed time through capture and file reads. Viewer interaction time is separate from this measurement.

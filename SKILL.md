@@ -15,7 +15,7 @@ Follow this loop for every check.
 4. Fix the app.
 5. Repeat the same check in a new output directory so the first evidence stays available.
 
-This guide matches version 0.10.0. The [agent reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) covers client setup, desktop clients, the source helper rules and the policy format.
+This guide matches version 0.10.1. The [agent reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) covers client setup, desktop clients, the source helper rules and the policy format.
 
 For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md#compare-report-history), run `pnpm exec urk history old/report.json new/report.json` and check coverage changes before you interpret the totals. For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#share-a-read-only-report), call `get_review_summary` first, then request one image by index with `get_visual_diff`.
 
@@ -43,20 +43,20 @@ Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for cont
 }
 ```
 
-Without an MCP connection, run the matching command in a terminal. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.10.0`.
+Without an MCP connection, run the matching command in a terminal. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.10.1`.
 
 ```bash
 # One server
-pnpm dlx ui-review-kit@0.10.0 inspect http://127.0.0.1:3000 \
+pnpm dlx ui-review-kit@0.10.1 inspect http://127.0.0.1:3000 \
   --routes /pricing --viewports mobile --out .ui-review-kit/pricing --json
 
 # Two servers
-pnpm dlx ui-review-kit@0.10.0 \
+pnpm dlx ui-review-kit@0.10.1 \
   --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 \
   --routes /pricing --no-open --json
 
 # The working tree against a local Git ref
-pnpm dlx ui-review-kit@0.10.0 \
+pnpm dlx ui-review-kit@0.10.1 \
   --base-ref main \
   --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
   --routes /pricing --no-open --json
@@ -119,7 +119,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Retry 
 | `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                              |
 | `SERVER_START_FAILED` | Read the server output. Check the Git ref, port and readiness path. Use `--base-setup-cmd` for base dependencies.    |
 | `CONFIG_ERROR`        | Check JSON keys and types. Use `--no-config` to isolate CLI options.                                                 |
-| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.10.0 --help`. For a storage state file, save the state again. |
+| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.10.1 --help`. For a storage state file, save the state again. |
 | `RUNTIME_ERROR`       | Read the hint. `Failed to capture` means a web font or script never finished: check the page or raise `--timeout`.   |
 
 ## Review sign-in and role-specific screens

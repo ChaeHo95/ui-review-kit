@@ -6,7 +6,7 @@
 
 Check a web page for layout problems, console errors, and failed requests in Chromium. Compare two builds to see which pixels changed on desktop and mobile, then open the results in an offline HTML report.
 
-[**Run the demo**](https://github.com/chaeho95/ui-review-kit/blob/main/docs/development.md) | [**Browse the guides**](https://github.com/chaeho95/ui-review-kit#guides) | [**Report an issue**](https://github.com/chaeho95/ui-review-kit/issues/new)
+[**Open the live demo report**](https://chaeho95.github.io/ui-review-kit/) | [**Run the demo**](https://github.com/chaeho95/ui-review-kit/blob/main/docs/development.md) | [**Browse the guides**](https://github.com/chaeho95/ui-review-kit#guides) | [**Report an issue**](https://github.com/chaeho95/ui-review-kit/issues/new)
 
 ## Check a running app
 

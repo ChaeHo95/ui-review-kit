@@ -29,6 +29,12 @@ const PAGES = {
     '<body><img id="signed" width="10" height="10"><img id="inline" width="10" height="10">' +
     '<script>signed.src="/missing.png?signature="+Math.random()+"#part";' +
     'inline.src="data:image/png;base64,"+"A".repeat(400)</script></body>',
+  '/dialogs':
+    '<body><h1>Dialogs</h1><script>alert("notice");document.title=String(confirm("continue?"))</script></body>',
+  '/opens':
+    '<body><a id="tab" href="/text" target="_blank">tab</a><button id="win" onclick="window.open(\'/text\')">window</button></body>',
+  '/denied':
+    '<body><h1>App shell</h1><script>fetch("/api/denied");fetch("/api/denied?again");fetch("/api/forbidden")</script></body>',
   '/tall': '<style>body{margin:0;height:13000px}</style><body>finite</body>',
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
@@ -143,6 +149,13 @@ function startServer(maskVariant) {
           ? '<!doctype html><main>Member</main><a href="/basic-next">next</a><script>fetch("/basic-data")</script>'
           : '{"ok":true}',
       );
+      return;
+    }
+    if (pathname === '/api/denied' || pathname === '/api/forbidden') {
+      response.writeHead(pathname === '/api/denied' ? 401 : 403, {
+        'content-type': 'application/json',
+      });
+      response.end('{"error":"denied"}');
       return;
     }
     if (pathname === '/unread') {
@@ -503,6 +516,37 @@ try {
     ['Broken image: /missing.png', 'Broken image: data:image/png;base64'],
   );
   assert.equal(broken.summary.newLayoutIssues, 0);
+
+  // Native dialogs are dismissed and reported, so a confirm that was answered Cancel is visible.
+  const dialogs = await collectPageSnapshot(browser, `${origin}/dialogs`, viewport, 15000);
+  assert.deepEqual(dialogs.captureWarnings, [
+    'The page opened 2 native dialogs (alert, confirm). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.',
+  ]);
+  // A new tab or window is reported because only the original page is captured.
+  const opens = await collectPageSnapshot(browser, `${origin}/opens`, viewport, 15000, {
+    steps: [
+      { action: 'click', selector: '#tab' },
+      { action: 'click', selector: '#win' },
+    ],
+  });
+  assert.deepEqual(opens.captureWarnings, [
+    'The page opened 2 new tabs or windows. Only the original page was captured.',
+  ]);
+  assert.deepEqual(
+    browser.contexts().map((context) => context.pages().length),
+    [],
+  );
+  // Requests that the server refused for sign-in reasons are reported even when both builds match.
+  const refused = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/denied'],
+    viewports: [viewport],
+  });
+  assert.equal(refused.summary.status, 'pass');
+  assert.deepEqual(refused.results[0].captureWarnings, [
+    'Requests from the page returned HTTP 401 or 403 on 2 paths. Confirm the sign-in state and role before you accept the result.',
+  ]);
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(

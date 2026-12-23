@@ -221,8 +221,21 @@ export async function collectPageSnapshot(
   let skippedJsonBodies = 0;
   const pendingNetworkTasks: Array<Promise<void>> = [];
 
+  // A native dialog blocks the page until it is answered. Dismissing it is what the browser
+  // context does on its own; the listener only adds the record.
+  const dialogKinds: string[] = [];
+  let openedPages = 0;
+  const refusedPaths = new Set<string>();
+
   try {
     const page = await context.newPage();
+    page.on('dialog', (dialog) => {
+      if (dialog.type() !== 'beforeunload') dialogKinds.push(dialog.type());
+      void dialog.dismiss().catch(() => undefined);
+    });
+    context.on('page', (opened) => {
+      if (opened !== page) openedPages += 1;
+    });
 
     page.on('console', (msg) => {
       const type = msg.type();
@@ -278,6 +291,7 @@ export async function collectPageSnapshot(
           pathname = request.url();
         }
 
+        if (response.status() === 401 || response.status() === 403) refusedPaths.add(pathname);
         const headers = response.headers();
         const contentType = headers['content-type'];
         const responseKeys = await parseJsonResponseKeys(response, contentType);
@@ -675,6 +689,23 @@ export async function collectPageSnapshot(
       );
     }
     await Promise.allSettled(pendingNetworkTasks);
+    if (dialogKinds.length > 0) {
+      const kinds = [...new Set(dialogKinds)].join(', ');
+      captureWarnings.push(
+        `The page opened ${dialogKinds.length === 1 ? '1 native dialog' : `${dialogKinds.length} native dialogs`} (${kinds}). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.`,
+      );
+    }
+    if (openedPages > 0) {
+      captureWarnings.push(
+        `The page opened ${openedPages === 1 ? '1 new tab or window' : `${openedPages} new tabs or windows`}. Only the original page was captured.`,
+      );
+    }
+    // Both builds can show the same signed-out shell, so equal failures would pass a comparison.
+    if (refusedPaths.size > 0) {
+      captureWarnings.push(
+        `Requests from the page returned HTTP 401 or 403 on ${refusedPaths.size === 1 ? '1 path' : `${refusedPaths.size} paths`}. Confirm the sign-in state and role before you accept the result.`,
+      );
+    }
     if (skippedJsonBodies > 0)
       captureWarnings.push(
         `JSON responses without a readable top-level object: ${skippedJsonBodies}. Key checks skipped for the affected groups. Check the response format and timing. HTTP status checks still apply.`,

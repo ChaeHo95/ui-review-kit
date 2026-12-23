@@ -37,7 +37,7 @@ pnpm run build:demo-report
 
 The script starts both demo variants, compares `/` and `/pricing` on desktop and mobile, and writes `.demo-pages/index.html`. It prints the file size in bytes. It stops when the page lacks one of the demo findings or contains a path from the build machine. Pass `--out` after the script path to write to another directory. Git ignores `.demo-pages/`.
 
-The Pages workflow publishes the page from `main` when the viewer, the core package, the CLI, the demo app, the script or the workflow changes. It also runs for a published release and on manual start. It does not run for pull requests.
+The Pages workflow publishes the page from `main` when the viewer, the core package, the CLI, the demo app, the script or the workflow changes. It also runs on manual start. It does not run for pull requests or releases: the merge that sets a release version already publishes that commit.
 
 ## Check rendering changes
 

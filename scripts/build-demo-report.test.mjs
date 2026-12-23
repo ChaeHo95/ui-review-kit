@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkDemoPage } from './build-demo-report.mjs';
 
@@ -49,4 +50,16 @@ test('rejects local paths outside screenshot data', () => {
 test('rejects a page without report data or without the expected findings', () => {
   assert.throws(() => checkDemoPage('<!doctype html><div id="root"></div></html>', []), /embed/);
   assert.throws(() => checkDemoPage(page({ status: 'pass' }), []));
+});
+
+test('the Pages workflow starts only from main or by hand', () => {
+  const workflow = readFileSync('.github/workflows/pages.yml', 'utf8');
+  const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+  // A release made with the workflow token starts no workflow, and the Pages environment
+  // accepts the default branch only. A release trigger would never deploy.
+  assert.deepEqual(
+    [...triggers.matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch', 'push'],
+  );
+  assert.match(triggers, /branches:\n\s+- main\n/);
 });

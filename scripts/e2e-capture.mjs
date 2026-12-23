@@ -47,6 +47,18 @@ const PAGES = {
   '/wide-dialog':
     '<body style="margin:0"><p>Page</p><div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,.4)">' +
     '<div id="sheet" style="position:fixed;top:40px;left:20px;width:600px;height:200px;background:#fff"><button id="close" style="position:absolute;right:8px">Close</button></div></div></body>',
+  '/left-dialog':
+    '<body style="margin:0"><p>Page</p><div role="dialog" id="shifted" style="position:fixed;top:40px;left:-80px;width:300px;height:200px;background:#fff"><button>Close</button></div></body>',
+  '/tall-dialog':
+    '<body style="margin:0"><p>Page</p><div role="dialog" aria-modal="true" id="tall" style="position:fixed;top:40px;left:20px;width:300px;height:1100px;overflow:visible;background:#fff"><button style="position:absolute;bottom:8px">Confirm</button></div></body>',
+  // None of these hides a control: two closed panels wait off screen, one modal scrolls inside,
+  // and one dialog sits in the page flow where the document scrolls to its end.
+  '/quiet-dialogs':
+    '<body style="margin:0"><p>Page</p>' +
+    '<div role="dialog" style="position:fixed;top:0;left:-320px;width:320px;height:100px">closed drawer</div>' +
+    '<div role="dialog" style="position:fixed;top:100%;left:0;width:300px;height:300px">closed sheet</div>' +
+    '<div role="dialog" aria-modal="true" style="position:fixed;top:40px;left:20px;width:300px;background:#fff"><div style="max-height:80vh;overflow-y:auto"><div style="height:1400px">long content</div></div></div>' +
+    '<div role="dialog" style="width:300px;height:1500px;background:#eee">in the page flow</div></body>',
   '/fit-dialog':
     '<body style="margin:0"><p>Page</p><dialog open style="position:fixed;top:40px;left:20px;width:300px;margin:0;padding:0">' +
     '<div style="overflow-x:auto"><table style="width:900px"><tr><td>wide table that scrolls inside</td></tr></table></div></dialog>' +
@@ -583,6 +595,29 @@ try {
     (await collectPageSnapshot(browser, `${origin}/fit-dialog`, phone, 15000)).layoutIssues,
     [],
   );
+
+  // A dialog pushed past the left edge is a layout issue. A fixed dialog cut off below the
+  // screen with no way to scroll is a capture warning, because the report has no type for it.
+  const leftDialog = await collectPageSnapshot(browser, `${origin}/left-dialog`, phone, 15000);
+  assert.deepEqual(leftDialog.layoutIssues, [
+    {
+      type: 'horizontal-overflow',
+      selector: 'div#shifted',
+      detail: 'Dialog content left edge (-80px) is outside the viewport width (375px)',
+    },
+  ]);
+  const tallDialog = await collectPageSnapshot(browser, `${origin}/tall-dialog`, phone, 15000);
+  assert.deepEqual(tallDialog.layoutIssues, []);
+  assert.deepEqual(tallDialog.captureWarnings, [
+    'An open dialog (div#tall) extends 328px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.',
+  ]);
+  const quiet = await collectPageSnapshot(browser, `${origin}/quiet-dialogs`, phone, 15000);
+  assert.deepEqual(quiet.layoutIssues, []);
+  assert.deepEqual(quiet.captureWarnings, []);
+  for (const route of ['/fit-dialog', '/wide-dialog']) {
+    const snapshot = await collectPageSnapshot(browser, origin + route, phone, 15000);
+    assert.deepEqual(snapshot.captureWarnings, []);
+  }
 
   // An expired cookie in the saved state is reported before the capture warnings of each check.
   const stateDir = mkdtempSync(path.join(tmpdir(), 'urk-cookie-'));

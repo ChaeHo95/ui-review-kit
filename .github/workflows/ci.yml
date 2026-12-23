@@ -52,6 +52,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA"
 
+      - name: Lint the pushed commit message
+        if: github.event_name == 'push'
+        run: pnpm exec commitlint --last
+
   windows-worktree:
     runs-on: windows-latest
     steps:

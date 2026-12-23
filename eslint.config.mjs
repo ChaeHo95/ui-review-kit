@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -12,9 +13,14 @@ export default tseslint.config(
       '**/coverage/**',
       '.pnpm-store/**',
       '.ui-review-kit/**',
+      '.demo-pages/**',
       'playwright-report/**',
       'test-results/**',
     ],
+  },
+  {
+    // A disable comment that silences nothing is stale, so it fails the run.
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -56,6 +62,15 @@ export default tseslint.config(
       globals: {
         ...globals.browser,
       },
+    },
+  },
+  {
+    // The viewer is the only React code. A hook called in a branch or a stale effect breaks it at run time.
+    files: ['packages/viewer/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
   eslintConfigPrettier,

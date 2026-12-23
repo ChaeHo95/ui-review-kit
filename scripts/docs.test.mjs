@@ -60,3 +60,24 @@ for (const file of files) {
     }
   });
 }
+
+// An agent that reads only the bundled guide must not have to guess a flag or a field name.
+test('SKILL.md names the sign-in, theme and scenario inputs an agent needs', () => {
+  const guide = read('SKILL.md');
+  for (const term of [
+    '--storage-state',
+    '--header',
+    '`storageState`',
+    '`headers`',
+    '--color-scheme dark',
+    '`colorScheme',
+    '"roles"',
+    '"viewport"',
+    '`TIMEOUT`',
+    '`STEP_FAILED`',
+    '`WRONG_ORIGIN`',
+    'results[].exitCode',
+  ]) {
+    assert.ok(guide.includes(term), 'SKILL.md does not mention ' + term);
+  }
+});

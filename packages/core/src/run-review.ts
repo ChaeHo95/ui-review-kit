@@ -38,6 +38,7 @@ export type RunReviewOptions = {
   visualMinRegionPixels?: number;
   mask?: string[];
   scrollPage?: boolean;
+  colorScheme?: 'light' | 'dark';
   storageState?: string;
   headers?: Record<string, string>;
   concurrency?: number;
@@ -70,6 +71,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     ...(options.steps?.length ? { steps: options.steps } : {}),
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
     ...(options.scrollPage ? { scrollPage: true } : {}),
+    ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
   };

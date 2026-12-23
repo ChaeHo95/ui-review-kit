@@ -258,8 +258,16 @@ describe('MCP server tools', () => {
         });
       }
 
+      for (const tool of [inspectTool, compareTool])
+        expect(tool?.inputSchema.properties).toMatchObject({
+          colorScheme: { type: 'string', enum: ['light', 'dark'] },
+        });
+
       const compareGitRefTool = result.tools.find((t) => t.name === 'compare_git_ref');
       expect(compareGitRefTool?.inputSchema.required).toEqual(['serveCmd']);
+      expect(compareGitRefTool?.inputSchema.properties).toMatchObject({
+        colorScheme: { type: 'string', enum: ['light', 'dark'] },
+      });
       expect(compareGitRefTool?.inputSchema.properties).toMatchObject({
         baseRef: expect.any(Object),
         serveCmd: expect.any(Object),

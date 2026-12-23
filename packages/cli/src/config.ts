@@ -24,6 +24,7 @@ export const ALLOWED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'routes',
   'crawl',
   'scrollPage',
+  'colorScheme',
   'maxRoutes',
   'viewports',
   'out',
@@ -51,6 +52,7 @@ export type ReviewConfig = {
   routes?: string[];
   crawl?: boolean;
   scrollPage?: boolean;
+  colorScheme?: 'light' | 'dark';
   maxRoutes?: number;
   viewports?: ViewportPreset[];
   out?: string;
@@ -174,6 +176,15 @@ function validateNonEmptyStringField(
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new ConfigError(
       `Invalid config file "${filePath}": "${field}" must be a non-empty string.`,
+    );
+  }
+  return value;
+}
+
+function validateColorSchemeField(value: unknown, filePath: string): 'light' | 'dark' {
+  if (value !== 'light' && value !== 'dark') {
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "colorScheme" must be "light" or "dark".`,
     );
   }
   return value;
@@ -347,6 +358,9 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
 
   if (hasOwn(record, 'scrollPage')) {
     config.scrollPage = validateBooleanField(record.scrollPage, 'scrollPage', filePath);
+  }
+  if (hasOwn(record, 'colorScheme')) {
+    config.colorScheme = validateColorSchemeField(record.colorScheme, filePath);
   }
   if (hasOwn(record, 'maxRoutes')) {
     config.maxRoutes = validatePositiveIntField(record.maxRoutes, 'maxRoutes', filePath);

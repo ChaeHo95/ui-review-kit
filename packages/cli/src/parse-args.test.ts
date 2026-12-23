@@ -2,6 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 
 describe('parseCliArgs', () => {
+  it('reads --color-scheme for inspect and compare and rejects other values', () => {
+    const url = 'http://localhost:3000';
+    for (const args of [
+      ['inspect', url],
+      ['--base', url, '--head', url],
+      ['--base-ref', 'main', '--serve-cmd', 'serve {port}'],
+    ]) {
+      expect(parseCliArgs([...args, '--color-scheme', 'dark', '--no-config'])).toMatchObject({
+        colorScheme: 'dark',
+      });
+      expect(parseCliArgs([...args, '--no-config'])).not.toHaveProperty('colorScheme');
+      expect(() => parseCliArgs([...args, '--color-scheme', 'sepia', '--no-config'])).toThrow(
+        /"--color-scheme" must be "light" or "dark"/,
+      );
+    }
+  });
+
   it('lets the --no- form override --crawl and --scroll-page for inspect and compare', () => {
     const url = 'http://localhost:3000';
     for (const args of [

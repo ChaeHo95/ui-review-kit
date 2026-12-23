@@ -451,6 +451,19 @@ describe('config file loading and CLI merging', () => {
     ).toThrow(CliUsageError);
   });
 
+  it('reads colorScheme from config, lets the flag override it and rejects other values', () => {
+    const dir = createTempDir();
+    const file = path.join(dir, DEFAULT_CONFIG_FILENAME);
+    const config = { base: 'http://localhost:3000', head: 'http://localhost:3001' };
+    writeFileSync(file, JSON.stringify({ ...config, colorScheme: 'dark' }));
+    expect(parseCliArgs([], { cwd: dir })).toMatchObject({ colorScheme: 'dark' });
+    expect(parseCliArgs(['--color-scheme', 'light'], { cwd: dir })).toMatchObject({
+      colorScheme: 'light',
+    });
+    writeFileSync(file, JSON.stringify({ ...config, colorScheme: 'sepia' }));
+    expect(() => parseCliArgs([], { cwd: dir })).toThrow(/"colorScheme" must be "light" or "dark"/);
+  });
+
   it('supports crawl, maxRoutes, and baseRef worktree options in config and rejects baseRef + base/head conflict', () => {
     const dir = createTempDir();
     writeFileSync(

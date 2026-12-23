@@ -1,8 +1,8 @@
 # Choose a version
 
-## Changes after 0.9.0
+## Upgrade to 0.10.0
 
-These changes are on `main` and are not in a published version yet.
+Run `pnpm add -D ui-review-kit@0.10.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps its exit codes, the report keeps schema version `0.1` and the four MCP tools keep their names and inputs. Three results can differ from 0.9.0: a crawl lists fewer routes, a page with a wide open dialog fails the layout check, and a damaged storage state file returns another error code. If your workflow pins the action to `v0.9`, change the pin to `v0.10`.
 
 The crawler no longer follows links to sign-out or destructive paths such as `/logout` or `/account/delete`. [Name such a route](checks.md) in `--routes` to check it.
 
@@ -14,9 +14,11 @@ The layout check now reports an open dialog whose content runs past the right ed
 
 A storage state file that is empty, cut off or not a saved browser state now stops a check before the browser starts. The error names the file and has the code `INVALID_ARGS`. It used the code `RUNTIME_ERROR` before.
 
-## Upgrade to 0.9.0
+The bundled agent guide now names the sign-in inputs for the CLI and the MCP tools, shows a complete scenario plan and explains the scenario failure reasons.
 
-Run `pnpm add -D ui-review-kit@0.9.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.
+## Changes in 0.9.0
+
+The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.
 
 The `audit` and `scenario` commands now accept [`--color-scheme dark`](checks.md). An audit then runs the axe rules, including color contrast, on the dark theme. Both commands read `colorScheme` from `ui-review-kit.config.json` in the working directory and ignore every other key. They now stop with exit code 2 when that file is not a JSON object or holds another `colorScheme` value. The `v0.9` action adds the optional [`color-scheme` input](ci.md#add-a-github-actions-step).
 

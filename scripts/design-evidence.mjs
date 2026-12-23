@@ -260,9 +260,13 @@ const PARSER_HINT = ' needs the compiler API of TypeScript 5, 6 or 7';
 // statement in the file. `owner` is the definition a use belongs to. `rules` lists each
 // declaration with one `selector property` key per selector, so an edit can be matched to the
 // declarations it competes with in the cascade.
-function scanCss(text) {
-  const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
-    m.replace(/[^\n]/g, ' '),
+// Sass and Less also have line comments. A `//` after a colon is part of a URL.
+function scanCss(text, lineComments) {
+  const css = text.replace(
+    lineComments
+      ? /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<!:)\/\/[^\n]*/g
+      : /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
+    (m) => m.replace(/[^\n]/g, ' '),
   );
   const breaks = [];
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) breaks.push(i);
@@ -328,7 +332,7 @@ function scanCss(text) {
       if (match[0] === '}') {
         blocks.pop();
         selectors.pop();
-      } else if (/^@(?:import|layer|namespace)\b/i.test(statement)) sheet.push(range);
+      } else if (/^@(?:import|layer|namespace|use|forward)\b/i.test(statement)) sheet.push(range);
     }
     start = match.index + 1;
     while (/\s/.test(css[start] ?? '')) start++;
@@ -350,6 +354,9 @@ function editedLines(diff, side) {
     if (+count) ranges.push([+from, +from + +count - 1]);
   return ranges;
 }
+
+const STYLES = ['*.css', '*.scss', '*.less'];
+const isStyle = (file) => /\.(css|scss|less)$/.test(file);
 
 const touches = (ranges, edited) =>
   !edited || ranges.some(([a, b]) => edited.some(([c, d]) => a <= d && c <= b));
@@ -387,7 +394,7 @@ export function collectEvidence(root, base, ts, rules) {
     '-z',
     revision,
     '--',
-    '*.css',
+    ...STYLES,
   );
   // One diff covers every modified stylesheet. A path that Git quotes, or a diff too large to
   // buffer, falls back to one diff per file.
@@ -405,7 +412,7 @@ export function collectEvidence(root, base, ts, rules) {
       ...paths,
     );
   try {
-    for (const part of patch('*.css').split(/^diff --git /m)) {
+    for (const part of patch(...STYLES).split(/^diff --git /m)) {
       const name = /^\+\+\+ b\/(.*?)\t?$/m.exec(part);
       if (name) patches.set(name[1], part);
     }
@@ -432,7 +439,7 @@ export function collectEvidence(root, base, ts, rules) {
       // A removed line can hold a use, a selector or an at-rule. The token then has no edited
       // line in the current file, but where it applies has changed, so its name stays part of
       // the change. The report still lists current locations only.
-      const scan = scanCss(old);
+      const scan = scanCss(old, !file.endsWith('.css'));
       for (const item of scan.found) {
         if (!touches(item.ranges, removed)) continue;
         relevant.add(item.name);
@@ -445,7 +452,7 @@ export function collectEvidence(root, base, ts, rules) {
       report.unverified.push(file + ' skipped: base file over 1 MiB');
     }
   }
-  const candidates = new Set([...files('ls-files', '-z', '--', '*.css'), ...changed]);
+  const candidates = new Set([...files('ls-files', '-z', '--', ...STYLES), ...changed]);
   const ids = rules && new Set(rules.map((rule) => rule.id));
   if (ids) {
     report.elements = [];
@@ -465,8 +472,8 @@ export function collectEvidence(root, base, ts, rules) {
       report.unverified.push(file + ' skipped: missing, linked or over 1 MiB');
       continue;
     }
-    if (file.endsWith('.css')) {
-      const scan = scanCss(readFileSync(full, 'utf8'));
+    if (isStyle(file)) {
+      const scan = scanCss(readFileSync(full, 'utf8'), !file.endsWith('.css'));
       for (const rule of scan.rules) {
         if (touched && touches(rule.ranges, edited.get(file)))
           for (const key of rule.keys) overridden.add(key);

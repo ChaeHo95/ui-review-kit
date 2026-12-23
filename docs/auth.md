@@ -15,6 +15,12 @@ Set `MEMBER_STATE_FILE` to the path of an approved Playwright test state outside
 
 Check `captureWarnings` and the screenshot even when the policy passes. After a click, check the HTTP 401 or 403 warning for the main document that opened. An iframe response does not set this warning. The destination check compares the origin, path and hash routes that start with `#/` or `#!/`. A move from `#/workspace` to `#/sign-in` triggers a warning. Ordinary anchors, query strings and a trailing slash do not trigger it. Two identical sign-in screens can pass a comparison. A warning alone does not change the exit code. If you see `Head only` for a member after a click, compare that member's screenshots and check the destination in the new build. A guest who sees the expected screen cannot confirm member access.
 
+## Keep credentials out of reports
+
+A target URL can carry a user name and password, in the form `http://USER:PASSWORD@HOST`. The browser signs in to that origin with them. Reports, image names, error messages and tool responses show the address without them. Values from `--header` and the contents of a `--storage-state` file stay out of every output as well. The `audit` command does not accept a URL with credentials.
+
+Reports copy console messages and route query strings as the page and the command wrote them. Keep secrets out of both.
+
 ## Compare roles and interactions
 
 Use a trusted test environment. A scenario applies the same steps to both builds before capture. Save the following example as `scenario.json`.

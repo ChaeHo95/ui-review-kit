@@ -3,6 +3,7 @@ import {
   launchReviewBrowser,
   normalizeRoute,
   resolveRouteUrl,
+  splitUrlCredentials,
   validateTargetUrl,
 } from './collect.js';
 import { DEFAULT_TIMEOUT_MS } from './run-review.js';
@@ -128,7 +129,9 @@ export async function discoverRoutes(
   baseUrl: string,
   options: DiscoverRoutesOptions = {},
 ): Promise<string[]> {
-  const validatedBaseUrl = validateTargetUrl(baseUrl, 'target');
+  const { url: validatedBaseUrl, httpCredentials } = splitUrlCredentials(
+    validateTargetUrl(baseUrl, 'target'),
+  );
   const baseOrigin = new URL(validatedBaseUrl).origin;
   const maxRoutes = normalizeMaxRoutes(options.maxRoutes);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -160,6 +163,7 @@ export async function discoverRoutes(
       viewport: { width: 1440, height: 900 },
       ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
       ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
+      ...(httpCredentials ? { httpCredentials } : {}),
     });
 
     try {

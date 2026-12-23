@@ -160,6 +160,21 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.equal((await run([{ name: 'invalid', steps: [step] }], 2, '/overlay')).exitCode, 2);
     }
   }
+  if (!process.argv[2] || process.argv.includes('state-file')) {
+    // A damaged state file fails its own role with the reason and leaves the next role alone.
+    writeFileSync(
+      path.join(cwd, 'cut.json'),
+      '{"cookies":[{"name":"sid","value":"private-fixture"',
+    );
+    const damaged = await run([{ ...member, name: 'damaged', storageState: 'cut.json' }, guest], 2);
+    assert.deepEqual(
+      damaged.results.map((item) => item.exitCode),
+      [2, 0],
+    );
+    assert.match(damaged.results[0].error, /Storage state file is not valid JSON/);
+    assert.match(damaged.results[0].error, /Save the signed-in state again/);
+    assert.doesNotMatch(damaged.results[0].error, /cut\.json/);
+  }
   if (!process.argv[2] || process.argv.includes('final-marker')) {
     const stale = await run(
       [{ name: 'stale', steps: [{ action: 'visible', selector: '#private-fixture' }] }],

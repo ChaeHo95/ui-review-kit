@@ -25,9 +25,7 @@ export {
   collectPageSnapshot,
   hashRouteWarning,
   launchReviewBrowser,
-  assertStorageState,
   MissingChromiumError,
-  StorageStateError,
   normalizeRoute,
   resolveRouteUrl,
   validateTargetUrl,
@@ -80,3 +78,12 @@ export { inspectDesign, waitForAuditPage, type DesignObservation } from './page-
 
 export { ScenarioStepError } from './collect.js';
 export type { ScenarioStep } from './collect.js';
+
+export {
+  assertStorageState,
+  readStorageState,
+  StorageStateError,
+  type ParsedStorageState,
+  type StorageStateCookie,
+  type StorageStateProblem,
+} from './storage-state.js';

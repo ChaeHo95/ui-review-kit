@@ -288,6 +288,22 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     ])
       assert.match((await invoke(url, flags, 2)).error, hint);
   }
+  if (!process.argv[2] || process.argv.includes('state-file')) {
+    // A damaged sign-in state stops the audit before a browser starts and says what is wrong.
+    for (const [content, problem] of [
+      ['', /is empty/],
+      ['{"cookies":[{"name":"sid","value":"private-fixture"', /not valid JSON/],
+      ['{"cookies":"private-fixture"}', /"cookies" and "origins"/],
+    ]) {
+      writeFileSync(path.join(cwd, 'private-fixture.json'), content);
+      const started = Date.now();
+      const failed = await invoke('/', ['--storage-state', 'private-fixture.json'], 2);
+      assert.equal(failed.exitCode, 2);
+      assert.match(failed.error, problem);
+      assert.match(failed.error, /Save the signed-in state again/);
+      assert.ok(Date.now() - started < 5000);
+    }
+  }
   if (!process.argv[2] || process.argv.includes('color-scheme')) {
     const desktop = ['--viewports', 'desktop'];
     const strict = [...desktop, '--fail-on', 'accessibility'];

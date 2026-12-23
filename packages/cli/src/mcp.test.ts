@@ -21,6 +21,8 @@ import { ServerStartError } from './git-worktree.js';
 import { buildPrimaryCheckImageSlug, writeInspectImages } from './write-images.js';
 import { resolveVisualDiffImagePath, createMcpServer, type McpServerDeps } from './mcp-server.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
+import { toMcpErrorResult } from './mcp/errors.js';
+import { StorageStateError } from '@ui-review-kit/core';
 
 vi.mock('node:fs', async (load) => {
   const fs = await load<typeof NodeFs>();
@@ -866,4 +868,20 @@ it('reserves an output directory until the active MCP check finishes', async () 
     release();
     await close();
   }
+});
+
+it('keeps the recovery hint for a damaged storage state file in every tool', () => {
+  for (const tool of ['inspect_url', 'compare_urls', 'compare_git_ref'] as const) {
+    const result = toMcpErrorResult(new StorageStateError('/tmp/state.json', 'is empty'), tool);
+    const failure = JSON.parse(result.content[0].text) as { code: string; hint: string };
+    expect(result.isError).toBe(true);
+    expect(failure.code).toBe('INVALID_ARGS');
+    expect(failure.hint).toMatch(/save the state/i);
+    expect(failure.hint).not.toMatch(/input schema/);
+  }
+  // Every other invalid input still points at the tool schema.
+  const other = toMcpErrorResult(new CliUsageError('Invalid viewport.'), 'inspect_url');
+  expect(JSON.parse(other.content[0].text)).toMatchObject({
+    hint: 'Check the inspect_url input schema and correct the reported argument.',
+  });
 });

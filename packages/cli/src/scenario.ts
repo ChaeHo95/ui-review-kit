@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { MissingChromiumError, runReview, ScenarioStepError } from '@ui-review-kit/core';
+import {
+  MissingChromiumError,
+  runReview,
+  ScenarioStepError,
+  StorageStateError,
+} from '@ui-review-kit/core';
+import { storageStateAdvice } from './audit.js';
 import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
 import { CliUsageError, parseColorScheme } from './parse-args.js';
@@ -149,6 +155,7 @@ export async function runScenario(
           } catch (error) {
             if (error instanceof ScenarioStepError) failure = error.failure;
             if (error instanceof MissingChromiumError) roleError = error.message;
+            if (error instanceof StorageStateError) roleError = storageStateAdvice(error);
             throw error;
           }
         },

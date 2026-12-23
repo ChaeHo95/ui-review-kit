@@ -5,12 +5,24 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
  * hint left out takes its default from the protocol, and the default for `destructiveHint` is
  * true.
  *
- * A tool added later, such as an audit or a scenario, picks its own values. A scenario clicks
- * and types in the target app and can change its data, so it must not reuse `CHECK_TOOL` without
- * a review of `destructiveHint`.
+ * There are three levels. A tool added later picks the one that matches what it does:
+ * - `SAVED_IMAGE_TOOL` only reads files that an earlier run saved.
+ * - `CHECK_TOOL` opens URLs that already run. An audit fits here.
+ * - `COMMAND_CHECK_TOOL` runs shell commands that the caller passes.
+ *
+ * A scenario clicks and types in the target app and can change its data, so it must not reuse
+ * `CHECK_TOOL` without a review of `destructiveHint`.
  */
 
-/** Opens the target pages and writes a report and images to the `out` directory of the run. */
+/** Reads one saved PNG from an earlier run. */
+export const SAVED_IMAGE_TOOL: ToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
+/** Opens running pages and writes a report and images to the `out` directory of the run. */
 export const CHECK_TOOL: ToolAnnotations = {
   readOnlyHint: false,
   // The tool adds files under `out` and edits neither the source files nor the Git work tree.
@@ -20,10 +32,12 @@ export const CHECK_TOOL: ToolAnnotations = {
   openWorldHint: true,
 };
 
-/** Reads one saved PNG from an earlier run. */
-export const SAVED_IMAGE_TOOL: ToolAnnotations = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
+/** Runs `serveCmd` and `baseSetupCmd` in a shell, then checks the pages they serve. */
+export const COMMAND_CHECK_TOOL: ToolAnnotations = {
+  readOnlyHint: false,
+  // The commands come from the caller and can change anything the user can, so a client that
+  // skips approval for nondestructive tools must still ask before this one.
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: true,
 };

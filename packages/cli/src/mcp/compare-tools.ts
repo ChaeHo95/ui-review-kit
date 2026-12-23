@@ -1,4 +1,4 @@
-import { CHECK_TOOL } from './annotations.js';
+import { CHECK_TOOL, COMMAND_CHECK_TOOL } from './annotations.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -154,7 +154,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
       title: 'Compare git ref against working tree',
       description:
         'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree. Read nextSteps first, then visual.summary on each check.',
-      annotations: CHECK_TOOL,
+      annotations: COMMAND_CHECK_TOOL,
       inputSchema: compareGitRefInputSchema,
     },
     async (args) => {

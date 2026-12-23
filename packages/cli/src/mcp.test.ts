@@ -230,28 +230,32 @@ describe('MCP server tools', () => {
 
       expect(client.getInstructions()).toMatch(/nextSteps.*captureWarnings/);
       expect(client.getInstructions()).toContain('get_visual_diff');
-      for (const tool of result.tools) {
-        expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'get_visual_diff');
-        // Every hint is stated, so no client falls back to the "destructive" default.
-        expect(tool.annotations).toEqual(
-          tool.name === 'get_visual_diff'
-            ? {
-                readOnlyHint: true,
-                destructiveHint: false,
-                idempotentHint: true,
-                openWorldHint: false,
-              }
-            : {
-                readOnlyHint: false,
-                destructiveHint: false,
-                idempotentHint: false,
-                openWorldHint: true,
-              },
-        );
-      }
-      expect(
-        result.tools.find((t) => t.name === 'get_visual_diff')?.annotations?.openWorldHint,
-      ).toBe(false);
+      // Every hint is stated, so no client falls back to a protocol default.
+      const urlCheckHints = {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      };
+      expect(Object.fromEntries(result.tools.map((tool) => [tool.name, tool.annotations]))).toEqual(
+        {
+          inspect_url: urlCheckHints,
+          compare_urls: urlCheckHints,
+          // Runs serveCmd and baseSetupCmd in a shell, so a client should ask before each call.
+          compare_git_ref: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true,
+          },
+          get_visual_diff: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
+        },
+      );
       const inspectTool = result.tools.find((t) => t.name === 'inspect_url');
       expect(inspectTool?.inputSchema.required).toEqual(['url']);
       expect(inspectTool?.inputSchema.properties).toMatchObject({

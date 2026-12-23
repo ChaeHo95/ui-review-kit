@@ -141,12 +141,15 @@ Check the command and arguments in Codex, the connection status in Claude Code o
 
 Each tool states all four MCP annotation hints, so a client does not fall back to a default. A client can use them to decide when to ask for approval.
 
-| Tool                                             | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
-| ------------------------------------------------ | -------------- | ----------------- | ---------------- | --------------- |
-| `inspect_url`, `compare_urls`, `compare_git_ref` | `false`        | `false`           | `false`          | `true`          |
-| `get_visual_diff`                                | `true`         | `false`           | `true`           | `false`         |
+| Tool                          | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+| ----------------------------- | -------------- | ----------------- | ---------------- | --------------- |
+| `inspect_url`, `compare_urls` | `false`        | `false`           | `false`          | `true`          |
+| `compare_git_ref`             | `false`        | `true`            | `false`          | `true`          |
+| `get_visual_diff`             | `true`         | `false`           | `true`           | `false`         |
 
-The three check tools open the target pages and write a report and images to the `out` directory. They edit neither the source files nor the Git work tree, and a second call replaces the files of the earlier run in the same `out`. `compare_git_ref` also runs the server and setup commands that you pass, so review those commands as you would in a terminal. `get_visual_diff` reads one saved image.
+The three check tools open the target pages and write a report and images to the `out` directory. A second call replaces the files of the earlier run in the same `out`. `inspect_url` and `compare_urls` only open URLs that already run, and they edit neither the source files nor the Git work tree.
+
+`compare_git_ref` runs `serveCmd` and `baseSetupCmd` in a shell, and those commands can change anything your user account can. It declares `destructiveHint: true` so that a client asks for approval before the call. The hint does not block a command, and each client decides how to use it. Review the commands as you would in a terminal. `get_visual_diff` reads one saved image.
 
 ### Verify a noninteractive run
 

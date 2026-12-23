@@ -24,6 +24,11 @@ const PAGES = {
     location.replace(hash === '#details' ? '#section' : hash.startsWith('#/admin')
       ? '#/admin/?tab=account' : '#/sign-in?next=private-destination');
   </script>`,
+  // The query differs on every load, as a signed or cache-busting image address does.
+  '/broken':
+    '<body><img id="signed" width="10" height="10"><img id="inline" width="10" height="10">' +
+    '<script>signed.src="/missing.png?signature="+Math.random()+"#part";' +
+    'inline.src="data:image/png;base64,"+"A".repeat(400)</script></body>',
   '/tall': '<style>body{margin:0;height:13000px}</style><body>finite</body>',
   '/coverage': '<script>fetch("/unread")</script>',
   '/links': '<a href="/offline">unreachable</a>',
@@ -484,6 +489,20 @@ try {
       return true;
     });
   }
+
+  // A broken image is the same finding on both builds even when its query changes per load.
+  const broken = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/broken'],
+    viewports: [viewport],
+  });
+  assert.deepEqual(broken.results[0].newLayoutIssues, []);
+  assert.deepEqual(
+    broken.results[0].existingLayoutIssues.map((issue) => issue.detail),
+    ['Broken image: /missing.png', 'Broken image: data:image/png;base64'],
+  );
+  assert.equal(broken.summary.newLayoutIssues, 0);
 
   // A page whose main thread never yields fails with an error that names it.
   await assert.rejects(

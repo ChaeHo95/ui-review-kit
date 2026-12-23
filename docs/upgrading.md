@@ -10,6 +10,8 @@ The bundled agent guide is about 40% shorter. It keeps the check loop, the tool 
 
 A user name and password in a `--base`, `--head` or inspect URL no longer appear in `report.json`, `report.html`, standard output or error messages. The browser [signs in with them](auth.md#keep-credentials-out-of-reports), so a page behind HTTP Basic authentication can now load its own requests. Remove any report that an earlier version wrote from such a URL.
 
+A broken image whose address carries a changing query string, such as a signature or a cache key, no longer counts as a new layout issue on every comparison. The finding now [names the address without the query string](checks.md).
+
 A [live demo report](https://chaeho95.github.io/ui-review-kit/) shows the offline viewer in a browser. The build now fails when the viewer template exceeds 300 KiB, and the CLI source moved into smaller modules. Neither change affects commands, output or tool responses.
 
 ## Changes in 0.8.0

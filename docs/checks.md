@@ -44,7 +44,7 @@ When both PNG files contain identical bytes, the comparison decodes the image on
 
 ## Layout and console
 
-A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken.
+A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. It flags a completed image with zero natural width as broken. The finding names the image address without its query string or fragment, so a signed or cache-busting address matches between the two builds. An inline `data:` image is named by its media type.
 
 Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. A warning that becomes an error counts as a new error. Ordinary warnings remain available in the report.
 

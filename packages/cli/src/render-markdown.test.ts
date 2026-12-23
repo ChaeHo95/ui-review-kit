@@ -1,6 +1,10 @@
 import type { ReviewReport } from '@ui-review-kit/core';
 import { describe, expect, it } from 'vitest';
-import { MARKDOWN_COMMENT_MARKER, renderMarkdownSummary } from './render-markdown.js';
+import {
+  formatMarkdownCodeSpan,
+  MARKDOWN_COMMENT_MARKER,
+  renderMarkdownSummary,
+} from './render-markdown.js';
 
 function makeReport(overrides: Partial<ReviewReport> = {}): ReviewReport {
   return {
@@ -164,5 +168,48 @@ describe('renderMarkdownSummary', () => {
       }),
     );
     expect(empty).toContain('No route checks were recorded.');
+  });
+});
+
+describe('formatMarkdownCodeSpan', () => {
+  it('leaves plain values as they were', () => {
+    expect(formatMarkdownCodeSpan('/pricing')).toBe('`/pricing`');
+    expect(formatMarkdownCodeSpan('/search?q=a|b')).toBe('`/search?q=a\\|b`');
+    expect(formatMarkdownCodeSpan('')).toBe('` `');
+  });
+
+  it('uses a longer fence than any run of backticks in the value', () => {
+    expect(formatMarkdownCodeSpan('/a`b')).toBe('``/a`b``');
+    expect(formatMarkdownCodeSpan('/a``b')).toBe('```/a``b```');
+    expect(formatMarkdownCodeSpan('/a`b``c')).toBe('```/a`b``c```');
+  });
+
+  it('pads a value that starts or ends with a backtick or holds only spaces', () => {
+    expect(formatMarkdownCodeSpan('`edge`')).toBe('`` `edge` ``');
+    expect(formatMarkdownCodeSpan('/a`')).toBe('`` /a` ``');
+    expect(formatMarkdownCodeSpan('  ')).toBe('`    `');
+  });
+
+  it('keeps a table row in one line with one cell per column', () => {
+    const routes = ['/a`b', '/a``b', '`edge`', '/a`|b', '/a\nb`c\r\nd'];
+    const summary = renderMarkdownSummary(
+      makeReport({
+        results: routes.map((route) => ({ ...makeReport().results[0]!, route })),
+      }),
+    );
+    const rows = summary.split('\n').filter((line) => line.includes('| `desktop` |'));
+    expect(rows).toHaveLength(routes.length);
+    for (const row of rows) {
+      // GitHub splits a row on every pipe that has no backslash before it.
+      expect(row.split(/(?<!\\)\|/)).toHaveLength(9);
+      const cell = row.split(/(?<!\\)\|/)[1]!.trim();
+      const fence = /^`+/.exec(cell)![0];
+      expect(cell.endsWith(fence)).toBe(true);
+      // The fence must not occur inside the value, or the code span would end early.
+      const inner = cell.slice(fence.length, -fence.length);
+      expect((inner.match(/`+/g) ?? []).every((run) => run.length !== fence.length)).toBe(true);
+    }
+    expect(rows[3]).toContain('| ``/a`\\|b`` |');
+    expect(rows[4]).toContain('| ``/a b`c d`` |');
   });
 });

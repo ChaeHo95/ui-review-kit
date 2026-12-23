@@ -404,6 +404,48 @@ test('leaves a token out when an added rule shares only its selector or only its
   assert.deepEqual(screenEdit(t, rule, rule + '.c {\n color: red;\n}\n'), []);
 });
 
+test('finds token uses in unchanged Sass and Less files', (t) => {
+  const { root, write, git } = fixture(t);
+  write('ink.css', ':root {\n  --ink: navy;\n  --paper: white;\n}\n');
+  write(
+    'card.scss',
+    '// color: var(--ghost);\n.card {\n  background: url(http://example.com/a.png);\n  &:hover {\n    color: var(--ink);\n  }\n}\n',
+  );
+  write('note.less', '.note {\n  .inner { color: var(--ink); }\n  // border: var(--ghost);\n}\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'styles');
+  write('ink.css', ':root {\n  --ink: black;\n  --paper: white;\n}\n');
+  const evidence = collectEvidence(root, 'HEAD', ts);
+  assert.deepEqual(evidence.tokens, [
+    { name: '--ink', definitions: ['ink.css:2'], uses: ['card.scss:5', 'note.less:2'] },
+  ]);
+  assert.deepEqual(evidence.unverified, []);
+});
+
+test('reads edited lines in Sass files', (t) => {
+  const { root, write, git } = fixture(t);
+  write('ink.css', ':root { --ink: navy; --paper: white; }\n');
+  write(
+    'card.scss',
+    '.card {\n  color: var(--ink);\n  .body {\n    background: var(--paper);\n  }\n}\n',
+  );
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'styles');
+  write(
+    'card.scss',
+    '.card {\n  color: var(--ink);\n  .body {\n    background: var(--paper);\n    margin: 0;\n  }\n}\n',
+  );
+  assert.deepEqual(collectEvidence(root, 'HEAD', ts).tokens, []);
+  write(
+    'card.scss',
+    '.card {\n  color: var(--ink);\n  .main {\n    background: var(--paper);\n  }\n}\n',
+  );
+  assert.deepEqual(
+    collectEvidence(root, 'HEAD', ts).tokens.map((token) => token.name),
+    ['--paper'],
+  );
+});
+
 test('reads edited lines for a path with a space and non-ASCII letters', (t) => {
   const { root, write, git } = fixture(t);
   write('ink.css', ':root { --ink: navy; --paper: white; }\n');

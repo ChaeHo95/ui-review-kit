@@ -12,6 +12,21 @@ function escapeMarkdownCell(value: string): string {
   return value.replaceAll('|', '\\|').replaceAll('\r\n', ' ').replaceAll('\n', ' ');
 }
 
+/**
+ * Wraps a value in a Markdown code span that survives a table cell. The fence is one backtick
+ * longer than the longest run in the value, as CommonMark requires. A pipe keeps its backslash,
+ * because GitHub splits a table row into cells before it reads the code spans.
+ */
+export function formatMarkdownCodeSpan(value: string): string {
+  const text = value.replace(/\r\n|[\r\n]/g, ' ').replaceAll('|', '\\|');
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longestRun + 1);
+  // A space on each side keeps a leading or trailing backtick apart from the fence. A value of
+  // spaces only needs the same padding, or the renderer strips one space from each side.
+  const pad = text.startsWith('`') || text.endsWith('`') || text.trim() === '' ? ' ' : '';
+  return text === '' ? '` `' : fence + pad + text + pad + fence;
+}
+
 function getRouteCheckStatus(
   result: RouteDiffResult,
   visualThreshold: number,
@@ -85,7 +100,7 @@ export function renderMarkdownSummary(
       );
 
       lines.push(
-        `| \`${escapeMarkdownCell(result.route)}\` | \`${result.viewport}\` | ${diffPct} | ${layoutCount} | ${consoleCount} | ${networkCount} | ${routeStatus} |`,
+        `| ${formatMarkdownCodeSpan(result.route)} | ${formatMarkdownCodeSpan(result.viewport)} | ${diffPct} | ${layoutCount} | ${consoleCount} | ${networkCount} | ${routeStatus} |`,
       );
     }
   }
@@ -99,7 +114,7 @@ export function renderMarkdownSummary(
     )
     .map(
       (result) =>
-        `- \`${escapeMarkdownCell(result.route)}\` (\`${result.viewport}\`): ${escapeMarkdownCell(result.screenshots.summary ?? '')}`,
+        `- ${formatMarkdownCodeSpan(result.route)} (${formatMarkdownCodeSpan(result.viewport)}): ${escapeMarkdownCell(result.screenshots.summary ?? '')}`,
     );
   if (visualNotes.length > 0) {
     lines.push('', '### Visual changes', '', ...visualNotes);
@@ -108,7 +123,7 @@ export function renderMarkdownSummary(
   const captureWarnings = report.results.flatMap((result) =>
     (result.captureWarnings ?? []).map(
       (warning) =>
-        `- \`${escapeMarkdownCell(result.route)}\` (\`${result.viewport}\`): ${escapeMarkdownCell(warning)}`,
+        `- ${formatMarkdownCodeSpan(result.route)} (${formatMarkdownCodeSpan(result.viewport)}): ${escapeMarkdownCell(warning)}`,
     ),
   );
   if (captureWarnings.length > 0) {

@@ -65,6 +65,16 @@ Run `node scripts/e2e-viewer.mjs --large` after the build. The CLI compares 100 
 
 Start the CI workflow manually to run this check twice after the standard suite. Each run creates a new report. A failure stops the job. Push and pull request runs keep the 30-route fixture.
 
+## Check the viewer size
+
+Every report embeds the viewer, so `pnpm run build` ends with a size check. `packages/viewer/dist/index.html` must stay at or under 307,200 bytes (300 KiB). The check prints the size, the margin and the gzip size, and it fails when the bundle contains the development sample report. CI runs the same check after the build.
+
+```bash
+pnpm run check:viewer-budget
+```
+
+Pass another limit in bytes after `node scripts/check-viewer-budget.mjs`, or set `VIEWER_BUDGET_BYTES`, to see the failure message.
+
 ## Measure screenshot comparisons
 
 Run `pnpm --filter @ui-review-kit/core test visual-diff` to check decode counts, mask totals and alternate encodings. The [PNG specification](https://www.w3.org/TR/png/) describes the lossless filters that allow different files to represent the same pixels.

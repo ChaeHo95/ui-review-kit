@@ -32,7 +32,7 @@ Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each app
 | A local Git checkout | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
 | A saved run          | `get_visual_diff` | The `out`, `route` and viewport name of that run                                        |
 
-Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load. Set `scrollPage: true` when content appears only after the page scrolls. Set `colorScheme: "dark"` to capture the dark theme of a page that follows `prefers-color-scheme`. Leave `visualMinRegionPixels` at its default of 100 unless small intended changes flood the result. Give each run, scheme and concurrent call a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
+Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load. Set `scrollPage: true` when content appears only after the page scrolls. Set `colorScheme: "dark"` to capture the dark theme of a page that follows `prefers-color-scheme`. Leave `visualMinRegionPixels` at its default of 100 unless small intended changes flood the result. The CLI flag is `--color-scheme dark` for a comparison, an inspection, an audit and a scenario. For a signed-in page, pass `storageState` (a file path) or `headers` (an object) to an MCP tool, or `--storage-state FILE` or `--header "Name:Value"` to the CLI. Give each run, scheme and concurrent call a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
 
 ```json
 {
@@ -113,40 +113,50 @@ The stdio server limits each image response to 10 MiB. If an image exceeds the l
 
 For MCP, read `code`, `message` and `hint` in the first error text block. Retry one route and viewport first. The tool fields `timeout`, `readyTimeout` and `baseSetupCmd` match the CLI flags below.
 
-| Code                  | Next step                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `BROWSER_MISSING`     | Run the versioned command in `hint` in the same environment as the CLI or MCP server.                              |
-| `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                            |
-| `SERVER_START_FAILED` | Read the server output. Check the Git ref, port and readiness path. Use `--base-setup-cmd` for base dependencies.  |
-| `CONFIG_ERROR`        | Check JSON keys and types. Use `--no-config` to isolate CLI options.                                               |
-| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.9.0 --help`.                                                |
-| `RUNTIME_ERROR`       | Read the hint. `Failed to capture` means a web font or script never finished: check the page or raise `--timeout`. |
+| Code                  | Next step                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `BROWSER_MISSING`     | Run the versioned command in `hint` in the same environment as the CLI or MCP server.                               |
+| `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                             |
+| `SERVER_START_FAILED` | Read the server output. Check the Git ref, port and readiness path. Use `--base-setup-cmd` for base dependencies.   |
+| `CONFIG_ERROR`        | Check JSON keys and types. Use `--no-config` to isolate CLI options.                                                |
+| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.9.0 --help`. For a storage state file, save the state again. |
+| `RUNTIME_ERROR`       | Read the hint. `Failed to capture` means a web font or script never finished: check the page or raise `--timeout`.  |
 
 ## Review sign-in and role-specific screens
 
 Use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan for role-specific interactions. The [role review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#review-sign-in-and-role-specific-screens) describe the full procedure.
 
-Run `pnpm exec urk scenario plan.json --out DIR`. A plan has `base`, `head`, `route`, `viewport` and `roles`. Each role has a `name`, an optional `storageState` path and ordered `steps`:
+Run `pnpm exec urk scenario plan.json --out DIR`. A plan has one `route`, one `viewport` (`desktop` or `mobile`) and up to 20 roles. Each role has a unique lowercase `name`, an optional `storageState` path relative to the plan and up to 20 ordered `steps`:
 
 ```json
 {
-  "name": "member",
-  "storageState": "member.json",
-  "steps": [
-    { "action": "click", "selector": "#open-settings" },
-    { "action": "visible", "selector": "dialog[open]" },
-    { "action": "press", "key": "Escape" },
-    { "action": "hidden", "selector": "dialog[open]" },
-    { "action": "visible", "selector": "#workspace" }
+  "base": "http://127.0.0.1:4173",
+  "head": "http://127.0.0.1:4174",
+  "route": "/workspace",
+  "viewport": "mobile",
+  "roles": [
+    { "name": "guest", "steps": [{ "action": "visible", "selector": "#sign-in" }] },
+    {
+      "name": "member",
+      "storageState": "member.json",
+      "steps": [
+        { "action": "click", "selector": "#open-settings" },
+        { "action": "visible", "selector": "dialog[open]" },
+        { "action": "press", "key": "Escape" },
+        { "action": "hidden", "selector": "dialog[open]" },
+        { "action": "visible", "selector": "#workspace" },
+        { "action": "hidden", "selector": "#admin-only" }
+      ]
+    }
   ]
 }
 ```
 
-Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visible` and `hidden`. Use `hidden` for a control that a role must not see.
+Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visible` and `hidden`. Use `hidden` for a control that a role must not see. To capture a dialog open, end the plan after the `visible` step for it. The command prints one JSON object. Read `results[].exitCode` for each role and open `DIR/<role>/report.html`.
 
 Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP and pass `--no-config` to the CLI.
 
-Confirm the role with a visible element unique to the expected screen. A sign-in form can return HTTP 200 at the requested URL, so end each role's plan with a `visible` step and inspect the screenshot. Read `captureWarnings` even on exit 0, including HTTP 401 or 403 after a click and hash route warnings. For a failed scenario, read `failure.side`, `failure.step` and `failure.hint`. If a fixture is missing or the final screen is unconfirmed, report that row as unverified. Never substitute a different role.
+Confirm the role with a visible element unique to the expected screen. A sign-in form can return HTTP 200 at the requested URL, so end each role's plan with a `visible` step and inspect the screenshot. Read `captureWarnings` even on exit 0, including HTTP 401 or 403 after a click and hash route warnings. For a failed scenario, read `failure.side`, `failure.step`, `failure.reason` and `failure.hint`. `TIMEOUT` means the element never reached the state: check the sign-in state, the selector and any overlay that covers it. `STEP_FAILED` means an invalid selector or key name. `WRONG_ORIGIN` means the page left the app, usually for a sign-in page. If a fixture is missing or the final screen is unconfirmed, report that row as unverified. Never substitute a different role.
 
 ## Check design tokens and shared components
 

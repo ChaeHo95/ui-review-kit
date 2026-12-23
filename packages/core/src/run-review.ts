@@ -1,4 +1,4 @@
-import { assertStorageState } from './storage-state.js';
+import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
   collectPageSnapshot,
   launchReviewBrowser,
@@ -58,7 +58,8 @@ type ReviewTask = {
 export async function runReview(options: RunReviewOptions): Promise<ReviewReport> {
   const validatedBaseUrl = validateTargetUrl(options.baseUrl, 'base');
   const validatedHeadUrl = validateTargetUrl(options.headUrl, 'head');
-  assertStorageState(options.storageState);
+  const savedState =
+    options.storageState === undefined ? undefined : readStorageState(options.storageState);
 
   const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
     normalizeRoute,
@@ -136,6 +137,9 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         baseSnapshot.captureWarnings,
         headSnapshot.captureWarnings,
       );
+      // An expired cookie explains a signed-out screen, so it comes before the other warnings.
+      const expired = expiredCookieWarning(savedState, [task.routeBaseUrl, task.routeHeadUrl]);
+      if (expired) captureWarnings.unshift(expired);
       const { newLayoutIssues, existingLayoutIssues } = diffLayoutIssues(
         baseSnapshot.layoutIssues,
         headSnapshot.layoutIssues,

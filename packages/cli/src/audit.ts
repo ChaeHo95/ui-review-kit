@@ -14,8 +14,9 @@ import {
   hashRouteWarning,
   inspectDesign,
   waitForAuditPage,
-  assertStorageState,
+  expiredCookieWarning,
   launchReviewBrowser,
+  readStorageState,
   StorageStateError,
   MissingChromiumError,
   validateTargetUrl,
@@ -118,7 +119,10 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
     : undefined;
   // A damaged sign-in state must stop the audit before a browser starts.
   progress.step = 'state';
-  assertStorageState(storageState);
+  const expired = expiredCookieWarning(
+    storageState === undefined ? undefined : readStorageState(storageState),
+    [target.href],
+  );
   progress.step = 'output';
   mkdirSync(out, { recursive: true });
   const stage = path.join(out, '.audit-in-progress');
@@ -139,6 +143,7 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
       values['fail-on'] === 'accessibility',
       progress,
       colorScheme,
+      expired,
     );
     progress.step = 'output';
     return { report, text: publishAudit(report, stage) };
@@ -155,6 +160,7 @@ async function collectAudit(
   failOnAccessibility: boolean,
   progress: Progress,
   colorScheme?: 'light' | 'dark',
+  expired?: string,
 ) {
   progress.step = 'browser';
   const { AxeBuilder } = await import('@axe-core/playwright');
@@ -192,7 +198,7 @@ async function collectAudit(
         const result = await new AxeBuilder({ page }).analyze();
         progress.step = 'destination';
         verifyDestination(page.url(), target);
-        const warning = [loadingWarning, hashRouteWarning(target, new URL(page.url()))]
+        const warning = [expired, loadingWarning, hashRouteWarning(target, new URL(page.url()))]
           .filter(Boolean)
           .join(' ');
         checks.push({

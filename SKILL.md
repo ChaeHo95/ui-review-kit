@@ -76,7 +76,7 @@ On exit 2, `audit --json` and `history` return an `error` string. For `scenario`
 
 An MCP check can return `ok: false` with a completed report. When the tool returns `isError: true`, read its text block for the error details. Check `ok` and `checks` even when the tool call succeeds.
 
-If a check has `captureWarnings`, confirm the expected screen and coverage before you change the app. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly. A warning about HTTP 401 or 403 requests, a dismissed native dialog or a new tab means the screenshot may not show the intended state.
+If a check has `captureWarnings`, confirm the expected screen and coverage before you change the app. A failed second capture leaves stability unknown. An unreadable JSON response skips the key comparison. A crawl warning means you may need to list child routes explicitly. A warning about expired cookies, HTTP 401 or 403 requests, a dismissed native dialog or a new tab means the screenshot may not show the intended state.
 
 Then read `visual.summary` on a check: one or two plain sentences say what differs, where the largest changed region is, and whether the page changed size or content only moved. Share the comparison file at `reportHtmlPath` or the inspection image at `screenshotPath` with the user.
 

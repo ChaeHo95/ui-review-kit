@@ -488,8 +488,10 @@ export async function collectPageSnapshot(
     // below disables animations and the caret on its own, so capture still stays stable.
     await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
 
-    const layoutIssues = await page.evaluate((): LayoutIssue[] => {
+    // `clippedBelow` holds dialog findings that the report has no layout type for.
+    const { issues: layoutIssues, clippedBelow } = await page.evaluate(() => {
       const issues: LayoutIssue[] = [];
+      const clippedBelow: string[] = [];
 
       const buildSelector = (element: Element): string => {
         const tag = element.tagName.toLowerCase();
@@ -538,13 +540,19 @@ export async function collectPageSnapshot(
       }
 
       // An open dialog is usually fixed, so it never widens the document and the check above
-      // misses it. Content that runs past the right edge there hides its own controls.
+      // misses it. Content that runs past a side edge there hides its own controls.
+      const viewportHeight = window.innerHeight;
       const dialogs = Array.from(
         document.querySelectorAll(
           'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
         ),
       );
+      const scrollsDown = (box: Element) => /^(auto|scroll)$/.test(getComputedStyle(box).overflowY);
+      const pageScrolls = [document.documentElement, document.body].every(
+        (box) => !box || !/^(hidden|clip)$/.test(getComputedStyle(box).overflowY),
+      );
       const wide: Element[] = [];
+      const cutOff: Element[] = [];
       for (const dialog of dialogs) {
         if (!dialog.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
         const parts = [dialog, ...Array.from(dialog.querySelectorAll('*')).slice(0, 2000)];
@@ -552,14 +560,11 @@ export async function collectPageSnapshot(
           if (wide.length >= 5) break;
           if (wide.some((found) => found.contains(part))) continue;
           const rect = part.getBoundingClientRect();
-          // An element that starts past the edge is an off-screen drawer, not an overflow.
-          if (
-            rect.width <= 0 ||
-            rect.height <= 0 ||
-            rect.left >= viewportWidth ||
-            rect.right <= viewportWidth + 1
-          )
-            continue;
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          // An element that lies wholly past an edge is an off-screen drawer, not an overflow.
+          const pastRight = rect.left < viewportWidth && rect.right > viewportWidth + 1;
+          const pastLeft = rect.right > 0 && rect.left < -1;
+          if (!pastRight && !pastLeft) continue;
           // Content inside a box that clips or scrolls sideways does not spill out of it.
           let clipped = false;
           for (
@@ -567,17 +572,60 @@ export async function collectPageSnapshot(
             box && !clipped && dialog.contains(box);
             box = box.parentElement
           ) {
+            const edges = box.getBoundingClientRect();
             clipped =
               getComputedStyle(box).overflowX !== 'visible' &&
-              box.getBoundingClientRect().right <= viewportWidth + 1;
+              (!pastRight || edges.right <= viewportWidth + 1) &&
+              (!pastLeft || edges.left >= -1);
           }
           if (clipped) continue;
           wide.push(part);
+          const left = `left edge (${Math.round(rect.left)}px)`;
           issues.push({
             type: 'horizontal-overflow',
             selector: buildSelector(part),
-            detail: `Dialog content right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px)`,
+            detail: pastRight
+              ? `Dialog content right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px)${pastLeft ? ` and its ${left} is outside it` : ''}`
+              : `Dialog content ${left} is outside the viewport width (${viewportWidth}px)`,
           });
+        }
+        // A dialog cut off below the screen is a problem only when nothing can scroll to the
+        // rest of it. The outermost cut-off element of each dialog is reported.
+        for (const part of parts) {
+          if (cutOff.length >= 5) break;
+          if (cutOff.some((found) => found.contains(part))) continue;
+          const rect = part.getBoundingClientRect();
+          if (
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            rect.top >= viewportHeight ||
+            rect.bottom <= viewportHeight + 1
+          )
+            continue;
+          // Walk up to the element that pins this content to the viewport. A box on the way
+          // that scrolls or clips vertically and ends inside the viewport keeps it in reach.
+          let pinned = false;
+          let reachable = false;
+          for (let box: Element | null = part; box && !reachable; box = box.parentElement) {
+            const style = getComputedStyle(box);
+            if (box !== part || box === dialog) {
+              reachable =
+                style.overflowY !== 'visible' &&
+                box.getBoundingClientRect().bottom <= viewportHeight + 1;
+            }
+            // A scrolling wrapper around a dialog in the flow also reaches its end.
+            if (!reachable && box !== part && !dialog.contains(box) && scrollsDown(box))
+              reachable = true;
+            if (style.position === 'fixed') {
+              pinned = true;
+              break;
+            }
+          }
+          if (reachable || (!pinned && pageScrolls)) continue;
+          cutOff.push(part);
+          clippedBelow.push(
+            `An open dialog (${buildSelector(part)}) extends ${Math.round(rect.bottom - viewportHeight)}px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.`,
+          );
         }
       }
 
@@ -599,7 +647,7 @@ export async function collectPageSnapshot(
         }
       }
 
-      return issues;
+      return { issues, clippedBelow };
     });
 
     const captureWarnings = await page
@@ -644,6 +692,7 @@ export async function collectPageSnapshot(
         return warnings;
       })
       .catch((): string[] => []);
+    captureWarnings.push(...clippedBelow);
 
     const maskSelectors = (options.mask ?? [])
       .map((selector) => selector.trim())

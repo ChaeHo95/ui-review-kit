@@ -21,16 +21,17 @@ The collector takes a second capture 250 ms after the first one. If the two diff
 
 A check lists these warnings under `captureWarnings`:
 
-| Warning                                               | Meaning                                                                                     |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `Inner scroll container ... holds Npx`                | The content scrolls inside a container, and only the visible part is captured.              |
-| `Content changed between two captures ...`            | Something in that rectangle still moves. Mask it.                                           |
-| `The page changed size between two captures ...`      | The page is still loading or moving.                                                        |
-| `Scrolling stopped after 60 screens ...`              | The page extends past the scroll limit. Check for missing content below it.                 |
-| `The page opened N native dialogs ...`                | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.       |
-| `The page opened N new tabs or windows ...`           | Only the original page is captured. Check the new page with its own route.                  |
-| `Storage state has N expired cookies ...`             | The saved sign-in state is stale for this site. Save it again if the page looks signed out. |
-| `Requests from the page returned HTTP 401 or 403 ...` | The page may show a signed-out shell. Check the sign-in state and role.                     |
+| Warning                                                   | Meaning                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Inner scroll container ... holds Npx`                    | The content scrolls inside a container, and only the visible part is captured.              |
+| `Content changed between two captures ...`                | Something in that rectangle still moves. Mask it.                                           |
+| `The page changed size between two captures ...`          | The page is still loading or moving.                                                        |
+| `Scrolling stopped after 60 screens ...`                  | The page extends past the scroll limit. Check for missing content below it.                 |
+| `The page opened N native dialogs ...`                    | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.       |
+| `The page opened N new tabs or windows ...`               | Only the original page is captured. Check the new page with its own route.                  |
+| `Storage state has N expired cookies ...`                 | The saved sign-in state is stale for this site. Save it again if the page looks signed out. |
+| `An open dialog (...) extends Npx below the viewport ...` | A fixed dialog is cut off and cannot be scrolled. Check its lowest controls.                |
+| `Requests from the page returned HTTP 401 or 403 ...`     | The page may show a signed-out shell. Check the sign-in state and role.                     |
 
 A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
 
@@ -48,7 +49,7 @@ When both PNG files contain identical bytes, the comparison decodes the image on
 
 ## Layout and console
 
-A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. An open dialog is usually fixed and does not widen the document, so the collector also checks `dialog[open]`, `role="dialog"`, `role="alertdialog"` and `aria-modal="true"` elements. It reports dialog content that runs past the right edge of the viewport, unless a box inside the dialog clips or scrolls it. It flags a completed image with zero natural width as broken. The finding names the image address without its query string or fragment, so a signed or cache-busting address matches between the two builds. An inline `data:` image is named by its media type.
+A page overflows when the document scroll width exceeds the viewport width. The collector reports up to ten offending selectors. An open dialog is usually fixed and does not widen the document, so the collector also checks `dialog[open]`, `role="dialog"`, `role="alertdialog"` and `aria-modal="true"` elements. It reports dialog content that runs past the right or the left edge of the viewport, unless a box inside the dialog clips or scrolls it. A panel that waits wholly off screen is not reported. A fixed dialog that extends below the viewport with nothing to scroll adds a capture warning, because the report has no layout type for it and the exit code stays the same. It flags a completed image with zero natural width as broken. The finding names the image address without its query string or fragment, so a signed or cache-busting address matches between the two builds. An inline `data:` image is named by its media type.
 
 Console comparisons use normalized message fingerprints. New errors, uncaught page exceptions and hydration warnings count toward failure. A warning that becomes an error counts as a new error. Ordinary warnings remain available in the report.
 

@@ -48,6 +48,15 @@ export type DiscoverRoutesOptions = {
   onIncomplete?: (route: string) => void;
 };
 
+// A signed-in crawl must not end its own session or change data by opening a link. A path with
+// one of these segments is never followed. List such a route explicitly to check it.
+const UNSAFE_SEGMENT =
+  /^(?:log[-_]?out|log[-_]?off|sign[-_]?out|sign[-_]?off|delete|destroy|remove|unsubscribe)$/i;
+
+function hasUnsafeSegment(pathname: string): boolean {
+  return pathname.split('/').some((segment) => UNSAFE_SEGMENT.test(segment));
+}
+
 function hasStaticExtension(pathname: string): boolean {
   const lastSegment = pathname.split('/').pop() ?? '';
   const dotIndex = lastSegment.lastIndexOf('.');
@@ -99,7 +108,7 @@ export function extractSameOriginRoutes(
     }
 
     const pathname = normalizeCrawledPathname(resolved.pathname);
-    if (hasStaticExtension(pathname)) {
+    if (hasStaticExtension(pathname) || hasUnsafeSegment(pathname)) {
       continue;
     }
 

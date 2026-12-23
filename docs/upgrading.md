@@ -1,5 +1,11 @@
 # Choose a version
 
+## Changes after 0.9.0
+
+These changes are on `main` and are not in a published version yet.
+
+The crawler no longer follows links to sign-out or destructive paths such as `/logout` or `/account/delete`. [Name such a route](checks.md) in `--routes` to check it.
+
 ## Upgrade to 0.9.0
 
 Run `pnpm add -D ui-review-kit@0.9.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.

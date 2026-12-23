@@ -35,6 +35,23 @@ describe('route discovery helpers', () => {
     expect(routes).toEqual(['/', '/pricing', '/docs/getting-started', '/about']);
   });
 
+  it('leaves out links that end the session or name a destructive action', () => {
+    const routes = extractSameOriginRoutes('http://127.0.0.1:4173/app', [
+      '/account',
+      '/logout',
+      '/auth/Sign-Out?next=%2F',
+      '/users/log_off',
+      '/account/delete',
+      '/items/42/remove',
+      '/sessions/destroy',
+      '/newsletter/unsubscribe',
+      '/blog/logout-patterns',
+      '/deleted-items',
+    ]);
+
+    expect(routes).toEqual(['/account', '/blog/logout-patterns', '/deleted-items']);
+  });
+
   it('enforces maxRoutes limit on extracted links', () => {
     const routes = extractSameOriginRoutes(
       'http://127.0.0.1:4173/',

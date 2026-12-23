@@ -52,6 +52,6 @@ Console comparisons use normalized message fingerprints. New errors, uncaught pa
 
 The collector groups fetch and XHR responses by method and pathname. A status change from below 400 to 400 or above counts as a regression. JSON comparisons cover top-level object keys. They skip nested fields and top-level arrays. The collector waits up to three seconds per JSON body for those keys. It compares keys only when every response in the group on both sides yields a JSON object. An empty object has zero keys. If a body takes longer, the collector skips the key comparison for that group and still compares HTTP status codes.
 
-The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. List routes explicitly when a page requires a button click or form submission to reach it.
+The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. It never follows a link whose path has a segment such as `logout`, `sign-out`, `delete`, `remove`, `destroy` or `unsubscribe`, so a signed-in crawl does not end its own session or change data. To check such a page, name it in `--routes`. List routes explicitly when a page requires a button click or form submission to reach it.
 
 [Back to the guides](../README.md#guides)

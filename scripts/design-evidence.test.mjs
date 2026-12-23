@@ -375,6 +375,35 @@ test('leaves a token out when a rule without tokens is added after it', (t) => {
   );
 });
 
+test('keeps a token when a rule with the same selector and property is added or removed', (t) => {
+  const rule = '.b {\n color: var(--ink);\n}\n';
+  const literal = '.b {\n color: red;\n}\n';
+  assert.deepEqual(screenEdit(t, rule, rule + literal), ink(2));
+  assert.deepEqual(screenEdit(t, literal + rule, rule), ink(2));
+  assert.deepEqual(
+    screenEdit(t, rule, rule + '@media print {\n.a,\n.b {\n COLOR: red\n}\n}\n'),
+    ink(2),
+  );
+});
+
+test('keeps a token when another stylesheet overrides its declaration', (t) => {
+  const { root, write, git } = fixture(t);
+  write('ink.css', ':root { --ink: navy; --paper: white; }\n');
+  write('screen.css', '.b {\n color: var(--ink);\n background: var(--paper);\n}\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'screen');
+  write('override.css', '.b { color: red; }\n');
+  assert.deepEqual(collectEvidence(root, 'HEAD', ts).tokens, [
+    { name: '--ink', definitions: ['ink.css:1'], uses: ['screen.css:2'] },
+  ]);
+});
+
+test('leaves a token out when an added rule shares only its selector or only its property', (t) => {
+  const rule = '.b {\n color: var(--ink);\n}\n';
+  assert.deepEqual(screenEdit(t, rule, rule + '.b {\n margin: 0;\n}\n'), []);
+  assert.deepEqual(screenEdit(t, rule, rule + '.c {\n color: red;\n}\n'), []);
+});
+
 test('reads edited lines for a path with a space and non-ASCII letters', (t) => {
   const { root, write, git } = fixture(t);
   write('ink.css', ':root { --ink: navy; --paper: white; }\n');

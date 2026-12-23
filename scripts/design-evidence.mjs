@@ -255,19 +255,15 @@ function traceReexports(root, ts, report, paths) {
 const canParse = (ts) => typeof ts?.createSourceFile === 'function';
 const PARSER_HINT = ' needs the compiler API of TypeScript 5, 6 or 7';
 
-function cssTokens(text) {
+// Lists each token occurrence with its line and the line ranges that decide its meaning: its own
+// statement, the prelude of every enclosing block and each `@import`, `@layer` order or `@namespace`
+// statement in the file. `owner` is the definition a use belongs to. `rules` lists each
+// declaration with one `selector property` key per selector, so an edit can be matched to the
+// declarations it competes with in the cascade.
+function scanCss(text) {
   const css = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) =>
     m.replace(/[^\n]/g, ' '),
   );
-  return css.matchAll(
-    /(?<=[{};])\s*(--[\w\u0080-\uFFFF-]+)\s*:|(?<![\w\u0080-\uFFFF-])[vV][aA][rR]\(\s*(--[\w\u0080-\uFFFF-]+)|[{};]/g,
-  );
-}
-
-// Lists each token occurrence with its line and the line ranges that decide its meaning: its own
-// statement, the prelude of every enclosing block and each `@import`, `@layer` order or `@namespace`
-// statement in the file. `owner` is the definition a use belongs to.
-function scanCss(text) {
   const breaks = [];
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) breaks.push(i);
   const lineAt = (index) => {
@@ -281,12 +277,33 @@ function scanCss(text) {
     return low + 1;
   };
   const found = [];
+  const rules = [];
   const blocks = [];
+  const selectors = [];
   const sheet = [];
   let pending = [],
-    start = 0,
+    start = css.search(/\S|$/),
     owner;
-  for (const match of cssTokens(text)) {
+  const flush = (range, end) => {
+    const ranges = [range, ...blocks];
+    for (const item of pending) found.push({ ...item, ranges: [...ranges] });
+    const statement = css.slice(start, end);
+    const [, raw] = /^([\w\u0080-\uFFFF-]+)\s*:/.exec(statement) ?? [];
+    // Custom property names are case-sensitive. Other property names are not.
+    const property = raw?.startsWith('--') ? raw : raw?.toLowerCase();
+    if (property && selectors.length)
+      rules.push({
+        keys: selectors.at(-1).map((selector) => selector + ' ' + property),
+        names: pending.map((item) => item.name),
+        ranges,
+      });
+    pending = [];
+    owner = undefined;
+    return statement;
+  };
+  for (const match of css.matchAll(
+    /(?<=[{};])\s*(--[\w\u0080-\uFFFF-]+)\s*:|(?<![\w\u0080-\uFFFF-])[vV][aA][rR]\(\s*(--[\w\u0080-\uFFFF-]+)|[{};]/g,
+  )) {
     const name = match[1] ?? match[2];
     if (name) {
       const index = match.index + (match[1] ? match[0].indexOf(name) : 0);
@@ -295,23 +312,31 @@ function scanCss(text) {
       continue;
     }
     const range = [lineAt(start), lineAt(match.index)];
-    for (const item of pending) found.push({ ...item, ranges: [range, ...blocks] });
-    pending = [];
-    owner = undefined;
-    if (match[0] === '{') blocks.push(range);
-    else if (match[0] === '}') blocks.pop();
-    else if (
-      /^(?:\/\*[\s\S]*?\*\/\s*)*@(?:import|layer|namespace)\b/i.test(text.slice(start, match.index))
-    )
-      sheet.push(range);
+    if (match[0] === '{') {
+      for (const item of pending) found.push({ ...item, ranges: [range, ...blocks] });
+      pending = [];
+      owner = undefined;
+      blocks.push(range);
+      selectors.push(
+        css
+          .slice(start, match.index)
+          .split(/,(?![^(]*\))/)
+          .map((selector) => selector.trim().replace(/\s+/g, ' ')),
+      );
+    } else {
+      const statement = flush(range, match.index);
+      if (match[0] === '}') {
+        blocks.pop();
+        selectors.pop();
+      } else if (/^@(?:import|layer|namespace)\b/i.test(statement)) sheet.push(range);
+    }
     start = match.index + 1;
-    while (/\s/.test(text[start] ?? '')) start++;
+    while (/\s/.test(css[start] ?? '')) start++;
   }
   // A stylesheet can end inside an unfinished statement.
-  const tail = [lineAt(start), breaks.length + 1];
-  for (const item of pending) found.push({ ...item, ranges: [tail, ...blocks] });
+  flush([lineAt(start), breaks.length + 1], css.length);
   for (const item of found) item.ranges.push(...sheet);
-  return found;
+  return { found, rules };
 }
 
 // Line ranges that `git diff -U0` reports for one side of a file.
@@ -348,6 +373,10 @@ export function collectEvidence(root, base, ts, rules) {
   const affected = new Set();
   // Edited line ranges of each modified stylesheet. A new file has no entry: all of it is new.
   const edited = new Map();
+  // `selector property` keys of edited declarations, and every declaration that holds a token.
+  // An edited declaration changes which value wins for the same selector and property elsewhere.
+  const overridden = new Set();
+  const declared = [];
   // Only current locations belong in the report. Old definitions seed the consumer search.
   const previous = files(
     'diff',
@@ -403,11 +432,14 @@ export function collectEvidence(root, base, ts, rules) {
       // A removed line can hold a use, a selector or an at-rule. The token then has no edited
       // line in the current file, but where it applies has changed, so its name stays part of
       // the change. The report still lists current locations only.
-      for (const item of scanCss(old)) {
+      const scan = scanCss(old);
+      for (const item of scan.found) {
         if (!touches(item.ranges, removed)) continue;
         relevant.add(item.name);
         if (item.defined) affected.add(item.name);
       }
+      for (const rule of scan.rules)
+        if (touches(rule.ranges, removed)) for (const key of rule.keys) overridden.add(key);
     } catch (error) {
       if (error.code !== 'ENOBUFS') throw error;
       report.unverified.push(file + ' skipped: base file over 1 MiB');
@@ -434,7 +466,13 @@ export function collectEvidence(root, base, ts, rules) {
       continue;
     }
     if (file.endsWith('.css')) {
-      for (const item of scanCss(readFileSync(full, 'utf8'))) {
+      const scan = scanCss(readFileSync(full, 'utf8'));
+      for (const rule of scan.rules) {
+        if (touched && touches(rule.ranges, edited.get(file)))
+          for (const key of rule.keys) overridden.add(key);
+        if (rule.names.length) declared.push(rule);
+      }
+      for (const item of scan.found) {
         const { name } = item;
         if (!tokens.has(name)) tokens.set(name, { name, definitions: [], uses: [] });
         // Only the tokens on edited lines, or in a block whose selector changed, are part of
@@ -474,6 +512,13 @@ export function collectEvidence(root, base, ts, rules) {
       report,
       new Set(paths.filter((file) => !/(^|\/)(node_modules|dist|build|vendor)\//.test(file))),
     );
+  }
+  for (const rule of declared) {
+    if (!rule.keys.some((key) => overridden.has(key))) continue;
+    for (const name of rule.names) {
+      relevant.add(name);
+      if (rule.keys[0].endsWith(' ' + name)) affected.add(name);
+    }
   }
   // Follow consumers only from definitions in edited files. A shared fallback
   // does not make every other token that uses it part of this change.

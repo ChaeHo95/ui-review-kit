@@ -232,6 +232,22 @@ describe('MCP server tools', () => {
       expect(client.getInstructions()).toContain('get_visual_diff');
       for (const tool of result.tools) {
         expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'get_visual_diff');
+        // Every hint is stated, so no client falls back to the "destructive" default.
+        expect(tool.annotations).toEqual(
+          tool.name === 'get_visual_diff'
+            ? {
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              }
+            : {
+                readOnlyHint: false,
+                destructiveHint: false,
+                idempotentHint: false,
+                openWorldHint: true,
+              },
+        );
       }
       expect(
         result.tools.find((t) => t.name === 'get_visual_diff')?.annotations?.openWorldHint,

@@ -1,3 +1,4 @@
+import { CHECK_TOOL } from './annotations.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -25,7 +26,7 @@ export function registerInspectUrl(server: McpServer, context: McpToolContext): 
       title: 'Inspect single URL',
       description:
         'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths. Read nextSteps first.',
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: CHECK_TOOL,
       inputSchema: inspectUrlInputSchema,
     },
     async (args) => {

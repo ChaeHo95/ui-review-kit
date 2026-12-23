@@ -137,6 +137,17 @@ claude mcp get ui-review-kit
 
 Check the command and arguments in Codex, the connection status in Claude Code or the enabled state in Antigravity CLI. Start a new session and ask the agent to run `inspect_url` against your local server. Ask for the route, viewport, capture warnings and screenshot path. This first check confirms the agent can reach Chromium and read the result.
 
+### Tool annotations
+
+Each tool states all four MCP annotation hints, so a client does not fall back to a default. A client can use them to decide when to ask for approval.
+
+| Tool                                             | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+| ------------------------------------------------ | -------------- | ----------------- | ---------------- | --------------- |
+| `inspect_url`, `compare_urls`, `compare_git_ref` | `false`        | `false`           | `false`          | `true`          |
+| `get_visual_diff`                                | `true`         | `false`           | `true`           | `false`         |
+
+The three check tools open the target pages and write a report and images to the `out` directory. They edit neither the source files nor the Git work tree, and a second call replaces the files of the earlier run in the same `out`. `compare_git_ref` also runs the server and setup commands that you pass, so review those commands as you would in a terminal. `get_visual_diff` reads one saved image.
+
 ### Verify a noninteractive run
 
 Start with one route and a fresh output directory. Ask the agent to use `inspect_url` and retrieve the screenshot with `get_visual_diff`. Confirm that the file exists and that the agent can describe a detail visible in the screenshot. A policy failure with exit code 1 still provides evidence.

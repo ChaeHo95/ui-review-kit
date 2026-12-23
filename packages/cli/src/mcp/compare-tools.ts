@@ -1,3 +1,4 @@
+import { CHECK_TOOL } from './annotations.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -47,7 +48,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
       title: 'Compare base and head URLs',
       description:
         'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence. Read nextSteps first, then visual.summary on each check: it says in plain words what differs and where.',
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: CHECK_TOOL,
       inputSchema: compareUrlsInputSchema,
     },
     async (args) => {
@@ -153,7 +154,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
       title: 'Compare git ref against working tree',
       description:
         'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree. Read nextSteps first, then visual.summary on each check.',
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: CHECK_TOOL,
       inputSchema: compareGitRefInputSchema,
     },
     async (args) => {

@@ -12,6 +12,8 @@ The dialog layout check now also reports content past the left edge of the viewp
 
 The Markdown summary keeps its table intact when a route holds a backtick. A route without one renders as before.
 
+The four MCP tools now state every [annotation hint](agents.md#tool-annotations). The check tools declare `destructiveHint: false`, so a client that treated the missing hint as destructive may ask for approval less often. Tool names and inputs are unchanged.
+
 ## Upgrade to 0.10.0
 
 Run `pnpm add -D ui-review-kit@0.10.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps its exit codes, the report keeps schema version `0.1` and the four MCP tools keep their names and inputs. Three results can differ from 0.9.0: a crawl lists fewer routes, a page with a wide open dialog fails the layout check, and a damaged storage state file returns another error code. If your workflow pins the action to `v0.9`, change the pin to `v0.10`.

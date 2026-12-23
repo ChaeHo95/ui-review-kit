@@ -505,7 +505,12 @@ export async function collectPageSnapshot(
       for (const img of images) {
         if (img.complete && img.naturalWidth === 0) {
           const selector = buildSelector(img);
-          const src = img.getAttribute('src') || img.src || '(empty src)';
+          const raw = img.getAttribute('src') || img.src || '(empty src)';
+          // A query or fragment often holds a signature or a cache key that changes on every
+          // load. With it, the same broken image would count as new on each comparison.
+          const src =
+            (raw.startsWith('data:') ? raw.split(',', 1)[0] : raw.split(/[?#]/, 1)[0]) ||
+            '(empty src)';
           issues.push({
             type: 'broken-image',
             selector,

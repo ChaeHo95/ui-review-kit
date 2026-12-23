@@ -1,13 +1,15 @@
 import { classifyCliError } from '../json-output.js';
 
-export function toMcpErrorResult(
-  error: unknown,
-  tool: 'inspect_url' | 'compare_urls' | 'compare_git_ref' | 'get_visual_diff',
-) {
+/** The stdio tools. A tool added later joins this list and the hints below. */
+export type McpToolName = 'inspect_url' | 'compare_urls' | 'compare_git_ref' | 'get_visual_diff';
+
+export function toMcpErrorResult(error: unknown, tool: McpToolName) {
   const { error: failure } = classifyCliError(error);
   switch (failure.code) {
     case 'INVALID_ARGS':
-      failure.hint = `Check the ${tool} input schema and correct the reported argument.`;
+      // A damaged sign-in state is not a schema problem. Its hint says how to replace the file.
+      if (!failure.message.startsWith('Storage state file '))
+        failure.hint = `Check the ${tool} input schema and correct the reported argument.`;
       break;
     case 'NAVIGATION_FAILED':
       failure.hint =

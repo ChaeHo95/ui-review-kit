@@ -162,6 +162,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 9 || (minor === 9 && patch >= 1))
                 ? ['overlay-steps']
                 : []),
+              ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-scenario.mjs') &&
+              (major > 0 || minor > 10 || (minor === 10 && patch >= 1))
+                ? ['state-file']
+                : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

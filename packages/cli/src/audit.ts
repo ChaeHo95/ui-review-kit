@@ -14,7 +14,9 @@ import {
   hashRouteWarning,
   inspectDesign,
   waitForAuditPage,
+  assertStorageState,
   launchReviewBrowser,
+  StorageStateError,
   MissingChromiumError,
   validateTargetUrl,
 } from '@ui-review-kit/core';
@@ -66,6 +68,10 @@ const hints = {
   axe: 'Accessibility analysis failed. Verify the page is stable and retry.',
 };
 type Progress = { step: keyof typeof hints };
+/** Says what is wrong with a saved sign-in state without naming the file. */
+export function storageStateAdvice(error: StorageStateError) {
+  return `Storage state file ${error.problem}. Save the signed-in state again with Playwright storageState() and pass that file.`;
+}
 function verifyDestination(url: string, target: URL) {
   const actual = new URL(url);
   if (
@@ -110,6 +116,10 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
   const storageState = values['storage-state']
     ? path.resolve(cwd, values['storage-state'])
     : undefined;
+  // A damaged sign-in state must stop the audit before a browser starts.
+  progress.step = 'state';
+  assertStorageState(storageState);
+  progress.step = 'output';
   mkdirSync(out, { recursive: true });
   const stage = path.join(out, '.audit-in-progress');
   try {
@@ -297,7 +307,12 @@ export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
     );
     return report.exitCode;
   } catch (cause) {
-    const error = cause instanceof MissingChromiumError ? cause.message : hints[progress.step];
+    const error =
+      cause instanceof MissingChromiumError
+        ? cause.message
+        : cause instanceof StorageStateError
+          ? storageStateAdvice(cause)
+          : hints[progress.step];
     if (json) io.stdout(JSON.stringify({ exitCode: 2, error }));
     else io.stderr(error);
     return 2;

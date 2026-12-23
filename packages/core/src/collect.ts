@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Response } from 'playwright';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
@@ -160,41 +159,6 @@ export function resolveRouteUrl(baseUrl: string, route: string): string {
 export function chromiumInstallCommand(): string {
   const { version } = createRequire(import.meta.url)('playwright/package.json');
   return `pnpm dlx playwright@${version} install chromium`;
-}
-
-export class StorageStateError extends Error {}
-
-/**
- * Checks a saved sign-in state before a browser starts, so a damaged file stops the run with a
- * message that names the file. The message never holds any part of the file's content.
- */
-export function assertStorageState(filePath: string | undefined): void {
-  if (filePath === undefined) return;
-  const fail = (problem: string) =>
-    new StorageStateError(
-      `Storage state file "${filePath}" ${problem}. Save the signed-in state again with Playwright's storageState() and pass that file.`,
-    );
-  let text: string;
-  try {
-    text = readFileSync(filePath, 'utf8');
-  } catch {
-    throw fail('could not be read');
-  }
-  let state: unknown;
-  try {
-    state = JSON.parse(text);
-  } catch {
-    throw fail(text.trim() === '' ? 'is empty' : 'is not valid JSON');
-  }
-  const isList = (value: unknown) => value === undefined || Array.isArray(value);
-  if (
-    typeof state !== 'object' ||
-    state === null ||
-    Array.isArray(state) ||
-    !isList((state as { cookies?: unknown }).cookies) ||
-    !isList((state as { origins?: unknown }).origins)
-  )
-    throw fail('is not a saved browser state with "cookies" and "origins" lists');
 }
 
 export class MissingChromiumError extends Error {

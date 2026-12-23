@@ -1,5 +1,5 @@
+import { assertStorageState } from './storage-state.js';
 import {
-  assertStorageState,
   collectPageSnapshot,
   launchReviewBrowser,
   normalizeRoute,

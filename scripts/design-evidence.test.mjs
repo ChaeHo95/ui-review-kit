@@ -583,7 +583,66 @@ test('traces named re-exports without changing the public import used for policy
   write('shared/controls.ts', "export { Action as Button } from './index';");
   assert.match(collectEvidence(root, 'HEAD', ts).unverified.join(' '), /cycle/);
   write('shared/controls.ts', "export * from './Button';");
-  assert.equal(collectEvidence(root, 'HEAD', ts).components[0].reexports.length, 1);
+  assert.deepEqual(collectEvidence(root, 'HEAD', ts).components[0].reexports[1], {
+    at: 'shared/controls.ts:1',
+    source: './Button',
+    imported: 'Button',
+  });
+});
+
+test('follows export star statements to the one module that provides the name', async (t) => {
+  const { root, git, write } = fixture(t);
+  mkdirSync(path.join(root, 'kit'));
+  write(
+    'kit/index.ts',
+    "export * from './forms';\nexport * from './layout';\nexport * from './index';",
+  );
+  write('kit/forms.ts', "export * from './Button';\nexport { Field } from './Field';");
+  write(
+    'kit/layout.ts',
+    'export const Stack = () => null;\nconst Hidden = 1;\nexport { Hidden as Grid };',
+  );
+  write('kit/Button.tsx', 'export function Button() { return null; }\nexport class Toggle {}');
+  write('kit/Field.tsx', 'export const Field = () => null;');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com', 'commit', '-qm', 'kit');
+  write(
+    'Page.tsx',
+    "import { Button, Field, Grid, Missing } from './kit';\nconst view = <><Button /><Field /><Grid /><Missing /></>;",
+  );
+  const trace = (parser) =>
+    collectEvidence(root, 'HEAD', parser).components.map((item) => [item.name, item.reexports]);
+  const expected = [
+    [
+      'Button',
+      [
+        { at: 'kit/index.ts:1', source: './forms', imported: 'Button' },
+        { at: 'kit/forms.ts:1', source: './Button', imported: 'Button' },
+      ],
+    ],
+    [
+      'Field',
+      [
+        { at: 'kit/index.ts:1', source: './forms', imported: 'Field' },
+        { at: 'kit/forms.ts:2', source: './Field', imported: 'Field' },
+      ],
+    ],
+    ['Grid', [{ at: 'kit/index.ts:2', source: './layout', imported: 'Grid' }]],
+    ['Missing', undefined],
+  ];
+  assert.deepEqual(trace(ts), expected);
+  const native = await loadParser(createRequire(import.meta.url), root, 'typescript-7');
+  t.after(() => native.close());
+  assert.deepEqual(trace(native), expected);
+
+  // Two star exports that both provide the name leave the choice to the reviewer.
+  write('kit/layout.ts', 'export const Stack = () => null;\nexport const Button = 1;');
+  const evidence = collectEvidence(root, 'HEAD', ts);
+  assert.equal(evidence.components[0].reexports, undefined);
+  assert.match(
+    evidence.unverified.join('\n'),
+    /kit\/index\.ts Button has 2 export star candidates/,
+  );
 });
 
 test('traces re-exports written with emitted JavaScript names and directory specifiers', (t) => {

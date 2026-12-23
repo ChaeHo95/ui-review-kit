@@ -177,15 +177,16 @@ function collectJsx(ts, file, text, report, ids) {
 
 function traceReexports(root, ts, report, paths) {
   const cache = new Map();
+  // Lists what a module exports: named re-exports, `export *` statements and local declarations.
   function exportsOf(file) {
     if (cache.has(file)) return cache.get(file);
-    const names = new Map();
-    cache.set(file, names);
+    const found = { names: new Map(), stars: [], local: new Set() };
+    cache.set(file, found);
     const full = path.join(root, file);
     const stat = lstatSync(full, { throwIfNoEntry: false });
     if (!stat?.isFile() || stat.size > 1024 * 1024 || realpathSync(full) !== full) {
       report.unverified.push(file + ' skipped: missing, linked or over 1 MiB');
-      return names;
+      return found;
     }
     const tree = ts.createSourceFile(
       file,
@@ -193,27 +194,65 @@ function traceReexports(root, ts, report, paths) {
       ts.ScriptTarget?.Latest,
       true,
     );
+    const lineOf = (node) =>
+      file + ':' + (tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
     for (const stmt of tree.statements) {
-      if (
-        !ts.isExportDeclaration(stmt) ||
-        stmt.isTypeOnly ||
-        !stmt.exportClause ||
-        !ts.isNamedExports(stmt.exportClause)
-      )
+      if (!ts.isExportDeclaration(stmt)) {
+        if (!stmt.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (ts.isVariableStatement(stmt)) {
+          for (const item of stmt.declarationList.declarations)
+            if (ts.isIdentifier(item.name)) found.local.add(item.name.text);
+        } else if (stmt.name && ts.isIdentifier(stmt.name)) found.local.add(stmt.name.text);
         continue;
+      }
+      if (stmt.isTypeOnly) continue;
       const source = stmt.moduleSpecifier?.text;
-      if (!source || !/^[\w@./-]+$/.test(source) || source.startsWith('//')) continue;
+      const usable = source && /^[\w@./-]+$/.test(source) && !source.startsWith('//');
+      if (!stmt.exportClause) {
+        if (usable) found.stars.push({ at: lineOf(stmt), source, entries: new Map() });
+        continue;
+      }
+      if (!ts.isNamedExports(stmt.exportClause)) continue;
       for (const item of stmt.exportClause.elements) {
         if (item.isTypeOnly) continue;
-        const at = file + ':' + (tree.getLineAndCharacterOfPosition(item.getStart(tree)).line + 1);
-        names.set(item.name.text, {
-          at,
-          source,
-          imported: item.propertyName?.text ?? item.name.text,
-        });
+        if (!source) found.local.add(item.name.text);
+        else if (usable)
+          found.names.set(item.name.text, {
+            at: lineOf(item),
+            source,
+            imported: item.propertyName?.text ?? item.name.text,
+          });
       }
     }
-    return names;
+    return found;
+  }
+  // The one tracked file that a relative specifier names, if exactly one candidate exists.
+  function resolve(file, source) {
+    const stem = path.posix.join(path.posix.dirname(file), source);
+    const indexes = ['.ts', '.tsx', '.js', '.jsx'].map((ext) =>
+      path.posix.join(stem, 'index' + ext),
+    );
+    // ".", ".." and a trailing slash name a directory, so a sibling file with that stem cannot match.
+    const candidates = /(^|\/)\.{0,2}$/.test(source)
+      ? indexes
+      : [stem, ...['.ts', '.tsx', '.js', '.jsx'].map((ext) => stem + ext), ...indexes];
+    // TypeScript projects import a source file by the name of its emitted JavaScript.
+    const emitted = /^(.+)\.js(x?)$/.exec(stem);
+    if (emitted) candidates.push(emitted[1] + '.tsx', ...(emitted[2] ? [] : [emitted[1] + '.ts']));
+    const matches = candidates.filter((f) => paths.has(f));
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  const relative = (source) => /^\.\.?(\/|$)/.test(source);
+  // Whether a module exports a name itself, by a named re-export or through `export *`.
+  function provides(file, name, visited = new Set()) {
+    if (visited.has(file)) return false;
+    visited.add(file);
+    const found = exportsOf(file);
+    if (found.local.has(name) || found.names.has(name)) return true;
+    return found.stars.some((star) => {
+      const target = relative(star.source) && resolve(file, star.source);
+      return target && provides(target, name, visited);
+    });
   }
   for (const component of report.components) {
     let { source, imported } = component;
@@ -223,23 +262,29 @@ function traceReexports(root, ts, report, paths) {
       imported = component.name.split('.')[1];
     } else if (component.name.includes('.')) continue;
     const seen = new Set();
-    while (/^\.\.?(\/|$)/.test(source)) {
-      const stem = path.posix.join(path.posix.dirname(file), source);
-      const indexes = ['.ts', '.tsx', '.js', '.jsx'].map((ext) =>
-        path.posix.join(stem, 'index' + ext),
-      );
-      // ".", ".." and a trailing slash name a directory, so a sibling file with that stem cannot match.
-      const candidates = /(^|\/)\.{0,2}$/.test(source)
-        ? indexes
-        : [stem, ...['.ts', '.tsx', '.js', '.jsx'].map((ext) => stem + ext), ...indexes];
-      // TypeScript projects import a source file by the name of its emitted JavaScript.
-      const emitted = /^(.+)\.js(x?)$/.exec(stem);
-      if (emitted)
-        candidates.push(emitted[1] + '.tsx', ...(emitted[2] ? [] : [emitted[1] + '.ts']));
-      const matches = candidates.filter((f) => paths.has(f));
-      if (matches.length !== 1) break;
-      file = matches[0];
-      const entry = exportsOf(file).get(imported);
+    while (relative(source)) {
+      file = resolve(file, source);
+      if (!file) break;
+      const found = exportsOf(file);
+      let entry = found.names.get(imported);
+      // `export *` does not pass on the default export.
+      if (!entry && !found.local.has(imported) && imported !== 'default') {
+        const name = imported;
+        const stars = found.stars.filter((star) => {
+          const target = relative(star.source) && resolve(file, star.source);
+          return target && provides(target, name, new Set([file]));
+        });
+        if (stars.length > 1)
+          report.unverified.push(
+            file + ' ' + name + ' has ' + stars.length + ' export star candidates',
+          );
+        else if (stars.length === 1) {
+          const [star] = stars;
+          if (!star.entries.has(name))
+            star.entries.set(name, { at: star.at, source: star.source, imported: name });
+          entry = star.entries.get(name);
+        }
+      }
       if (!entry) break;
       if (seen.has(entry)) {
         report.unverified.push(entry.at + ' re-export cycle');

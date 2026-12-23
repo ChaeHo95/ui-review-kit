@@ -515,6 +515,17 @@ describe('ui-review-kit CLI', () => {
     expect(runtimeErr.payload.error.code).toBe('RUNTIME_ERROR');
     expect(runtimeErr.payload.error.message).toContain('Unexpected disk write failure');
 
+    // A damaged sign-in state is the caller's input, and the hint says how to replace it.
+    const stateErr = await runJsonError(
+      ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],
+      async () => {
+        throw new Error('Storage state file "/tmp/state.json" is not valid JSON.');
+      },
+    );
+    expect(stateErr.code).toBe(2);
+    expect(stateErr.payload.error.code).toBe('INVALID_ARGS');
+    expect(stateErr.payload.error.hint).toContain('save the state');
+
     // A page that loaded but could not be captured gets a hint about the page, not the servers.
     const captureErr = await runJsonError(
       ['--base', 'http://127.0.0.1:4173', '--head', 'http://127.0.0.1:4174', '--json'],

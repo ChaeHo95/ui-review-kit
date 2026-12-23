@@ -1,4 +1,5 @@
 import {
+  assertStorageState,
   collectPageSnapshot,
   launchReviewBrowser,
   normalizeRoute,
@@ -89,6 +90,7 @@ export function computeInspectSummary(results: InspectCheckResult[]): InspectSum
 
 export async function runInspect(options: RunInspectOptions): Promise<InspectReport> {
   const validatedUrl = validateTargetUrl(options.url, 'target');
+  assertStorageState(options.storageState);
   const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
     normalizeRoute,
   );

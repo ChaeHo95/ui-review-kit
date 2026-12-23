@@ -1,3 +1,4 @@
+import { SAVED_IMAGE_TOOL } from './annotations.js';
 import { readFileSync } from 'node:fs';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { PNG } from 'pngjs';
@@ -29,7 +30,7 @@ export function registerGetVisualDiff(server: McpServer, context: McpToolContext
       title: 'Get visual diff image',
       description:
         'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: SAVED_IMAGE_TOOL,
       inputSchema: getVisualDiffInputSchema,
     },
     async (args, { requestId }) => {

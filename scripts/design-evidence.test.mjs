@@ -350,6 +350,31 @@ test('keeps only the theme block whose selector changed', (t) => {
   );
 });
 
+test('keeps every token in a stylesheet whose layer order statement changed', (t) => {
+  const layers =
+    '@layer reset {\n.b {\n color: black;\n}\n}\n@layer theme {\n.b {\n color: var(--ink);\n}\n}\n';
+  assert.deepEqual(
+    screenEdit(t, '@layer reset, theme;\n' + layers, '@layer theme, reset;\n' + layers),
+    ink(9),
+  );
+});
+
+test('keeps every token in a stylesheet that lost or gained an at-rule statement', (t) => {
+  const rule = '.b {\n color: var(--ink);\n}\n';
+  assert.deepEqual(screenEdit(t, "@import './reset.css';\n" + rule, rule), ink(2));
+  assert.deepEqual(screenEdit(t, rule, '/* order */ @layer theme, reset;\n' + rule), ink(3));
+});
+
+test('leaves a token out when a rule without tokens is added after it', (t) => {
+  const rule = '.b {\n color: var(--ink);\n}\n';
+  assert.deepEqual(screenEdit(t, rule, rule + '.c {\n margin: 0;\n}\n'), []);
+  // An at-rule statement inside a block, such as a utility mixin, stays a local edit.
+  assert.deepEqual(
+    screenEdit(t, rule + '.c {\n @apply box;\n}\n', rule + '.c {\n @apply card;\n}\n'),
+    [],
+  );
+});
+
 test('reads edited lines for a path with a space and non-ASCII letters', (t) => {
   const { root, write, git } = fixture(t);
   write('ink.css', ':root { --ink: navy; --paper: white; }\n');

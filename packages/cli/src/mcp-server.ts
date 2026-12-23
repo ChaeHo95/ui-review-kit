@@ -617,7 +617,7 @@ const getVisualDiffInputSchema = {
 
 export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   const cwd = deps.cwd ?? process.cwd();
-  const version = deps.version ?? '0.7.19';
+  const version = deps.version ?? '0.8.0';
   const executeInspect = deps.runInspectFn ?? runInspect;
   const executeReview = deps.runReviewFn ?? runReview;
   const executeWorktreeServers = deps.withGitWorktreeServersFn ?? withGitWorktreeServers;

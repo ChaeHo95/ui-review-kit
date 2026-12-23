@@ -40,17 +40,17 @@ For a single-server check, call `inspect_url` with these arguments.
 }
 ```
 
-If the client has no MCP connection, run the corresponding command in a terminal. These examples assume Chromium is installed and the project uses pnpm. Check `pnpm exec urk --version` before you start. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.7.19`. Otherwise, use the pinned commands below.
+If the client has no MCP connection, run the corresponding command in a terminal. These examples assume Chromium is installed and the project uses pnpm. Check `pnpm exec urk --version` before you start. If the project has the matching CLI, use `pnpm exec urk` in place of `pnpm dlx ui-review-kit@0.8.0`. Otherwise, use the pinned commands below.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.19 inspect http://127.0.0.1:3000 \
+pnpm dlx ui-review-kit@0.8.0 inspect http://127.0.0.1:3000 \
   --routes /pricing --viewports mobile --out .ui-review-kit/pricing --json
 ```
 
 For two servers, pass both URLs.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.19 \
+pnpm dlx ui-review-kit@0.8.0 \
   --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 \
   --routes /pricing --no-open --json
 ```
@@ -58,7 +58,7 @@ pnpm dlx ui-review-kit@0.7.19 \
 For a Vite project with a `dev` script, compare the working tree with a local Git ref.
 
 ```bash
-pnpm dlx ui-review-kit@0.7.19 \
+pnpm dlx ui-review-kit@0.8.0 \
   --base-ref main \
   --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
   --routes /pricing --no-open --json
@@ -121,7 +121,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Use th
 | `NAVIGATION_FAILED`   | Check the URL and server response time. Adjust `--timeout` if the page needs more time.                                                                                                                                                                                                       |
 | `SERVER_START_FAILED` | Read the server output. Check the Git ref, package directory, port and readiness path. Use `--base-setup-cmd` if the base package needs its own dependencies.                                                                                                                                 |
 | `CONFIG_ERROR`        | Check JSON keys and types. Keep `baseRef` separate from `base` and `head`. Use `--no-config` to isolate CLI options.                                                                                                                                                                          |
-| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.7.19 --help`.                                                                                                                                                                                                                          |
+| `INVALID_ARGS`        | Check the tool schema or run `pnpm dlx ui-review-kit@0.8.0 --help`.                                                                                                                                                                                                                           |
 | `RUNTIME_ERROR`       | Read `error.hint` in CLI JSON or `hint` in the MCP error block. A message that starts with `Failed to capture` means the page loaded but a web font or script never finished: check the page, or raise `--timeout`. Otherwise check the reported cause and output directory before you retry. |
 
 ## Review sign-in and role-specific screens
@@ -141,7 +141,7 @@ Build a route-by-role table from the product requirements, route guards and test
 
 ## Check design tokens and shared components
 
-Check whether the policy names the same import path as the code. The helper follows top-level `const` aliases of imported identifiers and direct namespace exports such as `const Save = UI.Button`. Check mutable aliases and wrappers manually. Read `components[].reexports` in the source report for named exports and, after version 0.7.19, for `export *` statements with one providing module. Check package aliases and path aliases manually. Follow re-exports to the implementation and verify the page state if a target stays hidden. Check the full JSX name. A reference to `Button.Icon` cannot establish use of `Button` as the rendered control. Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element.
+Check whether the policy names the same import path as the code. The helper follows top-level `const` aliases of imported identifiers and direct namespace exports such as `const Save = UI.Button`. Check mutable aliases and wrappers manually. Read `components[].reexports` in the source report for named exports and, from version 0.8.0, for `export *` statements with one providing module. Check package aliases and path aliases manually. Follow re-exports to the implementation and verify the page state if a target stays hidden. Check the full JSX name. A reference to `Button.Icon` cannot establish use of `Button` as the rendered control. Treat a JSX ID as uncertain if a later spread or dynamic ID can replace it. A final literal ID can identify a source candidate. Verify that the component forwards it to the expected element.
 
 Use this procedure when a change affects styling or introduces a control. Keep the source revision and running build in sync.
 
@@ -153,11 +153,11 @@ Collect evidence automatically before you draft the review. Run the bundled [sou
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
-Use the helper only in a trusted checkout. It loads the project's installed TypeScript parser for JS and TS files. TypeScript 5, 6 and 7 work. With TypeScript 7, the helper starts the native compiler that the package installs. Without that binary, it lists those files under `unverified`. Check remaining uses after a token rename or deletion. The helper searches unchanged `.css` files and, after version 0.7.19, `.scss` and `.less` files. It reads CSS custom properties only, so follow Sass and Less variables and mixins yourself and search CSS-in-JS and inline styles for the old name. Verify missing definitions against the active theme and generated styles. It indexes CSS custom properties in Git files, including untracked files, and looks for static JSX imports and uses in changed files. It skips generated directories, symlinks and files over 1 MiB. If the helper or parser is unavailable, inspect the diff and search the project directly. Treat empty results, missing definitions and `unverified` entries as leads for follow-up.
+Use the helper only in a trusted checkout. It loads the project's installed TypeScript parser for JS and TS files. TypeScript 5, 6 and 7 work. With TypeScript 7, the helper starts the native compiler that the package installs. Without that binary, it lists those files under `unverified`. Check remaining uses after a token rename or deletion. The helper searches unchanged `.css` files and, from version 0.8.0, `.scss` and `.less` files. It reads CSS custom properties only, so follow Sass and Less variables and mixins yourself and search CSS-in-JS and inline styles for the old name. Verify missing definitions against the active theme and generated styles. It indexes CSS custom properties in Git files, including untracked files, and looks for static JSX imports and uses in changed files. It skips generated directories, symlinks and files over 1 MiB. If the helper or parser is unavailable, inspect the diff and search the project directly. Treat empty results, missing definitions and `unverified` entries as leads for follow-up.
 
 If the project supplies a design policy, run the helper with `HEAD --policy policy.json` and check the returned source locations against visible IDs. Keep unresolved bindings separate from mismatches. See the [policy format](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#check-a-design-policy).
 
-After version 0.7.19, the helper reports the tokens on edited or removed lines and in blocks whose selector or at-rule changed. Other tokens in the same file stay out of the report. An edit to one declaration counts for every token on the same line, and an edited `@import` or `@layer` order statement counts for every token in the file. An edited declaration also counts for token declarations with the same selector and property in other rules and files. The helper does not weigh specificity or shorthand properties, so trace other overrides yourself. For an edited token definition, follow the reported aliases to their uses in other stylesheets. The list includes fallback candidates from other themes. Check the active color scheme on the target element. For `currentColor`, compare the inherited text color with the element's own color. Confirm which branch the browser used before you recommend a change.
+From version 0.8.0, the helper reports the tokens on edited or removed lines and in blocks whose selector or at-rule changed. Other tokens in the same file stay out of the report. An edit to one declaration counts for every token on the same line, and an edited `@import` or `@layer` order statement counts for every token in the file. An edited declaration also counts for token declarations with the same selector and property in other rules and files. The helper does not weigh specificity or shorthand properties, so trace other overrides yourself. For an edited token definition, follow the reported aliases to their uses in other stylesheets. The list includes fallback candidates from other themes. Check the active color scheme on the target element. For `currentColor`, compare the inherited text color with the element's own color. Confirm which branch the browser used before you recommend a change.
 
 Write a review table from `tokens` and `components` without asking the user to locate the files. Include one row per relevant token or control with its declaration or import, use sites, rendered evidence, verdict and recommended action. Group repeated uses. Verify every candidate against the project rules before you call it a violation. Distinguish a confirmed match, a confirmed deviation and an unverified candidate. Keep the raw inventory local.
 

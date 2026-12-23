@@ -12,7 +12,7 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 ## Install the agent guide
 
-Version 0.7.19 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.19/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
+Version 0.8.0 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.8.0/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
 
 ```bash
 guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
@@ -25,7 +25,7 @@ Antigravity CLI and the desktop app can read this [workspace skill](https://anti
 
 ## Check design tokens and shared components
 
-Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.19/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.8.0/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
 In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
 
@@ -33,9 +33,9 @@ In a trusted Git checkout, the agent can run the source helper to collect CSS cu
 node .agents/skills/ui-review-kit/scripts/design-evidence.mjs "$(git merge-base origin/main HEAD)"
 ```
 
-The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. Version 0.7.19 lists every token in an edited stylesheet. Later versions list the tokens that the edited lines define or use. An edited or removed selector or at-rule counts for every declaration in its block, and a new file counts in full. A token that an edit removed from a declaration stays in the report with its remaining locations. For each edited definition, the helper also lists the aliases that depend on it and where those aliases appear. An edited `@import`, `@layer` order or `@namespace` statement counts for every token in that file. The helper works by line: when one line holds several declarations, an edit to any of them counts for all tokens on that line. An edited declaration also counts for each token declaration with the same selector and property in any tracked stylesheet, because the edit can change which value wins. The helper compares selector text and property names only. It does not weigh specificity, shorthand properties or source order, so trace other overrides in the diff yourself. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
+The helper follows CSS aliases and nested `var()` fallbacks across tracked stylesheets. Version 0.7.19 lists every token in an edited stylesheet. From 0.8.0 the helper lists the tokens that the edited lines define or use. An edited or removed selector or at-rule counts for every declaration in its block, and a new file counts in full. A token that an edit removed from a declaration stays in the report with its remaining locations. For each edited definition, the helper also lists the aliases that depend on it and where those aliases appear. An edited `@import`, `@layer` order or `@namespace` statement counts for every token in that file. The helper works by line: when one line holds several declarations, an edit to any of them counts for all tokens on that line. An edited declaration also counts for each token declaration with the same selector and property in any tracked stylesheet, because the edit can change which value wins. The helper compares selector text and property names only. It does not weigh specificity, shorthand properties or source order, so trace other overrides in the diff yourself. The results include candidates from every theme. Check the active value in the browser before you report a mismatch. Escaped CSS identifiers and generated styles need manual review.
 
-When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. Version 0.7.19 searches unchanged files only when they end in `.css`. Later versions also read `.scss` and `.less` files for CSS custom properties. The helper does not follow Sass or Less variables, mixins or the indented `.sass` syntax. It does not list uses in CSS-in-JS or inline styles, so search the project for the old name as well. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
+When you rename or remove a CSS token, check its remaining uses and aliases. The helper reads the old definition names from the comparison commit and lists locations in the current checkout. Version 0.7.19 searches unchanged files only when they end in `.css`. From 0.8.0 the helper also reads `.scss` and `.less` files for CSS custom properties. The helper does not follow Sass or Less variables, mixins or the indented `.sass` syntax. It does not list uses in CSS-in-JS or inline styles, so search the project for the old name as well. An empty `definitions` list can also mean that a dependency or a generated stylesheet supplies the value.
 
 The helper prints JSON to stdout and reads the project's installed TypeScript parser for JSX. It works with TypeScript 5, 6 and 7. With TypeScript 7, the helper starts the native compiler that the package installs for the current platform. If that binary is missing, the helper still reports CSS tokens and lists each JS and TS file under `unverified`. It also lists skipped files and dynamic imports there. Use these limits to decide what you can report.
 
@@ -74,7 +74,7 @@ Each rule joins a literal JSX ID to one visible DOM element. Use a unique ID acr
 
 The helper waits up to three seconds for all targets together. A missing, transparent or duplicate target stays `unverified`. A redirect to another origin, path or hash route (`#/` or `#!/`) stops the check. Verify the role in the live app if the sign-in screen uses the same address.
 
-In source reports, `components[].reexports` lists each explicit named re-export with its file, line, module and original name. The helper follows relative imports with one matching JS or TS file or directory index. A `.js` or `.jsx` specifier also matches the TypeScript source with the same stem. A specifier of `.` or `..`, or one that ends with a slash, matches a directory index only. After version 0.7.19 the list also holds an `export *` statement when exactly one of the starred modules provides the name. If two or more provide it, the helper stops and names the file under `unverified`. Check package aliases, `tsconfig` path aliases and ambiguous paths manually. A cycle appears under `unverified`.
+In source reports, `components[].reexports` lists each explicit named re-export with its file, line, module and original name. The helper follows relative imports with one matching JS or TS file or directory index. A `.js` or `.jsx` specifier also matches the TypeScript source with the same stem. A specifier of `.` or `..`, or one that ends with a slash, matches a directory index only. From 0.8.0 the list also holds an `export *` statement when exactly one of the starred modules provides the name. If two or more provide it, the helper stops and names the file under `unverified`. Check package aliases, `tsconfig` path aliases and ambiguous paths manually. A cycle appears under `unverified`.
 
 Policy rules compare the import path as written. If a barrel file re-exports a shared component, use the public import path in the policy and inspect the re-export. A local wrapper requires manual confirmation.
 
@@ -82,7 +82,7 @@ Read `checks[].locations` for source lines and `component` and `color` for separ
 
 ## Connect an MCP client
 
-Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.7.19` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.7.19`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.8.0` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.8.0`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
 
 ```bash
 # Antigravity CLI
@@ -131,7 +131,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit@0.7.19", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.8.0", "mcp"]
     }
   }
 }
@@ -146,7 +146,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels and a box around each region on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
-Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.7.19/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.8.0/SKILL.md) for the repair loop and error codes.
 
 ### Handle large screenshots
 

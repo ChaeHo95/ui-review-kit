@@ -1,10 +1,18 @@
 # Choose a version
 
-## Upgrade to 0.7.19
+## Upgrade to 0.8.0
 
-Run `pnpm add -D ui-review-kit@0.7.19` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work.
+Run `pnpm add -D ui-review-kit@0.8.0` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. The CLI keeps report schema `0.1`. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.7` keep the 0.7 line. Change the pin to `v0.8` to move.
 
-The source helper now reads JSX in projects that install TypeScript 7. It also follows re-exports written with `.js` specifiers or directory paths. Refresh the helper to get both changes. In the report viewer, the summary labels now have a role, so assistive technology can read them.
+Pages still render their light theme by default. Add [`--color-scheme dark`](checks.md), the `colorScheme` config key or the `colorScheme` tool field to capture the dark theme, and use a separate output directory for each scheme.
+
+The [source helper](agents.md#check-design-tokens-and-shared-components) now lists fewer tokens. It reports the tokens that the edited lines define, use or scope, tokens whose declaration competes with an edited declaration of the same selector and property, and every token in a file whose `@import`, `@use` or `@layer` order statement changed. Version 0.7.19 listed every token in an edited stylesheet. If a script counts the entries in `tokens`, review it. The helper also reads `.scss` and `.less` files and follows `export *` statements with one providing module, so `uses` and `components[].reexports` can hold more entries. Field names are unchanged.
+
+In the report viewer, every button is now at least 24 pixels tall.
+
+## Changes in 0.7.19
+
+The source helper reads JSX in projects that install TypeScript 7. It also follows re-exports written with `.js` specifiers or directory paths. Refresh the helper to get both changes. In the report viewer, the summary labels now have a role, so assistive technology can read them.
 
 ## Changes in 0.7.18
 

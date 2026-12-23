@@ -56,7 +56,7 @@ Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison.
 | `--routes`                              | Comma-separated paths. The default is `/`.                                                                                                           |
 | `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                       |
 | `--scroll-page`, `--no-scroll-page`     | Scroll each page to the bottom before the capture so content that loads on scroll is included. The default is off.                                   |
-| `--color-scheme`                        | Ask each page for its `light` or `dark` theme. The default is `light`.                                                                               |
+| `--color-scheme`                        | Ask each page for its `light` or `dark` theme. The default is `light`. The `audit` and `scenario` commands accept it too.                            |
 | `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default.      |
 | `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                          |
 | `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                        |

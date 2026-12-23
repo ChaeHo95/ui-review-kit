@@ -30,6 +30,10 @@ inputs:
     description: Comma-separated viewports (desktop, mobile, WxH, or name:WxH).
     required: false
     default: ''
+  color-scheme:
+    description: Color scheme the pages render (light or dark). Empty keeps the CLI default of light.
+    required: false
+    default: ''
   fail-on:
     description: Exit 1 policy (none, regressions, or visual).
     required: false
@@ -125,6 +129,7 @@ runs:
         CRAWL: ${{ inputs.crawl }}
         MAX_ROUTES: ${{ inputs.max-routes }}
         VIEWPORTS: ${{ inputs.viewports }}
+        COLOR_SCHEME: ${{ inputs.color-scheme }}
         FAIL_ON: ${{ inputs.fail-on }}
         OUT_DIR: ${{ inputs.out }}
         TIMEOUT_MS: ${{ inputs.timeout }}
@@ -161,6 +166,9 @@ runs:
         fi
         if [ -n "$VIEWPORTS" ]; then
           ARGS+=(--viewports "$VIEWPORTS")
+        fi
+        if [ -n "$COLOR_SCHEME" ]; then
+          ARGS+=(--color-scheme "$COLOR_SCHEME")
         fi
         if [ -n "$FAIL_ON" ]; then
           ARGS+=(--fail-on "$FAIL_ON")

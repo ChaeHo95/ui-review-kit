@@ -154,6 +154,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
                 ? ['theme']
                 : []),
               ...(fixture === 'e2e-policy.mjs' && parser ? ['parser'] : []),
+              ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-scenario.mjs') &&
+              (major > 0 || minor >= 9)
+                ? ['color-scheme']
+                : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

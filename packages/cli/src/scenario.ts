@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { MissingChromiumError, runReview, ScenarioStepError } from '@ui-review-kit/core';
+import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
+import { CliUsageError, parseColorScheme } from './parse-args.js';
 
 const url = z.url({ protocol: /^https?$/ }).refine((value) => {
   const u = new URL(value);
@@ -35,22 +37,44 @@ const scenario = z.strictObject({
     .refine((list) => new Set(list.map((r) => r.name)).size === list.length),
 });
 
+// Reads the flag pairs after `scenario FILE`. Each flag may appear once.
+function readFlags(argv: string[]): Map<string, string> | undefined {
+  const flags = new Map<string, string>();
+  for (let index = 2; index < argv.length; index += 2) {
+    const name = argv[index];
+    const value = argv[index + 1];
+    if ((name !== '--out' && name !== '--color-scheme') || flags.has(name) || value === undefined)
+      return undefined;
+    flags.set(name, value);
+  }
+  return flags;
+}
+
 export async function runScenario(
   argv: string[],
   io: CliIo,
   execute: typeof runCli,
 ): Promise<0 | 1 | 2> {
   const cwd = io.env?.cwd ?? process.cwd();
-  const invalid = () => {
-    io.stdout(
-      JSON.stringify({
-        exitCode: 2,
-        error: 'Use scenario FILE --out DIR with a valid scenario and unique role names.',
-      }),
-    );
+  const fail = (error: string) => {
+    io.stdout(JSON.stringify({ exitCode: 2, error }));
     return 2 as const;
   };
-  if (argv.length !== 4 || !argv[1] || argv[2] !== '--out' || !argv[3]?.trim()) return invalid();
+  const invalid = () =>
+    fail('Use scenario FILE --out DIR with a valid scenario and unique role names.');
+  const flags = readFlags(argv);
+  const outDir = flags?.get('--out');
+  if (!argv[1] || !flags || !outDir?.trim()) return invalid();
+  let colorScheme: 'light' | 'dark' | undefined;
+  try {
+    const flag = flags.get('--color-scheme');
+    colorScheme = flag === undefined ? readConfigColorScheme(cwd) : parseColorScheme(flag);
+  } catch (error) {
+    if (error instanceof CliUsageError) return fail(error.message);
+    if (error instanceof ConfigError)
+      return fail('Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".');
+    throw error;
+  }
   const file = path.resolve(cwd, argv[1]);
   let plan;
   try {
@@ -61,7 +85,7 @@ export async function runScenario(
   const results = [];
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {
-    const out = path.resolve(cwd, argv[3], role.name);
+    const out = path.resolve(cwd, outDir, role.name);
     let message = '';
     let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
@@ -82,6 +106,7 @@ export async function runScenario(
         '--out',
         out,
         '--json',
+        ...(colorScheme ? ['--color-scheme', colorScheme] : []),
         ...(role.storageState
           ? ['--storage-state', path.resolve(path.dirname(file), role.storageState)]
           : []),

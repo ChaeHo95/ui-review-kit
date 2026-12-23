@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -123,5 +123,88 @@ test(
       lines.filter((l) => l.includes('/images/')),
       ['base', 'head', 'diff'].map((k) => path.join(out, 'images', 'pricing-mobile-' + k + '.png')),
     );
+  },
+);
+
+for (const [scheme, expected] of [
+  ['', []],
+  ['dark', ['--color-scheme', 'dark']],
+  ['sepia', ['--color-scheme', 'sepia']],
+  ['dark; touch injected', ['--color-scheme', 'dark; touch injected']],
+]) {
+  test(
+    'passes color-scheme ' + JSON.stringify(scheme) + ' to the CLI as one argument',
+    { skip: process.platform === 'win32' },
+    (t) => {
+      const out = mkdtempSync(path.join(tmpdir(), 'scheme output '));
+      t.after(() => rmSync(out, { recursive: true, force: true }));
+      assert.match(
+        action,
+        /^ {2}color-scheme:\n {4}description: .*light.*dark.*\n {4}required: false\n {4}default: ''$/m,
+      );
+      const cli = path.join(out, 'cli.cjs');
+      writeFileSync(
+        cli,
+        'require("node:fs").writeFileSync(__dirname + "/argv.json", JSON.stringify(process.argv.slice(2)))',
+      );
+      const script = action.split('id: run-review')[1].split('run: |')[1].split('    - name:')[0];
+      const env = Object.fromEntries(
+        Array.from(action.matchAll(/^ {8}([A-Z_]+): /gm), (m) => [m[1], '']),
+      );
+      assert.ok('COLOR_SCHEME' in env, 'The run step must read the input through env.');
+      const result = spawnSync('bash', ['-c', script], {
+        cwd: out,
+        env: {
+          ...process.env,
+          ...env,
+          OUT_DIR: out,
+          CLI_PATH: cli,
+          COLOR_SCHEME: scheme,
+          GITHUB_OUTPUT: path.join(out, 'outputs'),
+        },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const argv = JSON.parse(readFileSync(path.join(out, 'argv.json'), 'utf8'));
+      const at = argv.indexOf('--color-scheme');
+      assert.deepEqual(at === -1 ? [] : argv.slice(at, at + 2), expected);
+      assert.deepEqual(
+        readdirSync(out).filter((name) => name === 'injected'),
+        [],
+      );
+    },
+  );
+}
+
+test(
+  'reports an error when the built CLI rejects the color scheme',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const out = mkdtempSync(path.join(tmpdir(), 'scheme error '));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const script = action.split('id: run-review')[1].split('run: |')[1].split('    - name:')[0];
+    const env = Object.fromEntries(
+      Array.from(action.matchAll(/^ {8}([A-Z_]+): /gm), (m) => [m[1], '']),
+    );
+    const output = path.join(out, 'outputs');
+    const result = spawnSync('bash', ['-c', script], {
+      env: {
+        ...process.env,
+        ...env,
+        BASE_URL: 'http://127.0.0.1:9',
+        HEAD_URL: 'http://127.0.0.1:9',
+        OUT_DIR: out,
+        CLI_PATH: 'packages/cli/dist/index.js',
+        COLOR_SCHEME: 'sepia',
+        GITHUB_OUTPUT: output,
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout + result.stderr, /"--color-scheme" must be "light" or "dark"/);
+    assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n').slice(0, 2), [
+      'status=error',
+      'exit-code=2',
+    ]);
   },
 );

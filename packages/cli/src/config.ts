@@ -440,6 +440,33 @@ export function loadConfigFile(filePath: string): LoadedConfig {
   };
 }
 
+/**
+ * Reads only `colorScheme` from the default config file. `audit` and `scenario` ignore every
+ * other key, so the rest of the file stays unchecked here.
+ */
+export function readConfigColorScheme(cwd: string): 'light' | 'dark' | undefined {
+  const filePath = path.resolve(cwd, DEFAULT_CONFIG_FILENAME);
+  if (!existsSync(filePath)) {
+    return undefined;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`Invalid JSON in config file "${filePath}": ${detail}`, { cause: error });
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new ConfigError(`Invalid config file "${filePath}": root value must be a JSON object.`);
+  }
+
+  const record = parsed as Record<string, unknown>;
+  return hasOwn(record, 'colorScheme')
+    ? validateColorSchemeField(record.colorScheme, filePath)
+    : undefined;
+}
+
 export function resolveConfig(options: {
   cwd: string;
   configPath?: string;

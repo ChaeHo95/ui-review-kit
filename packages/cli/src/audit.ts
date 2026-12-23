@@ -20,7 +20,8 @@ import {
 } from '@ui-review-kit/core';
 import type { AxeBuilder } from '@axe-core/playwright';
 import type { CliIo } from './index.js';
-import { parseViewports } from './parse-args.js';
+import { readConfigColorScheme } from './config.js';
+import { parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit } from './render-audit.js';
 
 type AxeResult = Awaited<ReturnType<AxeBuilder['analyze']>>;
@@ -50,7 +51,9 @@ export const manualChecks = [
 ];
 
 const hints = {
-  options: 'Check audit options. Use one URL and --fail-on none or accessibility.',
+  options:
+    'Check audit options. Use one URL, --fail-on none or accessibility and --color-scheme light or dark.',
+  config: 'Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".',
   url: 'Provide an HTTP or HTTPS URL without credentials.',
   viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
   busy: 'Another audit is using this output directory or was interrupted. Use a different --out directory.',
@@ -81,6 +84,7 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
       viewports: { type: 'string' },
       'storage-state': { type: 'string' },
       'fail-on': { type: 'string', default: 'none' },
+      'color-scheme': { type: 'string' },
       json: { type: 'boolean' },
     },
   });
@@ -91,6 +95,10 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
     values['storage-state']?.trim() === ''
   )
     throw Error('Invalid options');
+  const cliColorScheme =
+    values['color-scheme'] === undefined ? undefined : parseColorScheme(values['color-scheme']);
+  progress.step = 'config';
+  const colorScheme = cliColorScheme ?? readConfigColorScheme(cwd);
   progress.step = 'url';
   const target = new URL(validateTargetUrl(positionals[0], 'audit'));
   if (target.username || target.password) throw Error('Invalid URL');
@@ -120,6 +128,7 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
       stage,
       values['fail-on'] === 'accessibility',
       progress,
+      colorScheme,
     );
     progress.step = 'output';
     return { report, text: publishAudit(report, stage) };
@@ -135,6 +144,7 @@ async function collectAudit(
   stage: string,
   failOnAccessibility: boolean,
   progress: Progress,
+  colorScheme?: 'light' | 'dark',
 ) {
   progress.step = 'browser';
   const { AxeBuilder } = await import('@axe-core/playwright');
@@ -146,6 +156,7 @@ async function collectAudit(
       const context = await browser.newContext({
         viewport: { width: viewport.width, height: viewport.height },
         storageState,
+        ...(colorScheme ? { colorScheme } : {}),
       });
       try {
         const page = await context.newPage();
@@ -198,6 +209,7 @@ async function collectAudit(
     failOnAccessibility && checks.some((c) => c.accessibility.violations.length) ? 1 : 0;
   return {
     exitCode,
+    ...(colorScheme ? { colorScheme } : {}),
     checks,
     manualChecks,
     reportHtmlPath: path.join(out, 'audit.html'),

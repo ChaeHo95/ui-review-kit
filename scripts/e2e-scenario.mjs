@@ -40,6 +40,12 @@ test('applies role state and steps independently to both sides of a comparison',
         </script>`);
         return;
       }
+      if (_req.url === '/scheme') {
+        res.end(
+          `<!doctype html><style>body{background:#fff}${color === 'blue' ? '@media (prefers-color-scheme: dark){body{background:#000080}}' : ''}</style><main id="scheme">Scheme</main>`,
+        );
+        return;
+      }
       if (_req.url === '/expired-view') {
         res.end(
           '<!doctype html><main id="private-fixture">Member</main><script>setTimeout(()=>{document.body.innerHTML="<main>Sign in</main>"},300)</script>',
@@ -65,14 +71,14 @@ test('applies role state and steps independently to both sides of a comparison',
       })),
     }),
   );
-  const run = async (roles, code, route = '/') => {
+  const run = async (roles, code, route = '/', flags = []) => {
     writeFileSync(
       path.join(cwd, 'plan.json'),
       JSON.stringify({ base: urls[0], head: urls[1], route, roles }),
     );
     const r = await promisify(execFile)(
       process.execPath,
-      [cli, 'scenario', 'plan.json', '--out', 'runs'],
+      [cli, 'scenario', 'plan.json', '--out', 'runs', ...flags],
       { cwd, timeout: 55000 },
     ).catch((e) => e);
     assert.equal(r.code ?? 0, code, r.stderr);
@@ -89,6 +95,27 @@ test('applies role state and steps independently to both sides of a comparison',
       { action: 'visible', selector: 'dialog[open]' },
     ],
   };
+  if (!process.argv[2] || process.argv.includes('color-scheme')) {
+    const roles = [{ name: 'scheme', steps: [{ action: 'visible', selector: '#scheme' }] }];
+    const changed = (report) => report.results[0].review.checks[0].visual.changed;
+    assert.equal(changed(await run(roles, 0, '/scheme')), false);
+    assert.equal(changed(await run(roles, 1, '/scheme', ['--color-scheme', 'dark'])), true);
+    assert.match(
+      (await run(roles, 2, '/scheme', ['--color-scheme', 'sepia'])).error,
+      /color-scheme/,
+    );
+    const config = path.join(cwd, 'ui-review-kit.config.json');
+    try {
+      // A scenario takes this one key from the config and still ignores the rest.
+      writeFileSync(config, JSON.stringify({ colorScheme: 'dark', storageState: 'missing.json' }));
+      assert.equal(changed(await run(roles, 1, '/scheme')), true);
+      assert.equal(changed(await run(roles, 0, '/scheme', ['--color-scheme', 'light'])), false);
+      writeFileSync(config, JSON.stringify({ colorScheme: 'sepia' }));
+      assert.match((await run(roles, 2, '/scheme')).error, /colorScheme/);
+    } finally {
+      rmSync(config, { force: true });
+    }
+  }
   if (!process.argv[2] || process.argv.includes('final-marker')) {
     const stale = await run(
       [{ name: 'stale', steps: [{ action: 'visible', selector: '#private-fixture' }] }],

@@ -46,7 +46,7 @@ pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
 
 Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A click can change application data. Use test accounts and reversible actions.
 
-The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. The command ignores the default project config.
+The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
 ## Verify the final screen
 

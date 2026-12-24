@@ -30,6 +30,8 @@ Add this step to a job after both servers respond on the runner. The example use
 
 From the `v0.9` action, set `color-scheme: dark` to capture the dark theme of pages that follow `prefers-color-scheme`. Leave the input empty for the light default. Any other value stops the run with exit code 2.
 
+An input that you set wins over a [config file](cli.md#configure-repeat-runs). Without `fail-on`, the `failOn` of that file applies, or `regressions` if there is none. The action installs the Chromium build that its CLI version needs, even if your project uses another version of Playwright.
+
 The action appends a job summary and uploads the reports, Markdown and PNGs by default. Set `upload-artifact: 'false'` to skip the upload. For a sticky PR comment, set `comment: 'true'` and grant the job `pull-requests: write`. A fork may have a read-only token. A 403 on the comment produces a warning and preserves the CLI exit code.
 
 The [action definition](https://github.com/chaeho95/ui-review-kit/blob/main/action.yml) lists all inputs and outputs on `main`. The action revision and the CLI package version are separate. Set `version` to choose a published CLI or `cli-path` to test a local build.

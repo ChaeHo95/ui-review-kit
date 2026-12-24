@@ -32,7 +32,7 @@ import { readConfigColorScheme } from './config.js';
 import { parseHeaderEntry } from './cli-args/validators.js';
 import { assertOutputs } from './output-folder.js';
 import { CliUsageError, parseColorScheme, parseViewports } from './parse-args.js';
-import { renderAudit } from './render-audit.js';
+import { renderAudit, renderAuditSummary } from './render-audit.js';
 import { finishBeforeStop } from './stop-signals.js';
 import { AUDIT_INDEX, imageKey } from './write-images.js';
 
@@ -371,25 +371,7 @@ export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
   const progress: AuditProgress = { step: 'options' };
   try {
     const { report, text } = await audit(argv, io.env?.cwd ?? process.cwd(), progress);
-    io.stdout(
-      json
-        ? text
-        : [
-            ...report.checks.map(
-              (c) =>
-                c.viewport.name +
-                ' | ' +
-                c.accessibility.violations.length +
-                ' violations, ' +
-                c.accessibility.incomplete.length +
-                ' incomplete rules, ' +
-                c.design.length +
-                ' design observations' +
-                (c.warning ? ' | ' + c.warning : ''),
-            ),
-            report.reportHtmlPath,
-          ].join('\n'),
-    );
+    io.stdout(json ? text : renderAuditSummary(report));
     return report.exitCode;
   } catch (cause) {
     const error = auditErrorText(cause, progress);

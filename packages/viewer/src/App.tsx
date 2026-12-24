@@ -629,8 +629,13 @@ export function App({ report }: { report?: ViewerReport }) {
 
               {summaryStatus === 'pass' && (
                 <p className="notice notice--success" role="status">
-                  <strong>All {entries.length} checks passed.</strong> No visual, layout, console,
-                  or network changes were detected between base and head.
+                  <strong>
+                    {entries.length === 1
+                      ? '1 check passed.'
+                      : `All ${entries.length} checks passed.`}
+                  </strong>{' '}
+                  No visual, layout, console, or network changes were detected between base and
+                  head.
                 </p>
               )}
 

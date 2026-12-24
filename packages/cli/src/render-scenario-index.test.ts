@@ -37,6 +37,14 @@ describe('renderScenarioIndex', () => {
     expect(html).toContain('2 capture warnings');
   });
 
+  it('names a single warning in the singular', () => {
+    const one = renderScenarioIndex([
+      { role: 'guest', exitCode: 0, review: { checks: [{ captureWarnings: ['a'] }] } },
+    ]);
+    expect(one).toContain('1 capture warning. Read it in the report.');
+    expect(html).toContain('2 capture warnings. Read them in the report.');
+  });
+
   it('escapes dynamic text and loads nothing', () => {
     expect(html).toContain('/&#60;b&#62;x');
     expect(html).toContain('HTTP 200, expected 403');

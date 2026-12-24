@@ -50,6 +50,9 @@ export class ScenarioStepError extends Error {
       step: number;
       action: ScenarioStep['action'];
       reason: 'TIMEOUT' | 'WRONG_ORIGIN' | 'STEP_FAILED';
+      /** The check that failed. A plan can hold several routes and viewports. */
+      route?: string;
+      viewport?: string;
     },
   ) {
     super('Scenario step failed.');
@@ -59,6 +62,10 @@ export class ScenarioStepError extends Error {
 export type CollectPageOptions = {
   side?: 'base' | 'head';
   steps?: ScenarioStep[];
+  /** Names the check in a step failure. */
+  route?: string;
+  /** HTTP status the main document must have after the steps. Another status adds a warning. */
+  expectedStatus?: number;
   mask?: string[];
   /** Walk the page from top to bottom before capture so scroll-triggered content loads. */
   scrollPage?: boolean;
@@ -74,6 +81,8 @@ export type CollectedPageData = {
   layoutIssues: LayoutIssue[];
   consoleIssues: ConsoleIssue[];
   networkRequests: NetworkRequestSummary[];
+  /** HTTP status of the main document at capture time. */
+  documentStatus?: number;
   /** Page-pixel rectangles covered by mask selectors at capture time. */
   maskRects: PixelRect[];
   /** Human-readable notes about content the screenshot could not cover. */
@@ -343,6 +352,7 @@ export async function collectPageSnapshot(
           step: index + 1,
           action: step.action,
           reason,
+          ...(options.route !== undefined ? { route: options.route, viewport: viewport.name } : {}),
         });
       if (remaining <= 0) throw failed('TIMEOUT');
       // A step that acts on the page must not run on a sign-in page of another origin.
@@ -771,7 +781,12 @@ export async function collectPageSnapshot(
       }
     }
 
-    if (documentStatus === 401 || documentStatus === 403) {
+    if (options.expectedStatus !== undefined) {
+      if (documentStatus !== options.expectedStatus)
+        captureWarnings.push(
+          `The main document returned ${documentStatus === undefined ? 'no HTTP status' : `HTTP ${documentStatus}`}. The plan expected HTTP ${options.expectedStatus} for this role.`,
+        );
+    } else if (documentStatus === 401 || documentStatus === 403) {
       captureWarnings.push(
         `The main document returned HTTP ${documentStatus}. Confirm the expected access for this role before you accept the result.`,
       );
@@ -838,6 +853,7 @@ export async function collectPageSnapshot(
       layoutIssues,
       consoleIssues,
       networkRequests,
+      ...(documentStatus !== undefined ? { documentStatus } : {}),
       maskRects,
       captureWarnings,
     };

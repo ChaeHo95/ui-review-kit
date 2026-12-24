@@ -126,7 +126,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Retry 
 
 Use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan for role-specific interactions. The [role review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#review-sign-in-and-role-specific-screens) describe the full procedure.
 
-Run `pnpm exec urk scenario plan.json --out DIR`. A plan has one `route`, one `viewport` (`desktop` or `mobile`) and up to 20 roles. Each role has a unique lowercase `name`, an optional `storageState` path relative to the plan and up to 20 ordered `steps`:
+Run `pnpm exec urk scenario plan.json --out DIR`. A plan has one `route` or a `routes` list, one `viewport` (`desktop` or `mobile`) or a `viewports` list, and up to 20 roles. Each role repeats its steps on every route and viewport. A role has a unique lowercase `name`, an optional `storageState` path relative to the plan, an optional `expectedStatus` such as 403 and up to 20 ordered `steps`:
 
 ```json
 {
@@ -156,7 +156,7 @@ Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visibl
 
 Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP and pass `--no-config` to the CLI.
 
-Confirm the role with a visible element unique to the expected screen. A sign-in form can return HTTP 200 at the requested URL, so end each role's plan with a `visible` step and inspect the screenshot. Read `captureWarnings` even on exit 0, including HTTP 401 or 403 after a click and hash route warnings. For a failed scenario, read `failure.side`, `failure.step`, `failure.reason` and `failure.hint`. `TIMEOUT` means the element never reached the state: check the sign-in state, the selector and any overlay that covers it. `STEP_FAILED` means an invalid selector or key name. `WRONG_ORIGIN` means the page left the app, usually for a sign-in page. If a fixture is missing or the final screen is unconfirmed, report that row as unverified. Never substitute a different role.
+Confirm the role with a visible element unique to the expected screen. A sign-in form can return HTTP 200 at the requested URL, so end each role's plan with a `visible` step and inspect the screenshot. Read `captureWarnings` even on exit 0, including HTTP 401 or 403 after a click and hash route warnings. On exit 1, read `results[].statusMismatches` first: the page returned another HTTP status than the plan expected. For a failed scenario, read `failure.route`, `failure.viewport`, `failure.side`, `failure.step`, `failure.reason` and `failure.hint`. `TIMEOUT` means the element never reached the state: check the sign-in state, the selector and any overlay that covers it. `STEP_FAILED` means an invalid selector or key name. `WRONG_ORIGIN` means the page left the app, usually for a sign-in page. If a fixture is missing or the final screen is unconfirmed, report that row as unverified. Never substitute a different role.
 
 ## Check design tokens and shared components
 

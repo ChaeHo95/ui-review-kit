@@ -52,7 +52,18 @@ Use a trusted test environment. A scenario applies the same steps to both builds
 pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
 ```
 
-Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Use one route and one viewport (`desktop` or `mobile`) per plan. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A step that acts on the page can change application data. Use test accounts and reversible actions.
+Use unique lowercase role names. The state path is relative to the scenario file and must cover both builds. Omit it for a fresh context. Each of up to 20 roles can run up to 20 ordered steps. Use a unique CSS selector for each step. A step that acts on the page can change application data. Use test accounts and reversible actions.
+
+Use `route` and `viewport` (`desktop` or `mobile`) for one screen. To cover more, replace them with lists:
+
+```json
+{
+  "routes": ["/workspace", "/workspace/billing"],
+  "viewports": ["mobile", "tablet:768x1024"]
+}
+```
+
+A plan accepts up to 20 unique routes and up to 10 viewports with unique names. Each role runs its steps from the start on every route and viewport, one check at a time, so the steps must fit all of them. Put a route that needs other steps in a separate plan. The role still has one folder and one report, with a check for each combination. If one check cannot run, the role exits with code 2 and saves no new report. Its `failure` object names the `route` and `viewport`.
 
 | Step      | Fields              | What it does                                                                      |
 | --------- | ------------------- | --------------------------------------------------------------------------------- |
@@ -69,6 +80,21 @@ Keep real passwords out of a plan. A `fill` value is stored in the scenario file
 
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
+## Expect a refusal
+
+Add `expectedStatus` to a role that must get a certain HTTP status on the page, such as 403 for a member on an administrator route:
+
+```json
+{
+  "name": "member",
+  "storageState": "../private/member.json",
+  "expectedStatus": 403,
+  "steps": [{ "action": "visible", "selector": "#access-notice" }]
+}
+```
+
+The command compares this value with the main document on both builds, after redirects and steps. A match removes the HTTP 401 or 403 warning. A different status exits with code 1, even if both screenshots are equal, and `results[].statusMismatches` lists the route, viewport, side, expected and actual status. The report is saved with a warning on that check, but its policy badge covers the comparison only. Use a value from 200 to 299 or from 400 to 599. The value applies to every route of the plan. It does not see a refusal that the app draws itself on an HTTP 200 page, so keep the `visible` step. An error response without a body cannot be captured and exits with code 2.
+
 ## Verify the final screen
 
 End each role with a `visible` step for an element unique to the expected screen. A `hidden` step may follow it. The plan must have a `visible` step after its last `click`, `hover`, `fill` or `press`. Check the starting screen before a click and the result after it. For example, a guest might see a sign-in form, a restricted member an access notice and an administrator a workspace. Use your app's own selectors.
@@ -83,7 +109,7 @@ The CLI checks the last `visible` step again just after capture if it ends the p
 
 If Chromium is missing, the affected roles include the install command in `results[].error`. Run it once in the CLI environment before you retry the plan.
 
-When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
+When a step fails, read the role's `failure` object. It gives the build (`side`), one-based `step`, `action`, `reason`, `route`, `viewport` and a recovery `hint`. A timeout can mean that the session expired or the page has changed. Verify a role-specific landmark before the first click. The response omits the selector and browser error text.
 
 For example, a member can reach settings on the base build but return to sign-in on the head build after a click. If step 3 waits for the member settings panel, check for `side: head` and `step: 3`. Confirm the session and selector before you retry. Read the administrator and guest results separately. The plan keeps exit code 2 even if the later roles pass.
 

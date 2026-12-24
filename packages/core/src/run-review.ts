@@ -30,6 +30,8 @@ export { DEFAULT_VISUAL_MIN_REGION_PIXELS, DEFAULT_VISUAL_THRESHOLD };
 
 export type RunReviewOptions = {
   steps?: CollectPageOptions['steps'];
+  /** Expected HTTP status of the main document. Adds `documentStatus` to each result. */
+  expectedStatus?: number;
   baseUrl: string;
   headUrl: string;
   routes?: string[];
@@ -73,6 +75,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
 
   const collectOptions: CollectPageOptions = {
     ...(options.steps?.length ? { steps: options.steps } : {}),
+    ...(options.expectedStatus !== undefined ? { expectedStatus: options.expectedStatus } : {}),
     ...(options.mask !== undefined ? { mask: options.mask } : {}),
     ...(options.scrollPage ? { scrollPage: true } : {}),
     ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
@@ -113,14 +116,18 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         task.routeBaseUrl,
         task.viewport,
         timeoutMs,
-        collectOptions.steps ? { ...collectOptions, side: 'base' } : collectOptions,
+        collectOptions.steps
+          ? { ...collectOptions, side: 'base', route: task.route }
+          : collectOptions,
       );
       const headSnapshot = await collectPageSnapshot(
         browser,
         task.routeHeadUrl,
         task.viewport,
         timeoutMs,
-        collectOptions.steps ? { ...collectOptions, side: 'head' } : collectOptions,
+        collectOptions.steps
+          ? { ...collectOptions, side: 'head', route: task.route }
+          : collectOptions,
       );
 
       // A mask that exists on only one side still hides that area on both sides of the diff.
@@ -164,6 +171,15 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         newConsoleIssues,
         existingConsoleIssues,
         ...(captureWarnings.length > 0 ? { captureWarnings } : {}),
+        ...(options.expectedStatus !== undefined
+          ? {
+              documentStatus: {
+                expected: options.expectedStatus,
+                base: baseSnapshot.documentStatus ?? null,
+                head: headSnapshot.documentStatus ?? null,
+              },
+            }
+          : {}),
         networkDiff,
       };
     });

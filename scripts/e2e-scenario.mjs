@@ -57,6 +57,11 @@ test('applies role state and steps independently to both sides of a comparison',
           </script>`);
         return;
       }
+      if (_req.url === '/restricted' || _req.url === '/opened') {
+        res.statusCode = _req.url === '/restricted' || color === 'red' ? 403 : 200;
+        res.end('<!doctype html><main id="notice">Access notice</main>');
+        return;
+      }
       if (_req.url === '/expired-view') {
         res.end(
           '<!doctype html><main id="private-fixture">Member</main><script>setTimeout(()=>{document.body.innerHTML="<main>Sign in</main>"},300)</script>',
@@ -85,7 +90,12 @@ test('applies role state and steps independently to both sides of a comparison',
   const run = async (roles, code, route = '/', flags = []) => {
     writeFileSync(
       path.join(cwd, 'plan.json'),
-      JSON.stringify({ base: urls[0], head: urls[1], route, roles }),
+      JSON.stringify({
+        base: urls[0],
+        head: urls[1],
+        ...(typeof route === 'string' ? { route } : route),
+        roles,
+      }),
     );
     const r = await promisify(execFile)(
       process.execPath,
@@ -159,6 +169,67 @@ test('applies role state and steps independently to both sides of a comparison',
     ]) {
       assert.equal((await run([{ name: 'invalid', steps: [step] }], 2, '/overlay')).exitCode, 2);
     }
+  }
+  if (!process.argv[2] || process.argv.includes('routes')) {
+    // One role covers every route and viewport in one report under its own folder.
+    const steps = [{ action: 'visible', selector: 'button' }];
+    const plan = { routes: ['/settings', '/account'], viewports: ['mobile', 'tablet:768x1024'] };
+    const wide = await run([{ name: 'wide', steps }], 0, plan);
+    assert.deepEqual(
+      wide.results[0].review.checks.map((check) => [check.route, check.viewport]),
+      [
+        ['/settings', 'mobile'],
+        ['/settings', 'tablet'],
+        ['/account', 'mobile'],
+        ['/account', 'tablet'],
+      ],
+    );
+    assert.ok(existsSync(path.join(cwd, 'runs/wide/report.html')));
+    // A failed step names the check it belongs to.
+    const scheme = [{ action: 'visible', selector: '#scheme' }];
+    const partial = await run([{ name: 'partial', steps: scheme }], 2, {
+      ...plan,
+      routes: ['/scheme', '/account'],
+    });
+    assert.equal(partial.results[0].failure.route, '/account');
+    assert.equal(partial.results[0].failure.viewport, 'mobile');
+    for (const invalid of [
+      { route: '/', routes: ['/account'] },
+      { viewport: 'mobile', viewports: ['desktop'] },
+      { routes: [] },
+      { routes: ['/', '/'] },
+      { routes: ['/a,/b'] },
+      { viewports: [] },
+      { viewports: ['wide'] },
+      { viewports: ['tablet:768x1024', 'tablet:800x900'] },
+    ])
+      assert.match((await run([guest], 2, invalid)).error, /valid scenario/);
+  }
+  if (!process.argv[2] || process.argv.includes('expected-status')) {
+    const steps = [{ action: 'visible', selector: '#notice' }];
+    const role = { name: 'restricted', steps, expectedStatus: 403 };
+    const notice = /returned HTTP 403/;
+    const warnings = (result) => result.review.checks[0].captureWarnings?.join(' ') ?? '';
+    // An expected refusal passes without the access warning.
+    const refused = await run([role], 0, '/restricted');
+    assert.equal(refused.results[0].statusMismatches, undefined);
+    assert.doesNotMatch(warnings(refused.results[0]), notice);
+    // Without an expectation the warning stays and the exit code does not change.
+    const unset = await run([{ name: 'unset', steps }], 0, '/restricted');
+    assert.match(warnings(unset.results[0]), notice);
+    // A page that opened to the role in the new build fails and keeps its evidence.
+    const opened = await run([role], 1, '/opened');
+    assert.deepEqual(opened.results[0].statusMismatches, [
+      { route: '/opened', viewport: 'desktop', side: 'head', expected: 403, actual: 200 },
+    ]);
+    assert.equal(opened.results[0].exitCode, 1);
+    assert.match(warnings(opened.results[0]), /Head only: .*HTTP 200.*expected HTTP 403/);
+    assert.match(
+      readFileSync(path.join(cwd, 'runs/restricted/report.json'), 'utf8'),
+      /expected HTTP 403/,
+    );
+    for (const expectedStatus of [99, 302, 600, '403'])
+      assert.equal((await run([{ ...role, expectedStatus }], 2, '/restricted')).exitCode, 2);
   }
   if (!process.argv[2] || process.argv.includes('state-file')) {
     // A damaged state file fails its own role with the reason and leaves the next role alone.

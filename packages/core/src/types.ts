@@ -107,6 +107,8 @@ export type RouteDiffResult = {
   newConsoleIssues: ConsoleIssue[];
   existingConsoleIssues: ConsoleIssue[];
   captureWarnings?: string[];
+  /** Present when the run set an expected status. `null` means the page had no HTTP response. */
+  documentStatus?: { expected: number; base: number | null; head: number | null };
   networkDiff: {
     added: NetworkRequestSummary[];
     removed: NetworkRequestSummary[];

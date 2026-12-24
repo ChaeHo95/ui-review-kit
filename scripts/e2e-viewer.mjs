@@ -328,6 +328,69 @@ async function checkNarrowTabs(page) {
   }
 }
 
+// Windows high contrast replaces every background color, so a selected control needs its own.
+async function checkForcedColors(page) {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.locator('#tab-visual').click();
+  for (const mode of ['Overlay', 'Slider', 'Side by side', 'Blink']) {
+    await page.getByRole('button', { name: mode, exact: true }).click();
+    const problems = await page.evaluate(() => {
+      const selected = '[aria-pressed="true"], [aria-selected="true"], [aria-current="true"]';
+      const probe = document.body.appendChild(document.createElement('span'));
+      probe.style = 'forced-color-adjust: none; background: Highlight; color: HighlightText';
+      const { backgroundColor, color } = getComputedStyle(probe);
+      probe.remove();
+      const found = [];
+      for (const control of document.querySelectorAll(
+        '[aria-pressed], [role="tab"], .route-item',
+      )) {
+        const highlighted = getComputedStyle(control).backgroundColor === backgroundColor;
+        if (highlighted !== control.matches(selected)) found.push(control.textContent);
+        // Text without a background of its own needs the matching text color.
+        const plain = [control, ...control.querySelectorAll('*')].filter(
+          (element) =>
+            [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim()) &&
+            (element === control ||
+              getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
+        );
+        if (highlighted && plain.some((element) => getComputedStyle(element).color !== color))
+          found.push(`text of ${control.textContent}`);
+      }
+      // The swatch of a color change can have the color of the page.
+      const marks = document.querySelectorAll('.diff-swatch:not(.color-changes *), .minimap-mark');
+      const canvas = getComputedStyle(document.body).backgroundColor;
+      for (const mark of marks)
+        if (getComputedStyle(mark).backgroundColor === canvas) found.push(mark.className);
+      return marks.length ? found : ['no marks'];
+    });
+    assert.deepEqual(problems, [], `forced colors, ${mode}`);
+  }
+}
+
+// WCAG 1.4.12: a reader can widen the spacing of the text without losing any of it.
+async function checkTextSpacing(page) {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.addStyleTag({
+    content:
+      '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important }',
+  });
+  for (const id of ['visual', 'issues', 'layout', 'console', 'network']) {
+    await page.locator('#tab-' + id).click();
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll('.topbar *, .detail-pane *')]
+        .filter(
+          (element) =>
+            /hidden|clip/.test(getComputedStyle(element).overflowX) &&
+            element.clientWidth > 0 &&
+            element.scrollWidth > element.clientWidth + 1 &&
+            element.innerText?.trim(),
+        )
+        .map((element) => element.innerText),
+    );
+    assert.deepEqual(cut, [], `text spacing, ${id}`);
+  }
+}
+
 const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-viewer-'));
 const [base, head] = await Promise.all([startFixtureServer('base'), startFixtureServer('head')]);
 const browser = await chromium.launch();
@@ -676,7 +739,12 @@ test('shows real reports without layout or console problems', { concurrency }, a
       const narrow = await browser.newPage({ offline: true });
       await narrow.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
       await checkNarrowTabs(narrow);
+      await checkTextSpacing(narrow);
       await narrow.close();
+      const contrast = await browser.newPage({ offline: true, viewport: WINDOW_SIZES[0] });
+      await contrast.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
+      await checkForcedColors(contrast);
+      await contrast.close();
     }
 
     // Touch input on a phone-sized screen: taps reach the controls, a horizontal drag moves the

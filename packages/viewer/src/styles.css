@@ -1777,6 +1777,12 @@ kbd {
 
 /* Phone widths: the page scrolls as a document and checks become a horizontal strip. */
 @media (max-width: 700px) {
+  /* The page scrolls at this width, so a long address wraps in place of being cut off. */
+  .meta-pair code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   html,
   body,
   #root {
@@ -1949,5 +1955,29 @@ kbd {
     box-shadow:
       0 0 0 2px var(--stage-white),
       0 0 0 14px transparent;
+  }
+}
+
+/* High contrast themes replace every background color, so states and marks need system colors. */
+@media (forced-colors: active) {
+  :root :is([aria-pressed='true'], [aria-selected='true'], [aria-current='true']),
+  :root
+    :is([aria-pressed='true'], [aria-selected='true'], [aria-current='true'])
+    :not(.status-badge) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  [aria-selected='false'] {
+    border-bottom-color: Canvas;
+  }
+
+  .diff-swatch,
+  .minimap-mark,
+  .region-box,
+  .overflow-guide,
+  .overflow-meter-excess {
+    forced-color-adjust: none;
   }
 }

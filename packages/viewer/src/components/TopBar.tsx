@@ -133,7 +133,7 @@ export function TopBar({
           <span className="meta-label">Head</span>
           <code>{report.headUrl}</code>
         </span>
-        <span className="meta-pair">
+        <span className="meta-pair" title={viewportNames}>
           <span className="meta-label">Scope</span>
           {report.routes.length} {report.routes.length === 1 ? 'route' : 'routes'} x{' '}
           {report.viewports.length} {report.viewports.length === 1 ? 'viewport' : 'viewports'}

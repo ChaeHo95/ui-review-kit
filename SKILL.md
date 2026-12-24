@@ -15,9 +15,9 @@ Follow this loop for every check.
 4. Fix the app.
 5. Repeat the same check in a new output directory so the first evidence stays available.
 
-This guide matches version 0.10.3. The [agent reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) covers client setup, desktop clients, the source helper rules and the policy format.
+This guide matches version 0.10.3. The [agent reference](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) covers client setup, desktop clients, the source helper rules and the policy format. If the CLI or the browser does not start, run `pnpm exec urk doctor --json` and follow `checks[].fix`. When `doctor` reports a guide for another version, ask the user before you run `pnpm exec urk init --skill --force`, because it replaces local edits.
 
-For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md#compare-report-history), run `pnpm exec urk history old/report.json new/report.json` and check coverage changes before you interpret the totals. For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#share-a-read-only-report), call `get_review_summary` first, then request one image by index with `get_visual_diff`.
+For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/reports.md#compare-report-history), run `pnpm exec urk history old/report.json new/report.json` or call `compare_history`, and check coverage changes before you interpret the totals. For a [shared report](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#share-a-read-only-report), call `get_review_summary` first, then request one image by index with `get_visual_diff`.
 
 ## Review accessibility and design
 
@@ -27,12 +27,15 @@ With an MCP connection, call `audit_url` with `url`, `viewports`, `out` and the 
 
 ## Choose a check
 
-| Available inputs     | MCP tool          | Required input                                                                          |
-| -------------------- | ----------------- | --------------------------------------------------------------------------------------- |
-| One server           | `inspect_url`     | `url`                                                                                   |
-| Two servers          | `compare_urls`    | `baseUrl` and `headUrl`                                                                 |
-| A local Git checkout | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
-| A saved run          | `get_visual_diff` | The `out`, `route` and viewport name of that run                                        |
+| Available inputs                     | MCP tool          | Required input                                                                          |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| One server                           | `inspect_url`     | `url`                                                                                   |
+| Two servers                          | `compare_urls`    | `baseUrl` and `headUrl`                                                                 |
+| A local Git checkout                 | `compare_git_ref` | `serveCmd` with `{port}` or `PORT`. Set `baseRef` if the reference differs from `main`. |
+| A saved run                          | `get_visual_diff` | The `out`, `route` and viewport name of that run                                        |
+| One page to review for accessibility | `audit_url`       | `url`                                                                                   |
+| A saved scenario plan                | `run_scenario`    | `plan` and `out`                                                                        |
+| Two or more saved comparisons        | `compare_history` | `reports`, a list of `report.json` paths, oldest first                                  |
 
 Pass `routes` and `viewports` as arrays. Pass `mask` with CSS selectors for content that changes on every load. Set `scrollPage: true` when content appears only after the page scrolls. Set `colorScheme: "dark"` to capture the dark theme of a page that follows `prefers-color-scheme`. Leave `visualMinRegionPixels` at its default of 100 unless small intended changes flood the result. The CLI flag is `--color-scheme dark` for a comparison, an inspection, an audit and a scenario. For a signed-in page, pass `storageState` (a file path) or `headers` (an object) to an MCP tool, or `--storage-state FILE` or `--header "Name:Value"` to the CLI. Give each run, scheme and concurrent call a separate `out` directory. Pass options directly to MCP tools. The CLI reads `ui-review-kit.config.json` from its working directory.
 
@@ -66,7 +69,7 @@ pnpm dlx ui-review-kit@0.10.3 \
 
 ## Read the result
 
-In `--json` mode, CLI stdout contains one JSON object. MCP returns the check data in a text block. Both use file paths for screenshots.
+In `--json` mode, CLI stdout contains one JSON object. MCP returns the check data in a text block and as `structuredContent`. Both use file paths for screenshots.
 
 | CLI exit | Interpretation                                                                        |
 | -------- | ------------------------------------------------------------------------------------- |
@@ -128,7 +131,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Retry 
 
 Use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan for role-specific interactions. The [role review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#review-sign-in-and-role-specific-screens) describe the full procedure.
 
-Run `pnpm exec urk scenario plan.json --out DIR`, or call the MCP tool `run_scenario` with `plan` and `out`. A plan has one `route` or a `routes` list, one `viewport` (`desktop` or `mobile`) or a `viewports` list, and up to 20 roles. Each role repeats its steps on every route and viewport. A role has a unique lowercase `name`, an optional `storageState` path relative to the plan, an optional `expectedStatus` such as 403 and up to 20 ordered `steps`:
+Run `pnpm exec urk scenario plan.json --out DIR`, or call the MCP tool `run_scenario` with `plan` and `out`. A plan has one `route` or a `routes` list, one `viewport` (`desktop` or `mobile`) or a `viewports` list, and up to 20 roles. Each role repeats its steps on every route and viewport. A role has a unique lowercase `name`, an optional `storageState` path relative to the plan, an optional `headerEnv` that maps a header to the name of the environment variable with its value, an optional `expectedStatus` such as 403 and up to 20 ordered `steps`:
 
 ```json
 {
@@ -154,7 +157,7 @@ Run `pnpm exec urk scenario plan.json --out DIR`, or call the MCP tool `run_scen
 }
 ```
 
-Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visible` and `hidden`. Use `hidden` for a control that a role must not see. To capture a dialog open, end the plan after the `visible` step for it. The command prints one JSON object. Read `results[].exitCode` for each role and open `DIR/<role>/report.html`.
+Steps are `click`, `hover`, `fill` (with `value`), `press` (with `key`), `visible` and `hidden`. Use `hidden` for a control that a role must not see. To capture a dialog open, end the plan after the `visible` step for it. The command prints one JSON object. Read `results[].exitCode` for each role. Open `DIR/index.html` for an overview and `DIR/<role>/report.html` for one role.
 
 Use only approved test fixtures. Keep credentials and saved state contents out of the conversation and reports. Use a separate output directory for every role and attempt. For a guest, omit `storageState` and headers in MCP and pass `--no-config` to the CLI.
 

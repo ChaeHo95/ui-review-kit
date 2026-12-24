@@ -86,12 +86,10 @@ export async function checkAgentReview(cwd, { tokens = false } = {}) {
     );
     assert.equal(client.getServerVersion()?.version, load('./package.json').version);
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
-      'compare_git_ref',
-      'compare_urls',
-      'get_visual_diff',
-      'inspect_url',
-    ]);
+    // e2e-mcp-tools.mjs checks the full list of a version that has more tools.
+    const names = tools.map((tool) => tool.name);
+    for (const name of ['compare_git_ref', 'compare_urls', 'get_visual_diff', 'inspect_url'])
+      assert.ok(names.includes(name), name);
     const out = path.join(cwd, 'review');
     const result = await client.callTool({
       name: 'compare_urls',

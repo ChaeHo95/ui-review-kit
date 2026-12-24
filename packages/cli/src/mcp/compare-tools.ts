@@ -12,6 +12,7 @@ import {
 } from '../git-worktree.js';
 import { buildAgentJsonSummary } from '../json-output.js';
 import { loadViewerTemplate } from '../render-html.js';
+import { REPORT_FILES } from '../output-folder.js';
 import { writeReportImages } from '../write-images.js';
 import { DEFAULT_OUT_DIR, type McpToolContext } from './context.js';
 import { toMcpErrorResult } from './errors.js';
@@ -75,7 +76,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
         const headers = validateMcpHeaders(args.headers);
         const failOn: FailOnMode = args.failOn ?? 'regressions';
         const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
-        release = reserveOutput(outDir);
+        release = reserveOutput(outDir, REPORT_FILES);
         const templateHtml = loadViewerTemplate(deps.templatePath);
 
         const report = await executeReview({
@@ -170,7 +171,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
         const headers = validateMcpHeaders(args.headers);
         const failOn: FailOnMode = args.failOn ?? 'regressions';
         const outDir = path.resolve(targetCwd, args.out ?? DEFAULT_OUT_DIR);
-        release = reserveOutput(outDir);
+        release = reserveOutput(outDir, REPORT_FILES);
         const readyPath = parseMcpPath(args.readyPath ?? DEFAULT_READY_PATH, 'readyPath');
         const readyTimeoutMs = args.readyTimeout ?? DEFAULT_READY_TIMEOUT_MS;
         const templateHtml = loadViewerTemplate(deps.templatePath);

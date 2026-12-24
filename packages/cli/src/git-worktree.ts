@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { normalizeRoute, resolveRouteUrl, type ReviewReport } from '@ui-review-kit/core';
 import { copyIgnoredFiles, installPackages, ownerOf } from './base-packages.js';
+import { STOP_SIGNALS } from './stop-signals.js';
 
 export const DEFAULT_READY_PATH = '/';
 export const DEFAULT_READY_TIMEOUT_MS = 30000;
 
 const MAX_LOG_TAIL_CHARS = 3000;
-const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const DEPENDENCY_ERROR_PATTERN =
   /Cannot find module|ERR_MODULE_NOT_FOUND|Cannot find package|command not found|not recognized as an internal or external command|MODULE_NOT_FOUND/i;
 

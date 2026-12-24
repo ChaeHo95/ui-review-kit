@@ -18,7 +18,8 @@ export type McpToolContext = {
   executeInspect: typeof runInspect;
   executeReview: typeof runReview;
   executeWorktreeServers: typeof withGitWorktreeServers;
-  reserveOutput: (dir: string) => () => void;
+  /** `files` are the results that the tool writes next to `images/` in this directory. */
+  reserveOutput: (dir: string, files?: readonly string[]) => () => void;
 };
 
 export const DEFAULT_OUT_DIR = '.ui-review-kit';

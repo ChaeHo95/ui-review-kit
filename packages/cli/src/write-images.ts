@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
+import { lockFolder } from './output-folder.js';
 import { linkLargeImages, reportHtmlParts, reportJsonParts } from './render-html.js';
 
 export type CheckImagePaths = {
@@ -118,12 +119,14 @@ function saveEvidence(
   const backups = new Map<string, string>();
   const installed: string[] = [];
   let keep = false;
+  let release: (() => void) | undefined;
   try {
     stage((file, content) => {
       const temp = path.join(work, 'new-' + files.size);
       writeContent(temp, content);
       files.set(file, temp);
     });
+    release = lockFolder(imagesDir);
     const targets = new Set(files.keys());
     addPreviousImages(imagesDir, indexName, suffixes, targets);
     for (const file of targets) {
@@ -155,6 +158,7 @@ function saveEvidence(
     }
     throw error;
   } finally {
+    release?.();
     if (!keep) rmSync(work, { recursive: true, force: true });
   }
 }

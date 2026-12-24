@@ -28,6 +28,8 @@ The action now follows `failOn` and `crawl` of a config file when the inputs `fa
 
 A comparison with many large screenshots no longer ends with `Invalid string length` after all pages were captured. Its report [links the screenshots](reports.md#choose-an-output) in `images/`. `report.html` now holds the screenshot of an unchanged check once, which halves the file when nothing changed. `report.json` still has both.
 
+A run whose `--out` or `--markdown-out` cannot hold the results now stops before it captures a page, for example when the path is a file. Two runs that end at the same moment in one output directory no longer fail with `ENOENT` or mix their files. An unexpected error always ends with exit code 2. Version 0.11.0 could end `scenario` and `doctor` with a stack trace and exit code 1, which means a failed policy. `scenario`, `history` and `mcp-http` accept `--help`.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

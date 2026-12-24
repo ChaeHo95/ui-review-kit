@@ -144,6 +144,11 @@ describe('doctor', () => {
     const edited = await doctor();
     expect(edited.code).toBe(0);
     expect(edited.check('skill')?.message).toContain('local edits');
+    rmSync(path.join(cwd, GUIDE));
+    mkdirSync(path.join(cwd, GUIDE));
+    const unreadable = await doctor();
+    expect(unreadable.code).toBe(1);
+    expect(unreadable.check('skill')?.message).toContain('could not be read');
   });
 
   it('fails for a broken config without its content', async () => {

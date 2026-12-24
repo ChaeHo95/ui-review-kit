@@ -94,7 +94,18 @@ function checkSkill(cwd: string, version: string, custom?: string): DoctorCheck 
       message: `Missing in ${SKILL_DIR}: ${missing.join(', ')}.`,
       fix: 'Run "ui-review-kit init --skill". Skip this if your agent uses the MCP tools alone.',
     };
-  const found = guideVersion(readFileSync(installed[0] as string, 'utf8'));
+  let files: Buffer[];
+  try {
+    files = installed.map((file) => readFileSync(file));
+  } catch {
+    return {
+      name: 'skill',
+      status: 'warning',
+      message: `A file in ${SKILL_DIR} could not be read.`,
+      fix: 'Check its permissions, or delete it and run "ui-review-kit init --skill".',
+    };
+  }
+  const found = guideVersion(String(files[0]));
   if (found !== version)
     return {
       name: 'skill',
@@ -104,8 +115,7 @@ function checkSkill(cwd: string, version: string, custom?: string): DoctorCheck 
     };
   const source = packagedSkillDir(custom);
   const edited = SKILL_FILES.some(
-    (file, index) =>
-      !readFileSync(path.join(source, file)).equals(readFileSync(installed[index] as string)),
+    (file, index) => !readFileSync(path.join(source, file)).equals(files[index] as Buffer),
   );
   return {
     name: 'skill',

@@ -9,6 +9,7 @@ import {
 import { storageStateAdvice } from './audit.js';
 import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
+import { assertOutputFolder } from './output-folder.js';
 import { CliUsageError, parseColorScheme } from './parse-args.js';
 import { writeScenarioIndex } from './render-scenario-index.js';
 import { loadScenarioPlan, type ScenarioPlan, type ScenarioPlanFailure } from './scenario-plan.js';
@@ -86,6 +87,8 @@ export async function executeScenario(
   const loaded = loadScenarioPlan(file);
   if (!loaded.ok) return loaded;
   const { plan } = loaded;
+  // One unusable folder would otherwise stop the plan after other roles ran.
+  for (const role of plan.roles) assertOutputFolder(path.join(outDir, role.name));
   const results: ScenarioResult[] = [];
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {
@@ -232,15 +235,21 @@ export async function runScenario(
       return fail('Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".');
     throw error;
   }
-  const outcome = await executeScenario(
-    {
-      planPath: path.resolve(cwd, argv[1]),
-      outDir: path.resolve(cwd, outDir),
-      ...(colorScheme ? { colorScheme } : {}),
-    },
-    io,
-    execute,
-  );
+  let outcome: ScenarioOutcome;
+  try {
+    outcome = await executeScenario(
+      {
+        planPath: path.resolve(cwd, argv[1]),
+        outDir: path.resolve(cwd, outDir),
+        ...(colorScheme ? { colorScheme } : {}),
+      },
+      io,
+      execute,
+    );
+  } catch (error) {
+    if (error instanceof CliUsageError) return fail(error.message);
+    throw error;
+  }
   if (!outcome.ok) return fail(`${outcome.failure.message} ${outcome.failure.hint}`);
   const { ok: _ok, ...output } = outcome;
   io.stdout(JSON.stringify(output));

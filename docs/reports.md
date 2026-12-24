@@ -104,7 +104,7 @@ A script or an AI agent can read the `--json` object without opening any image. 
 
 The example shows three of the fields. The object also holds the summary counts, the report paths and one `checks` entry per route and viewport.
 
-Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
+Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. The last run replaces the files of an earlier one. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
 ## Compare report history
 

@@ -28,7 +28,7 @@ A project without a config file passes, because the file is optional. If your ag
 Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.
 
 ```bash
-pnpm dlx ui-review-kit@0.10.3 \
+pnpm dlx ui-review-kit@0.11.0 \
   --base-ref main \
   --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
   --routes /pricing --no-open --json
@@ -42,7 +42,7 @@ The readiness check accepts HTTP 200 through 499. A 404 can therefore count as r
 
 ## Configure repeat runs
 
-Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.10.3` to use it, or add `--routes /pricing --no-crawl` to check one route.
+Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.11.0` to use it, or add `--routes /pricing --no-crawl` to check one route.
 
 ```json
 {

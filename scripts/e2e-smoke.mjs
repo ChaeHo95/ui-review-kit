@@ -531,6 +531,18 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
 
   part('interrupted comparison', async () => {
     if (process.platform === 'win32') return;
+    // A busy system can need a moment to remove a process that was killed.
+    const hasEnded = async (pid) => {
+      for (let i = 0; i < 100; i += 1) {
+        try {
+          process.kill(pid, 0);
+        } catch (error) {
+          return error.code === 'ESRCH';
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    };
     const cwd = path.join(tempDir, 'interrupted');
     mkdirSync(cwd);
     const git = (...args) => {
@@ -590,7 +602,7 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
         await new Promise((resolve) => setTimeout(resolve, 50));
         cli.kill(signal);
         assert.equal(await exited, code);
-        for (const pid of servers) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+        for (const pid of servers) assert.ok(await hasEnded(pid), `Server ${pid} still runs`);
         assert.deepEqual(folders.filter(existsSync), [realpathSync(cwd)]);
         assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1);
       } finally {

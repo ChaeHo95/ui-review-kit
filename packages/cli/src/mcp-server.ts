@@ -10,6 +10,7 @@ import type { McpServerDeps } from './mcp/context.js';
 import { registerInspectUrl } from './mcp/inspect-url.js';
 import { registerRunScenario } from './mcp/run-scenario.js';
 import { registerGetVisualDiff } from './mcp/visual-diff.js';
+import { assertOutputFolder } from './output-folder.js';
 
 export type { McpServerDeps } from './mcp/context.js';
 export { resolveVisualDiffImagePath } from './mcp/image-path.js';
@@ -27,6 +28,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       throw new CliUsageError(
         'A check is already writing to this directory. Wait or choose a different out.',
       );
+    assertOutputFolder(dir);
     activeOutputs.add(dir);
     return () => activeOutputs.delete(dir);
   }

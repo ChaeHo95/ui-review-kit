@@ -1141,7 +1141,8 @@ it('reserves an output directory until the active MCP check finishes', async () 
     }
     return makeInspectReport();
   });
-  const { client, close } = await connectTestMcp({ cwd: createTempDir(), runInspectFn: inspect });
+  const cwd = createTempDir();
+  const { client, close } = await connectTestMcp({ cwd, runInspectFn: inspect });
   const call = (out: string) =>
     client.callTool({ name: 'inspect_url', arguments: { url: 'http://localhost', out } });
   try {
@@ -1153,6 +1154,11 @@ it('reserves an output directory until the active MCP check finishes', async () 
     expect(second.isError).toBe(true);
     expect(JSON.stringify(second.content)).toContain('different out');
     expect((await call('shared')).isError).toBeFalsy();
+    // A folder that cannot hold the results stops the check before the browser starts.
+    writeFileSync(path.join(cwd, 'taken'), 'x');
+    inspect.mockClear();
+    expect(JSON.stringify((await call('taken')).content)).toContain('is a file');
+    expect(inspect).not.toHaveBeenCalled();
   } finally {
     release();
     await close();

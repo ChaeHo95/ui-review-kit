@@ -23,6 +23,7 @@ import {
 import { addCaptureWarnings, withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
+import { assertOutputFile, assertOutputFolder } from './output-folder.js';
 import {
   CliUsageError,
   parseCliArgs,
@@ -290,18 +291,39 @@ export async function runCli(
     stderr: (msg) => console.error(msg),
   },
 ): Promise<0 | 1 | 2> {
-  if (argv[0] === 'mcp-http') return serveReport(argv, io, CLI_VERSION);
-  if (argv[0] === 'history') return runHistory(argv.slice(1), io);
-  if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
-  if (argv[0] === 'audit' || argv[0] === 'doctor' || argv[0] === 'init') {
-    const rest = argv.slice(1);
+  try {
+    return await runCommand(argv, io);
+  } catch (error) {
+    // Exit code 1 means a failed policy, so an unexpected error has to end with 2.
+    const [command = ''] = argv;
+    const message = error instanceof Error ? error.message : String(error);
+    const json = command === 'scenario' || command === 'history' || argv.includes('--json');
+    if (!json) io.stderr(`Error: ${message}`);
+    else if (Object.hasOwn(COMMANDS, command))
+      io.stdout(JSON.stringify({ exitCode: 2, error: message }));
+    else io.stdout(formatJsonError(error));
+    return 2;
+  }
+}
+
+/** Commands that read their own arguments. The others share the options of a comparison. */
+const COMMANDS: Record<string, (args: string[], io: CliIo) => Promise<0 | 1 | 2> | 0 | 1 | 2> = {
+  'mcp-http': (args, io) => serveReport(['mcp-http', ...args], io, CLI_VERSION),
+  history: runHistory,
+  scenario: (args, io) => runScenario(['scenario', ...args], io, runCli),
+  audit: runAudit,
+  doctor: (args, io) => runDoctor(args, io, CLI_VERSION),
+  init: (args, io) => runInit(args, io, CLI_VERSION),
+};
+
+async function runCommand(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
+  const [command = '', ...rest] = argv;
+  if (Object.hasOwn(COMMANDS, command)) {
     if (rest.length === 1 && (rest[0] === '--help' || rest[0] === '-h')) {
       io.stdout(formatHelp());
       return 0;
     }
-    if (argv[0] === 'doctor') return runDoctor(rest, io, CLI_VERSION);
-    if (argv[0] === 'init') return runInit(rest, io, CLI_VERSION);
-    return runAudit(rest, io);
+    return (COMMANDS[command] as (typeof COMMANDS)[string])(rest, io);
   }
   const jsonRequested = argv.includes('--json');
 
@@ -352,6 +374,8 @@ export async function runCli(
 
   if (parsed.kind === 'inspect') {
     try {
+      const outDir = path.resolve(cwd, parsed.outDir);
+      assertOutputFolder(outDir);
       const executeInspect = io.runInspectFn ?? runInspect;
       const report = await executeInspect({
         url: parsed.url,
@@ -368,7 +392,6 @@ export async function runCli(
         ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
       });
 
-      const outDir = path.resolve(cwd, parsed.outDir);
       mkdirSync(outDir, { recursive: true });
       const screenshotPaths = writeInspectImages(report, outDir);
       const exitCode = determineInspectExitCode(report.summary, parsed.failOn);
@@ -476,6 +499,8 @@ export async function runCli(
   };
 
   try {
+    assertOutputFolder(path.resolve(cwd, parsed.outDir));
+    if (parsed.markdownOut !== undefined) assertOutputFile(path.resolve(cwd, parsed.markdownOut));
     if (parsed.kind === 'git-ref') {
       return await withGitWorktreeServers(
         {

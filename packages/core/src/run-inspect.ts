@@ -12,6 +12,7 @@ import {
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
 import { discoverRoutes } from './crawl.js';
 import { diffLayoutIssues, diffConsoleIssues, isCountedConsoleError } from './diff.js';
+import { addressRemover } from './own-address.js';
 import { DEFAULT_TIMEOUT_MS } from './run-review.js';
 import type {
   InspectCheckResult,
@@ -144,7 +145,11 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
       );
 
       const layoutIssues = diffLayoutIssues([], snapshot.layoutIssues).newLayoutIssues;
-      const consoleIssues = diffConsoleIssues([], snapshot.consoleIssues).newConsoleIssues;
+      const removeAddress = addressRemover(site, snapshot.capturedUrl);
+      const consoleIssues = diffConsoleIssues([], snapshot.consoleIssues, {
+        base: removeAddress,
+        head: removeAddress,
+      }).newConsoleIssues;
       const failedRequests = collectFailedRequests(snapshot.networkRequests);
       const expired = expiredCookieWarning(savedState, [task.targetUrl]);
       if (expired) snapshot.captureWarnings.unshift(expired);

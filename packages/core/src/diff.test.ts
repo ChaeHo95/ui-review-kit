@@ -15,6 +15,7 @@ import {
   normalizeConsoleFingerprint,
   mergeCaptureWarnings,
 } from './diff.js';
+import { addressRemover } from './own-address.js';
 import type { RouteDiffResult } from './types.js';
 
 function makeRouteResult(overrides: Partial<RouteDiffResult> = {}): RouteDiffResult {
@@ -168,80 +169,135 @@ describe('URL validation and route normalization', () => {
 });
 
 describe('console classification and fingerprinting', () => {
-  it('classifies hydration warnings and normalizes origins, query strings, and line numbers', () => {
-    const hydrationMessage =
-      'Hydration failed because the server-rendered HTML did not match at http://localhost:4101/assets/app.js?t=123:45:12';
-    const source = classifyConsoleSource('console', hydrationMessage);
+  it('classifies hydration warnings and leaves query strings and line numbers out', () => {
+    const message = (query: string, position: string) =>
+      `Hydration failed because the server-rendered HTML did not match at /assets/app.js?t=${query}:${position}`;
+    const source = classifyConsoleSource('console', message('123', '45:12'));
     expect(source).toBe('hydration');
-
-    const baseFp = normalizeConsoleFingerprint(source, hydrationMessage);
-    const headFp = normalizeConsoleFingerprint(
-      source,
-      'Hydration failed because the server-rendered HTML did not match at http://localhost:4102/assets/app.js?t=999:88:4',
+    expect(normalizeConsoleFingerprint(source, message('123', '45:12'))).toBe(
+      normalizeConsoleFingerprint(source, message('999', '88:4')),
     );
-    expect(baseFp).toBe(headFp);
   });
+
+  const error = (message: string) => ({
+    level: 'error' as const,
+    source: 'console' as const,
+    message,
+  });
+  const newErrors = (base: string[], head: string[], targets = ['http://a:1/', 'http://b:2/']) => {
+    const [baseUrl = '', headUrl = ''] = targets;
+    const own = { base: addressRemover(baseUrl), head: addressRemover(headUrl) };
+    const { newConsoleIssues } = diffConsoleIssues(base.map(error), head.map(error), own);
+    return newConsoleIssues.map(({ message }) => message);
+  };
 
   it.each([
     [
       'a failed WebSocket',
-      (port: number) =>
+      ['http://127.0.0.1:4101/', 'http://127.0.0.1:4102/'],
+      (port: string) =>
         `WebSocket connection to 'ws://127.0.0.1:${port}/_next/hmr?id=${port}a' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE`,
+      ['4101', '4102'],
     ],
     [
-      'a local address without a scheme',
-      (port: number) =>
+      'other names of the local host',
+      ['http://localhost:4101/', 'http://127.0.0.1:4102/'],
+      (port: string) =>
         `[vite] failed to connect to websocket. (browser) localhost:${port}/ <--[HTTP]--> 127.0.0.1:${port}/ (server) [::1]:${port}`,
+      ['4101', '4102'],
     ],
-  ])('matches %s of two servers that differ in their port', (_name, message) => {
-    expect(normalizeConsoleFingerprint('console', message(4101))).toBe(
-      normalizeConsoleFingerprint('console', message(4102)),
-    );
+    [
+      'the host of a preview',
+      ['https://pr-1.example.com/', 'https://pr-2.example.com/'],
+      (name: string) => `Refused by ${name}.example.com. See https://${name}.example.com:443/help`,
+      ['pr-1', 'pr-2'],
+    ],
+    [
+      'the folder of a preview',
+      ['http://h/pr-1/', 'http://h/pr-2/index.html'],
+      (folder: string) => `Cannot load /${folder}/a.js in http://h/${folder}/ or "/${folder}"`,
+      ['pr-1', 'pr-2'],
+    ],
+    [
+      'a service of its own on each side',
+      ['http://localhost:3000/', 'http://localhost:3001/'],
+      (port: string) => `GET http://localhost:${port}/users 500`,
+      ['4000', '4001'],
+    ],
+  ])('matches a message that names %s', (_name, targets, message, [base = '', head = '']) => {
+    expect(newErrors([message(base)], [message(head)], targets)).toEqual([]);
   });
 
-  it('keeps the path of a failed WebSocket and other numbers apart', () => {
-    const socket = (path: string) =>
-      normalizeConsoleFingerprint('console', `WebSocket connection to 'ws://h:1${path}' failed`);
-    expect(socket('/chat')).not.toBe(socket('/feed'));
-    expect(normalizeConsoleFingerprint('console', 'Retry:4101')).not.toBe(
-      normalizeConsoleFingerprint('console', 'Retry:4102'),
-    );
+  it.each([
+    [
+      'another local service',
+      'connect ECONNREFUSED 127.0.0.1:5432',
+      'connect ECONNREFUSED 127.0.0.1:6379',
+    ],
+    ['the same path of another service', 'No http://h:4001/health', 'No http://h:4002/health'],
+    ['a longer port', 'No answer from localhost:41', 'No answer from localhost:4102'],
+    ['a longer host name', 'No answer from localhost:41', 'No answer from api.localhost:41'],
+    ['another path', "WebSocket 'ws://localhost:41/chat'", "WebSocket 'ws://localhost:41/feed'"],
+    ['another number', 'Retry:4101', 'Retry:4102'],
+  ])('reports a new error about %s', (_name, known, added) => {
+    const targets = ['http://localhost:41/', 'http://localhost:41/'];
+    expect(newErrors([known], [known, added], targets)).toEqual([added]);
   });
 
-  it('separates new console issues from pre-existing base noise', () => {
-    const baseIssues = [
-      {
-        level: 'warning' as const,
-        source: 'console' as const,
-        message: 'Deprecated API at http://localhost:4101/main.js:10:2',
-        fingerprint: normalizeConsoleFingerprint(
-          'console',
-          'Deprecated API at http://localhost:4101/main.js:10:2',
-        ),
-      },
-    ];
-    const headIssues = [
-      {
-        level: 'warning' as const,
-        source: 'console' as const,
-        message: 'Deprecated API at http://localhost:4102/main.js:10:2',
-        fingerprint: normalizeConsoleFingerprint(
-          'console',
-          'Deprecated API at http://localhost:4102/main.js:10:2',
-        ),
-      },
-      {
-        level: 'error' as const,
-        source: 'console' as const,
-        message: 'Pricing tier sync failed',
-        fingerprint: normalizeConsoleFingerprint('console', 'Pricing tier sync failed'),
-      },
-    ];
+  it.each([
+    [
+      'http://localhost:41/',
+      'at localhost:4102, http://[::1]:41/a and 0.0.0.0:41',
+      'at localhost:4102, /a and ',
+    ],
+    ['https://a.io/', 'b.a.io a.io.b a.io:81 -a.io', 'b.a.io a.io.b a.io:81 -a.io'],
+    ['https://a.io/', 'to a.io:443, WSS://A.io/x and https://a.io.', 'to , /x and .'],
+    ['http://h/pr-1', '/pr-1/a h/pr-1?b "/pr-1" /pr-10/a /x/pr-1/a', '/a ?b "" /pr-10/a /x/pr-1/a'],
+  ])('removes the address %s from "%s"', (target, text, expected) => {
+    expect(addressRemover(target)(text)).toBe(expected);
+  });
 
-    const diff = diffConsoleIssues(baseIssues, headIssues);
-    expect(diff.existingConsoleIssues).toHaveLength(1);
-    expect(diff.newConsoleIssues).toHaveLength(1);
-    expect(diff.newConsoleIssues[0]?.message).toBe('Pricing tier sync failed');
+  it('removes the address of the captured page when the site moved the visitor to it', () => {
+    const removeAddress = addressRemover('http://localhost:41/pr-1/', 'https://login.a.io/start');
+    expect(removeAddress('localhost:41 //login.a.io/x /pr-1/y a.io')).toBe(' /x /y a.io');
+    expect(
+      addressRemover('http://localhost:41/', 'about:blank')('http://localhost:41/a http://b'),
+    ).toBe('/a http://b');
+  });
+
+  it('matches a message about another server only once', () => {
+    const failed = (port: number) => `No http://h:${port}/health`;
+    expect(newErrors([failed(5)], [failed(6), failed(7)])).toEqual([failed(7)]);
+  });
+
+  it('reports an error about a local service that replaces one about another', () => {
+    const refused = (port: number) => `connect ECONNREFUSED 127.0.0.1:${port}`;
+    expect(newErrors([refused(5432)], [refused(6379)])).toEqual([refused(6379)]);
+  });
+
+  it('separates new console issues from known ones and keeps the fingerprint free of the server', () => {
+    const deprecated = (port: number) => ({
+      level: 'warning' as const,
+      source: 'console' as const,
+      message: `Deprecated API at http://localhost:${port}/main.js:10:2`,
+    });
+    const { newConsoleIssues, existingConsoleIssues } = diffConsoleIssues(
+      [deprecated(4101)],
+      [deprecated(4102), error('Pricing tier sync failed')],
+      {
+        base: addressRemover('http://localhost:4101/'),
+        head: addressRemover('http://localhost:4102/'),
+      },
+    );
+    expect(existingConsoleIssues).toEqual([
+      { ...deprecated(4102), fingerprint: 'console:Deprecated API at /main.js' },
+    ]);
+    expect(newConsoleIssues).toEqual([
+      {
+        ...error('Pricing tier sync failed'),
+        fingerprint: 'console:Pricing tier sync failed',
+      },
+    ]);
   });
 });
 
@@ -260,6 +316,24 @@ describe('layout deduplication', () => {
     const diff = diffLayoutIssues(base, head);
     expect(diff.existingLayoutIssues).toHaveLength(1);
     expect(diff.newLayoutIssues).toHaveLength(2);
+  });
+
+  it('matches a broken image of the site itself, however its address is written', () => {
+    const image = (src: string) => ({
+      type: 'broken-image' as const,
+      selector: 'img',
+      detail: `Broken image: ${src}`,
+    });
+    const own = {
+      base: addressRemover('http://localhost:4101/pr-1/'),
+      head: addressRemover('http://localhost:4102/pr-2/'),
+    };
+    const base = ['http://localhost:4101/a.png', '//localhost:4101/b.png', '/pr-1/c.png'];
+    const head = ['http://localhost:4102/a.png', 'HTTP://LOCALHOST:4102/b.png', '/pr-2/c.png'];
+    const other = 'http://localhost:9/a.png';
+    const diff = diffLayoutIssues(base.map(image), [...head, other].map(image), own);
+    expect(diff.existingLayoutIssues).toEqual(head.map(image));
+    expect(diff.newLayoutIssues).toEqual([image(other)]);
   });
 });
 
@@ -317,6 +391,29 @@ describe('network diffing', () => {
       },
     ]);
   });
+});
+
+it('finds a regression of a request below the folders of two previews', () => {
+  const request = (path: string, status: number) => ({ method: 'GET', path, status });
+  const own = {
+    base: addressRemover('http://h/pr-1/'),
+    head: addressRemover('http://h/pr-2/'),
+  };
+  const { added, removed, statusChanged } = diffNetworkRequests(
+    [request('/pr-1/api/users', 200), request('/api/shared', 200)],
+    [request('/pr-2/api/users', 503), request('/api/shared', 200)],
+    own,
+  );
+  expect([added, removed]).toEqual([[], []]);
+  expect(statusChanged).toEqual([
+    {
+      method: 'GET',
+      path: '/pr-2/api/users',
+      baseStatus: 200,
+      headStatus: 503,
+      isRegression: true,
+    },
+  ]);
 });
 
 describe('summary status scoring', () => {

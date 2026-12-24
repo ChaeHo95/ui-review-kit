@@ -19,6 +19,7 @@ import {
   diffNetworkRequests,
   mergeCaptureWarnings,
 } from './diff.js';
+import { addressRemover } from './own-address.js';
 import type { ReviewReport, RouteDiffResult, ViewportPreset } from './types.js';
 import { DEFAULT_VIEWPORTS } from './viewports.js';
 import {
@@ -157,17 +158,24 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
       // An expired cookie explains a signed-out screen, so it comes before the other warnings.
       const expired = expiredCookieWarning(savedState, [task.routeBaseUrl, task.routeHeadUrl]);
       if (expired) captureWarnings.unshift(expired);
+      const own = {
+        base: addressRemover(baseSite, baseSnapshot.capturedUrl),
+        head: addressRemover(headSite, headSnapshot.capturedUrl),
+      };
       const { newLayoutIssues, existingLayoutIssues } = diffLayoutIssues(
         baseSnapshot.layoutIssues,
         headSnapshot.layoutIssues,
+        own,
       );
       const { newConsoleIssues, existingConsoleIssues } = diffConsoleIssues(
         baseSnapshot.consoleIssues,
         headSnapshot.consoleIssues,
+        own,
       );
       const networkDiff = diffNetworkRequests(
         baseSnapshot.networkRequests,
         headSnapshot.networkRequests,
+        own,
       );
 
       return {

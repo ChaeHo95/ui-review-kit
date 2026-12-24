@@ -10,7 +10,7 @@ A comparison loads the base and head page of a check at the same time, which tak
 
 A page that still changes after its first capture is captured again until two captures in a row match, for up to about three seconds. Reports show such a page in its [final state](checks.md#screenshots), where they used to show the first capture with a warning. Pages that count up a number or fill a placeholder can therefore look different from an older report, and a page that never comes to rest takes longer. A mask over the moving part avoids the extra time.
 
-A failed WebSocket or a broken image whose address contains the port of the server now matches between base and head. Earlier versions counted it as a new error, so an unchanged Next.js project could fail with `--base-ref`.
+[The address of a build](checks.md#addresses-in-findings) no longer makes a finding new. A failed WebSocket, a broken image or another message that names the host, port or folder of its own build now matches between base and head. Earlier versions counted it as a new error, so an unchanged Next.js project could fail with `--base-ref`. In the other direction, an error about one more server is now a new error, for example `http://localhost:4002/health` next to a known error for port 4001. Earlier versions treated the two as the same message.
 
 Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 

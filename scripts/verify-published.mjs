@@ -170,6 +170,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               (major > 0 || minor > 10 || (minor === 10 && patch >= 1))
                 ? ['expired-cookie']
                 : []),
+              ...(fixture === 'e2e-audit.mjs' && (major > 0 || minor >= 11) ? ['header'] : []),
             ],
             { cwd, stdio: 'inherit', timeout: 120000 },
           );

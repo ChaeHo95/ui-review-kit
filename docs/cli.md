@@ -60,7 +60,7 @@ Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison.
 | `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default.      |
 | `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                          |
 | `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                        |
-| `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`.                                           |
+| `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`. The `audit` command accepts it too.       |
 | `--concurrency`                         | Run up to two route and viewport checks at once by default. Reduce this to 1 for large pages.                                                        |
 | `--visual-min-region-pixels`            | Set the size at which one dense changed region counts as a visual change. The default is 100. Use 0 to count by `diffRatio` alone. Comparisons only. |
 | `--timeout`                             | Allow 15000 ms per navigation and per screenshot by default.                                                                                         |

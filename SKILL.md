@@ -21,7 +21,7 @@ For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/re
 
 ## Review accessibility and design
 
-Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. Add `--color-scheme dark` to audit the dark theme. Give each concurrent audit or scheme a separate `--out` directory. On exit 2, follow the `error` hint and skip previously saved files. Check each viewport for a `warning` about pending content or an image that failed to load. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
+Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. Add `--color-scheme dark` to audit the dark theme. For a signed-in page, add `--storage-state FILE` or `--header "Name:Value"`. Give each concurrent audit or scheme a separate `--out` directory. On exit 2, follow the `error` hint and skip previously saved files. Check each viewport for a `warning` about pending content or an image that failed to load. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
 
 ## Choose a check
 

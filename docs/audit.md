@@ -23,6 +23,8 @@ Pass the final URL. The command opens a fresh Chromium context per viewport and 
 
 Use `--storage-state .auth/member.json` for a [test account](auth.md). A state file that is unreadable, empty, cut off or not a saved browser state stops the audit before the browser starts. The `error` text says which of these applies and does not name the file. A state with expired cookies for the audited site adds a `warning` to each viewport and does not change the exit code. Give each role a separate output directory. The defaults are desktop and mobile. Use `--viewports tablet:800x900` to check a custom size.
 
+Add `--header "Name:Value"` for a page that needs a token or a preview header, and repeat the flag for more headers. The browser sends each header with every request of the page, including requests to other origins, so use a short-lived test token. The value stays out of the reports, the output and the error text. It can still appear in your shell history.
+
 Add `--color-scheme dark` to audit the dark theme of a page that follows `prefers-color-scheme`. The axe rules, including color contrast, and the design observations then read the dark styles. Use a separate `--out` directory for each scheme. The audit also reads `colorScheme` from `ui-review-kit.config.json` in the working directory, and the flag overrides the file. `audit.json` records `colorScheme` when you set one. The command ignores every other config key, comparison settings and interaction plans.
 
 ## Recover from a failed audit

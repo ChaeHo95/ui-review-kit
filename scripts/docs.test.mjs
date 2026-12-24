@@ -77,7 +77,35 @@ test('SKILL.md names the sign-in, theme and scenario inputs an agent needs', () 
     '`STEP_FAILED`',
     '`WRONG_ORIGIN`',
     'results[].exitCode',
+    '"audit"',
+    '`headerEnv`',
+    'index.html',
+    'urk doctor',
+    'urk init',
   ]) {
     assert.ok(guide.includes(term), 'SKILL.md does not mention ' + term);
   }
+});
+
+test('the guides list every stdio MCP tool', () => {
+  const server = read('packages/cli/src/mcp/errors.ts').match(/type McpToolName =([^;]+);/)[1];
+  const names = Array.from(server.matchAll(/'(\w+)'/g), (match) => match[1]);
+  assert.equal(names.length, 7);
+  const checks = read('SKILL.md').split('## Choose a check')[1].split('\n## ')[0];
+  const reference = read('docs/agents.md');
+  for (const name of names) {
+    assert.match(checks, new RegExp(`^\\|[^|]+\\| \`${name}\` +\\|`, 'm'), name);
+    assert.match(reference, new RegExp(`^\\| \`${name}\` +\\|`, 'm'), name);
+  }
+});
+
+test('the guides cover the setup commands and the scenario extras', () => {
+  for (const [file, terms] of [
+    ['README.md', ['urk doctor', 'urk init']],
+    ['docs/cli.md', ['urk doctor', 'urk init']],
+    ['docs/agents.md', ['kind: "audit"', 'urk doctor', 'urk init']],
+    ['docs/auth.md', ['`headerEnv`', '`run_scenario`', 'index.html']],
+  ])
+    for (const term of terms)
+      assert.ok(read(file).includes(term), `${file} does not mention ${term}`);
 });

@@ -92,6 +92,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           'e2e-policy.mjs',
           'e2e-scenario.mjs',
           ...(major > 0 || minor >= 7 ? ['e2e-audit.mjs'] : []),
+          ...(major > 0 || minor >= 11 ? ['e2e-mcp-tools.mjs'] : []),
         ]) {
           execFileSync(
             process.execPath,

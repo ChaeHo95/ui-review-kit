@@ -63,6 +63,8 @@ Decline requests for `tsconfig` path aliases, bundler plugins, `export * as` nam
 
 ## Check large reports
 
+Run `node scripts/e2e-mcp-tools.mjs` after the build to call the MCP tools of 0.11.0 and the setup commands. The release check runs the same script on the published package.
+
 Run `node scripts/e2e-viewer.mjs --large` after the build. The CLI compares 100 local routes at two viewport sizes. The test checks all 200 entries, opens the report offline and exercises keyboard navigation and route selection. It prints the HTML size in bytes and the elapsed time through capture and file reads. Viewer interaction time is separate from this measurement.
 
 Start the CI workflow manually to run this check twice after the standard suite. Each run creates a new report. A failure stops the job. Push and pull request runs keep the 30-route fixture.

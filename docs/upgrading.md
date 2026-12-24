@@ -12,7 +12,7 @@ The stdio MCP server has three new tools, so a client now lists seven. [`audit_u
 
 The tools that return JSON now declare an `outputSchema` and also return the result as [`structuredContent`](agents.md#connect-an-mcp-client). The text block is the same as before, so an existing client needs no change.
 
-Two new commands help with setup. [`urk init`](cli.md#set-up-a-project) creates a config file, installs or refreshes the agent guide and prints an MCP client entry. `urk doctor` checks Node.js, Chromium, the config file and the version of the guide.
+Two new commands help with setup. [`urk init`](cli.md#set-up-a-project) creates a config file, installs or refreshes the agent guide and prints an MCP client entry. `urk doctor` checks Node.js, Chromium, the config file and the version of the guide. The bundled guide now lists all seven tools, `headerEnv` and both commands, so refresh your copy.
 
 A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](auth.md#compare-roles-and-interactions). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.
 

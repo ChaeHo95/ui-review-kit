@@ -12,6 +12,7 @@ export const E2E_SCRIPTS = [
   { file: 'scripts/e2e-smoke.mjs' },
   { file: 'scripts/e2e-audit.mjs' },
   { file: 'scripts/e2e-policy.mjs' },
+  { file: 'scripts/e2e-mcp-tools.mjs' },
   { file: 'scripts/action.test.mjs', nodeArgs: ['--test'] },
 ];
 

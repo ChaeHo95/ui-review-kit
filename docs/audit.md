@@ -1,6 +1,6 @@
 # Review accessibility and design
 
-[Install the CLI and Chromium](../README.md#check-a-running-app), then start your app. Replace the URL with the page you want to review.
+[Install the CLI and Chromium](../README.md#install), then start your app. Replace the URL with the page you want to review.
 
 ```bash
 pnpm exec urk audit http://localhost:3000/pricing \
@@ -8,6 +8,10 @@ pnpm exec urk audit http://localhost:3000/pricing \
 ```
 
 Open `review/pricing/audit.html` offline to compare each screenshot with the findings. Agents can read `audit.json` or stdout and open the PNG files in `images/`. Keep screenshots and reports private if the page shows account data.
+
+![The page review of the demo pricing page shows the screenshot next to one color contrast violation, with the rule, its WCAG tags and the selector of the orange badge.](assets/audit-report.png)
+
+This review covers the pricing page of the [demo app](development.md#build-the-live-demo-report). axe-core found one color contrast violation on `.eyebrow-badge`, and the warning above the screenshot belongs to an image that did not load.
 
 Use a separate output folder for each run you want to keep. A completed audit replaces the previous reports and removes surplus images listed in the previous audit. If a viewport fails, the previous reports and captures stay in place. Check the exit code before you use them.
 

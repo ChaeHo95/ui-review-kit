@@ -1,6 +1,6 @@
 # Compare two builds
 
-Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them **base** and **head**.
+Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them `base` and `head`.
 
 ```bash
 pnpm dlx ui-review-kit@0.11.0 \
@@ -27,7 +27,7 @@ Route checks:
 
 ## Read the report
 
-Open `.ui-review-kit/report.html`. The top row counts checks, failures and each kind of issue. The list on the left holds one entry per route and viewport, and the panel on the right shows the selected check.
+Open `.ui-review-kit/report.html`. The top row counts checks, failures and each kind of issue. The list on the left has one entry per route and viewport, and the panel on the right shows the selected check.
 
 ![The Visual tab tints the changed parts of the demo home page pink on a gray head screenshot and boxes each changed region.](assets/report-visual-overlay.png)
 
@@ -35,7 +35,7 @@ A check with changed pixels opens in `Overlay`. Read it in this order:
 
 1. The blue line above the screenshot repeats the sentence from the terminal. The list below it names up to five colors that became another color.
 2. The head screenshot is gray, and the changed pixels carry a pink tint at 60% opacity. Text under the tint stays readable, so you can see what the change is.
-3. A blue box outlines each changed region. The strip on the right edge shows where the regions sit on a long page.
+3. A blue box outlines each changed region. The strip on the right edge shows where the regions are on a long page.
 
 Raise the opacity slider for a solid mask, or select `Mask only` to see the mask without the page.
 
@@ -64,7 +64,7 @@ When the two screenshots differ in size, the report marks the area that only one
 | `/`, `S`         | Search routes, hide the check list        |
 | `?`              | List every shortcut                       |
 
-With focus on a detail tab or inside its panel, press `1` to `5` to select and focus a tab. Use the arrow keys on the tab strip to move between tabs. A screen reader announces the check or tab that a shortcut or a button brings up. On narrow screens, the counts sit below the labels. In the Network tab, read the status codes from top to bottom when the arrow points down.
+With focus on a detail tab or inside its panel, press `1` to `5` to select and focus a tab. Use the arrow keys on the tab strip to move between tabs. A screen reader announces the check or tab that a shortcut or a button brings up. On narrow screens, the counts are below the labels. In the Network tab, read the status codes from top to bottom when the arrow points down.
 
 The shortcut list has a switch that turns single-key shortcuts off. Letter shortcuts also work while a Korean or other non-Latin input method is active. Select a summary count such as `Layout issues` to list only the checks that have that kind of issue. The report follows the system color theme and has a manual toggle. The URL hash keeps the selected check and tab, so a copied address opens the same check. The report also works on a phone-sized screen with touch input.
 
@@ -86,7 +86,7 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 | `--json`                                   | One JSON object on stdout with check results or an error. Image paths replace embedded screenshot data. `nextSteps` lists what to do with the result. |
 | `--markdown-out .ui-review-kit/summary.md` | A comparison summary and a table of route checks for a pull request.                                                                                  |
 
-When the screenshots of a comparison add up to more than about 400 MB, `report.html` and `report.json` link to the files in `images/` in place of embedding them. The terminal and `nextSteps` say so. Share the whole output directory in that case.
+When the screenshots of a comparison add up to more than about 400 MB, `report.html` and `report.json` link to the files in `images/` and do not embed them. The terminal and `nextSteps` say so. Share the whole output directory in that case.
 
 A run replaces the results of the last run in the same directory, and only after it has captured every page. If you press Ctrl+C before that, the earlier results stay. If you press it while the files are written, the run finishes them first and then ends with exit code 130.
 
@@ -104,7 +104,7 @@ A script or an AI agent can read the `--json` object without opening any image. 
 }
 ```
 
-The example shows three of the fields. The object also holds the summary counts, the report paths and one `checks` entry per route and viewport.
+The example shows three of the fields. The object also has the summary counts, the report paths and one `checks` entry per route and viewport.
 
 Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. The last run replaces the files of an earlier one. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
@@ -118,6 +118,6 @@ pnpm exec urk history monday/report.json tuesday/report.json today/report.json
 
 Read `history` in argument order. The first entry has a null `delta`. Each later entry compares with the previous one. A match requires the same route, viewport name, width, and height. Check `added` and `removed` first. A new screen size changes coverage. Only matched checks count toward `newVisualChanges` and `clearedVisualChanges`.
 
-The other deltas subtract previous totals from current totals across all checks. Use the same builds, roles, masks, color scheme, and thresholds for meaningful trends. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input. An agent with an MCP connection can call [`compare_history`](agents.md#connect-an-mcp-client) with the same files.
+The other deltas subtract previous totals from current totals across all checks. Keep the base build, roles, masks, color scheme and thresholds the same, because each of them changes the counts. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input. An agent with an MCP connection can call [`compare_history`](agents.md#connect-an-mcp-client) with the same files.
 
 [Back to the guides](../README.md#guides)

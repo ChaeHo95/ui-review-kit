@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +31,8 @@ export type GitWorktreeCompareOptions = {
   baseSetupCmd?: string;
   readyPath?: string;
   readyTimeoutMs?: number;
+  /** Receives a problem that does not change the result. The default writes it to stderr. */
+  warn?: (message: string) => void;
 };
 
 export type RunningWorktreeServers = {
@@ -79,8 +81,17 @@ function runGitCommand(
     cwd,
     env: childEnvironment(),
     encoding: 'utf8',
+    // The list of the changed files of a large repository can be longer than the default of 1 MiB.
+    maxBuffer: Number.POSITIVE_INFINITY,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (result.error && existsSync(cwd)) {
+    throw new ServerStartError(
+      `Git could not be started: ${result.error.message}.`,
+      'Install Git and make sure that it is in PATH, or pass explicit --base and --head URLs.',
+      { cause: result.error },
+    );
+  }
   return {
     status: result.status ?? 1,
     stdout: (result.stdout ?? '').trim(),
@@ -335,16 +346,50 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
   }
 }
 
-function assertServerRunning(managed: ManagedServer, sharesPackages: boolean): void {
+/**
+ * Deletes a temporary folder. A server can leave files that are still in use for a moment and
+ * folders without write access, such as the module cache of Go.
+ */
+function removeFolder(folder: string): void {
+  const remove = () =>
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  const allowChanges = (dir: string): void => {
+    chmodSync(dir, 0o700);
+    for (const entry of readdirSync(dir, { withFileTypes: true }))
+      if (entry.isDirectory()) allowChanges(path.join(dir, entry.name));
+  };
+  try {
+    remove();
+  } catch {
+    allowChanges(folder);
+    remove();
+  }
+}
+
+/** Waits for a server that starts at the same time, and tells whether it has ended as well. */
+async function endsToo(peer: ManagedServer, ms = 1500): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (!peer.getExitInfo().exited && Date.now() < until)
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  return peer.getExitInfo().exited;
+}
+
+function assertServerRunning(
+  managed: ManagedServer,
+  sharesPackages: boolean,
+  bothEnded = false,
+): void {
   const exitInfo = managed.getExitInfo();
   if (exitInfo.exited) {
     const tail = managed.getStderrTail();
     const depMismatch = DEPENDENCY_ERROR_PATTERN.test(tail);
     const hint = tail.includes('EADDRINUSE')
       ? 'The server port is already in use. Make sure the server uses PORT or {port} and retry.'
-      : managed.label === 'base' && (depMismatch || sharesPackages)
-        ? 'The base worktree may have different dependencies. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
-        : 'Check --serve-cmd and ensure it binds to 127.0.0.1 using PORT or {port}.';
+      : bothEnded
+        ? 'The command of --serve-cmd also ends in your project. Run it there to see the reason, then retry.'
+        : managed.label === 'base' && (depMismatch || sharesPackages)
+          ? 'The base worktree may have different dependencies. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
+          : 'Check --serve-cmd and ensure it binds to 127.0.0.1 using PORT or {port}.';
     const detail = tail ? ` Last output:\n${tail}` : '';
     throw new ServerStartError(
       `${managed.label} server exited before both servers were ready (code=${String(exitInfo.code)}, signal=${String(exitInfo.signal)}).${detail}`,
@@ -358,13 +403,15 @@ async function waitForServerReady(
   readyPath: string,
   timeoutMs: number,
   sharesPackages: boolean,
+  peer: ManagedServer,
 ): Promise<void> {
   const readyUrl = resolveRouteUrl(managed.url, readyPath);
   const deadline = Date.now() + timeoutMs;
   let lastStatus: number | undefined;
 
   while (Date.now() < deadline) {
-    assertServerRunning(managed, sharesPackages);
+    if (managed.getExitInfo().exited)
+      assertServerRunning(managed, sharesPackages, await endsToo(peer));
 
     const remaining = Math.max(100, deadline - Date.now());
     try {
@@ -502,16 +549,26 @@ export async function withGitWorktreeServers<T>(
   let cleanupPromise: Promise<void> | undefined;
   let removed = false;
 
+  // The result of the comparison counts, so a folder that stays behind is only a warning.
   const removeWorktree = (): void => {
     if (removed) return;
     removed = true;
-    // The links go first, so that nothing below can follow one of them into the project.
-    for (const folder of packages.linked) rmSync(folder, { recursive: true, force: true });
-    if (worktreeAdded) {
-      runGitCommand(['worktree', 'remove', '--force', worktreeDir], repoRoot);
-      runGitCommand(['worktree', 'prune'], repoRoot);
+    // Not "git worktree prune", which also drops a worktree on a drive that is not mounted now.
+    const unregister = () =>
+      runGitCommand(['worktree', 'remove', '-f', '-f', worktreeDir], repoRoot).status === 0;
+    try {
+      // The links go first, so that nothing below can follow one of them into the project.
+      for (const folder of packages.linked) removeFolder(folder);
+      const unregistered = !worktreeAdded || unregister();
+      removeFolder(worktreeDir);
+      // Git refuses a folder that is damaged, but not one that is missing.
+      if (!unregistered) unregister();
+      removeFolder(tempParentDir);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const warn = options.warn ?? ((message: string) => console.error(message));
+      warn(`Warning: The temporary folder "${tempParentDir}" could not be deleted: ${detail}`);
     }
-    rmSync(tempParentDir, { recursive: true, force: true });
   };
 
   const cleanup = (): Promise<void> => {
@@ -543,7 +600,9 @@ export async function withGitWorktreeServers<T>(
     removeWorktree();
   };
 
-  for (const signal of STOP_SIGNALS) process.once(signal, onSignal);
+  // npm and npx pass a Ctrl+C on that the terminal has already sent, so it arrives twice. Without a
+  // listener, the second one would end the process during the cleanup, which takes a few seconds.
+  for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
   process.once('exit', onExit);
 
   try {
@@ -606,8 +665,8 @@ export async function withGitWorktreeServers<T>(
     headServer = startServerProcess('head', serveCmd, realCwd, headPort);
 
     await Promise.all([
-      waitForServerReady(baseServer, readyPath, readyTimeoutMs, linkedPackages),
-      waitForServerReady(headServer, readyPath, readyTimeoutMs, false),
+      waitForServerReady(baseServer, readyPath, readyTimeoutMs, linkedPackages, headServer),
+      waitForServerReady(headServer, readyPath, readyTimeoutMs, false, baseServer),
     ]);
 
     // The first server may have exited while its peer was still starting.
@@ -622,8 +681,8 @@ export async function withGitWorktreeServers<T>(
       warnings,
     });
   } finally {
-    for (const signal of STOP_SIGNALS) process.removeListener(signal, onSignal);
     await cleanup();
+    for (const signal of STOP_SIGNALS) process.removeListener(signal, onSignal);
     process.removeListener('exit', onExit);
   }
 }

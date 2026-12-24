@@ -3,14 +3,17 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { availableParallelism } from 'node:os';
 import { once } from 'node:events';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-test('applies role state and steps independently to both sides of a comparison', async (t) => {
-  const cwd = mkdtempSync(path.resolve('node_modules/scenario-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+// Each part drives its own browsers and mostly waits for pages, so a few can run at once.
+const concurrency = availableParallelism() >= 8 ? 3 : 2;
+const name = 'applies role state and steps independently to both sides of a comparison';
+
+test(name, { concurrency }, async (t) => {
   const cli = path.resolve(process.argv[2] ?? 'packages/cli', 'dist/index.js');
   const urls = [];
   for (const color of ['red', 'blue']) {
@@ -84,34 +87,46 @@ test('applies role state and steps independently to both sides of a comparison',
     t.after(() => s.close());
     urls.push('http://127.0.0.1:' + s.address().port);
   }
-  writeFileSync(
-    path.join(cwd, 'state.json'),
-    JSON.stringify({
-      cookies: [],
-      origins: urls.map((origin) => ({
-        origin,
-        localStorage: [{ name: 'test', value: 'private-fixture' }],
-      })),
-    }),
-  );
-  const run = async (roles, code, route = '/', flags = []) => {
+  // Every part has its own folder, because each run writes the same plan and output names.
+  const setup = (t) => {
+    const cwd = mkdtempSync(path.resolve('node_modules/scenario-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
     writeFileSync(
-      path.join(cwd, 'plan.json'),
+      path.join(cwd, 'state.json'),
       JSON.stringify({
-        base: urls[0],
-        head: urls[1],
-        ...(typeof route === 'string' ? { route } : route),
-        roles,
+        cookies: [],
+        origins: urls.map((origin) => ({
+          origin,
+          localStorage: [{ name: 'test', value: 'private-fixture' }],
+        })),
       }),
     );
-    const r = await promisify(execFile)(
-      process.execPath,
-      [cli, 'scenario', 'plan.json', '--out', 'runs', ...flags],
-      { cwd, timeout: 55000 },
-    ).catch((e) => e);
-    assert.equal(r.code ?? 0, code, r.stderr);
-    assert.doesNotMatch(r.stdout + r.stderr, /private-fixture|base64/);
-    return JSON.parse(r.stdout);
+    const run = async (roles, code, route = '/', flags = []) => {
+      writeFileSync(
+        path.join(cwd, 'plan.json'),
+        JSON.stringify({
+          base: urls[0],
+          head: urls[1],
+          ...(typeof route === 'string' ? { route } : route),
+          roles,
+        }),
+      );
+      const r = await promisify(execFile)(
+        process.execPath,
+        [cli, 'scenario', 'plan.json', '--out', 'runs', ...flags],
+        { cwd, timeout: 55000 },
+      ).catch((e) => e);
+      assert.equal(r.code ?? 0, code, r.stderr);
+      assert.doesNotMatch(r.stdout + r.stderr, /private-fixture|base64/);
+      return JSON.parse(r.stdout);
+    };
+    return { cwd, run };
+  };
+  // Without arguments every part runs. A check of a published version names the parts it supports.
+  const parts = [];
+  const part = (tag, check) => {
+    if (process.argv[2] && tag !== 'core' && !process.argv.includes(tag)) return;
+    parts.push(t.test(tag, (t) => check(setup(t))));
   };
   const guest = { name: 'guest', steps: [{ action: 'visible', selector: '#guest' }] };
   const member = {
@@ -123,7 +138,7 @@ test('applies role state and steps independently to both sides of a comparison',
       { action: 'visible', selector: 'dialog[open]' },
     ],
   };
-  if (!process.argv[2] || process.argv.includes('color-scheme')) {
+  part('color-scheme', async ({ cwd, run }) => {
     const roles = [{ name: 'scheme', steps: [{ action: 'visible', selector: '#scheme' }] }];
     const changed = (report) => report.results[0].review.checks[0].visual.changed;
     assert.equal(changed(await run(roles, 0, '/scheme')), false);
@@ -143,8 +158,8 @@ test('applies role state and steps independently to both sides of a comparison',
     } finally {
       rmSync(config, { force: true });
     }
-  }
-  if (!process.argv[2] || process.argv.includes('overlay-steps')) {
+  });
+  part('overlay-steps', async ({ run }) => {
     const steps = [
       { action: 'hover', selector: '#open' },
       { action: 'visible', selector: '#tip' },
@@ -176,8 +191,8 @@ test('applies role state and steps independently to both sides of a comparison',
     ]) {
       assert.equal((await run([{ name: 'invalid', steps: [step] }], 2, '/overlay')).exitCode, 2);
     }
-  }
-  if (!process.argv[2] || process.argv.includes('routes')) {
+  });
+  part('routes', async ({ cwd, run }) => {
     // One role covers every route and viewport in one report under its own folder.
     const steps = [{ action: 'visible', selector: 'button' }];
     const plan = { routes: ['/settings', '/account'], viewports: ['mobile', 'tablet:768x1024'] };
@@ -211,8 +226,8 @@ test('applies role state and steps independently to both sides of a comparison',
       { viewports: ['tablet:768x1024', 'tablet:800x900'] },
     ])
       assert.match((await run([guest], 2, invalid)).error, /does not match the format/);
-  }
-  if (!process.argv[2] || process.argv.includes('plan-errors')) {
+  });
+  part('plan-errors', async ({ cwd, run }) => {
     const secret = [{ action: 'fill', selector: '#a', value: 'private-fixture', extra: 1 }];
     const { error } = await run([guest, { name: 'member', expectedStatus: 302, steps: secret }], 2);
     assert.match(
@@ -233,8 +248,8 @@ test('applies role state and steps independently to both sides of a comparison',
     assert.match(cut.error, /not valid JSON/);
     assert.doesNotMatch(cut.error, /private-fixture|cut\.json/);
     assert.match((await raw('absent.json')).error, /does not exist/);
-  }
-  if (!process.argv[2] || process.argv.includes('header-env')) {
+  });
+  part('header-env', async ({ cwd, run }) => {
     process.env.E2E_MEMBER_TOKEN = 'Bearer private-fixture-header';
     const visible = (id) => [{ action: 'visible', selector: '#' + id }];
     const { results, indexHtmlPath } = await run(
@@ -273,8 +288,8 @@ test('applies role state and steps independently to both sides of a comparison',
     const plain = { name: 'plain', headers: { Authorization: 'private-fixture-header' } };
     assert.match((await run([plain], 2, '/token')).error, /unknown field/);
     delete process.env.E2E_MEMBER_TOKEN;
-  }
-  if (!process.argv[2] || process.argv.includes('expected-status')) {
+  });
+  part('expected-status', async ({ cwd, run }) => {
     const steps = [{ action: 'visible', selector: '#notice' }];
     const role = { name: 'restricted', steps, expectedStatus: 403 };
     const notice = /returned HTTP 403/;
@@ -299,8 +314,8 @@ test('applies role state and steps independently to both sides of a comparison',
     );
     for (const expectedStatus of [99, 302, 600, '403'])
       assert.equal((await run([{ ...role, expectedStatus }], 2, '/restricted')).exitCode, 2);
-  }
-  if (!process.argv[2] || process.argv.includes('state-file')) {
+  });
+  part('state-file', async ({ cwd, run }) => {
     // A damaged state file fails its own role with the reason and leaves the next role alone.
     writeFileSync(
       path.join(cwd, 'cut.json'),
@@ -314,8 +329,8 @@ test('applies role state and steps independently to both sides of a comparison',
     assert.match(damaged.results[0].error, /Storage state file is not valid JSON/);
     assert.match(damaged.results[0].error, /Save the signed-in state again/);
     assert.doesNotMatch(damaged.results[0].error, /cut\.json/);
-  }
-  if (!process.argv[2] || process.argv.includes('final-marker')) {
+  });
+  part('final-marker', async ({ cwd, run }) => {
     const stale = await run(
       [{ name: 'stale', steps: [{ action: 'visible', selector: '#private-fixture' }] }],
       0,
@@ -328,8 +343,8 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.match(content, warning);
       assert.doesNotMatch(content, /private-fixture/);
     }
-  }
-  if (!process.argv[2] || process.argv.includes('role-route')) {
+  });
+  part('role-route', async ({ run }) => {
     const roles = [member, guest].map((role) => ({
       ...role,
       steps: [
@@ -349,8 +364,8 @@ test('applies role state and steps independently to both sides of a comparison',
       assert.match(check.captureWarnings?.join(' ') ?? '', /Head only: .*hash/i);
     }
     assert.doesNotMatch(JSON.stringify(stable.review), /Head only:|hash route changed/i);
-  }
-  if (!process.argv[2] || process.argv.includes('role-expiry')) {
+  });
+  part('role-expiry', async ({ cwd, run }) => {
     writeFileSync(
       path.join(cwd, 'admin.json'),
       JSON.stringify({
@@ -396,87 +411,90 @@ test('applies role state and steps independently to both sides of a comparison',
         /private-fixture/,
       );
     }
-  }
-  const plan = await run([member, guest], 1);
-  assert.deepEqual(
-    plan.results.map((x) => x.exitCode),
-    [1, 0],
-  );
-  for (const item of plan.results)
-    assert.ok(existsSync(path.join(cwd, 'runs', item.role, 'report.html')));
-  const current = path.join(cwd, 'runs/member/report.json');
-  const history = await promisify(execFile)(
-    process.execPath,
-    [cli, 'history', path.join(cwd, 'runs/guest/report.json'), current],
-    { cwd, timeout: 15000 },
-  );
-  assert.equal(JSON.parse(history.stdout).history[1].delta.newVisualChanges, 1);
-  await checkReportHttp(cli, current);
-  assert.equal((await run([guest, guest], 2)).exitCode, 2);
-  assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
-  const broken = await run(
-    [
-      {
-        name: 'broken',
-        steps: [
-          { action: 'visible', selector: '#guest' },
-          { action: 'click', selector: '[private-fixture' },
-        ],
-      },
-      guest,
-    ],
-    2,
-  );
-  assert.equal(broken.results[1].exitCode, 0);
-  if (process.argv[2] && !process.argv.includes('diagnostics')) return;
-  const failure = broken.results[0].failure;
-  assert.equal(failure.side, 'base');
-  assert.equal(failure.step, 2);
-  assert.equal(failure.action, 'click');
-  assert.equal(failure.reason, 'STEP_FAILED');
-  assert.ok(failure.hint);
-  const mismatch = await run(
-    [{ name: 'partial', steps: [{ action: 'visible', selector: '.marker' }] }],
-    2,
-  );
-  assert.equal(mismatch.results[0].failure.side, 'head');
-  assert.equal(mismatch.results[0].failure.step, 1);
-  writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
-  const coverage = !process.argv[2] || process.argv.includes('coverage');
-  if (coverage) {
-    const unchecked = await run(
+  });
+  part('core', async ({ cwd, run }) => {
+    const plan = await run([member, guest], 1);
+    assert.deepEqual(
+      plan.results.map((x) => x.exitCode),
+      [1, 0],
+    );
+    for (const item of plan.results)
+      assert.ok(existsSync(path.join(cwd, 'runs', item.role, 'report.html')));
+    const current = path.join(cwd, 'runs/member/report.json');
+    const history = await promisify(execFile)(
+      process.execPath,
+      [cli, 'history', path.join(cwd, 'runs/guest/report.json'), current],
+      { cwd, timeout: 15000 },
+    );
+    assert.equal(JSON.parse(history.stdout).history[1].delta.newVisualChanges, 1);
+    await checkReportHttp(cli, current);
+    assert.equal((await run([guest, guest], 2)).exitCode, 2);
+    assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
+    const broken = await run(
       [
-        { name: 'unchecked', storageState: 'expired.json' },
         {
-          ...guest,
-          name: 'clicked',
-          steps: [...guest.steps, { action: 'click', selector: 'button' }],
+          name: 'broken',
+          steps: [
+            { action: 'visible', selector: '#guest' },
+            { action: 'click', selector: '[private-fixture' },
+          ],
         },
         guest,
       ],
-      1,
+      2,
     );
-    assert.deepEqual(
-      unchecked.results.map((item) => item.exitCode),
-      [0, 1, 0],
+    assert.equal(broken.results[1].exitCode, 0);
+    if (process.argv[2] && !process.argv.includes('diagnostics')) return;
+    const failure = broken.results[0].failure;
+    assert.equal(failure.side, 'base');
+    assert.equal(failure.step, 2);
+    assert.equal(failure.action, 'click');
+    assert.equal(failure.reason, 'STEP_FAILED');
+    assert.ok(failure.hint);
+    const mismatch = await run(
+      [{ name: 'partial', steps: [{ action: 'visible', selector: '.marker' }] }],
+      2,
     );
-    for (const { role, review } of unchecked.results.slice(0, 2)) {
-      assert.match(review.checks[0].captureWarnings?.join(' ') ?? '', /final visible step/i);
-      assert.doesNotMatch(review.nextSteps.join(' '), /no action needed/i);
-      for (const ext of ['json', 'html']) {
-        const file = path.join(cwd, 'runs', role, 'report.' + ext);
-        assert.match(readFileSync(file, 'utf8'), /final visible step/i);
+    assert.equal(mismatch.results[0].failure.side, 'head');
+    assert.equal(mismatch.results[0].failure.step, 1);
+    writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
+    const coverage = !process.argv[2] || process.argv.includes('coverage');
+    if (coverage) {
+      const unchecked = await run(
+        [
+          { name: 'unchecked', storageState: 'expired.json' },
+          {
+            ...guest,
+            name: 'clicked',
+            steps: [...guest.steps, { action: 'click', selector: 'button' }],
+          },
+          guest,
+        ],
+        1,
+      );
+      assert.deepEqual(
+        unchecked.results.map((item) => item.exitCode),
+        [0, 1, 0],
+      );
+      for (const { role, review } of unchecked.results.slice(0, 2)) {
+        assert.match(review.checks[0].captureWarnings?.join(' ') ?? '', /final visible step/i);
+        assert.doesNotMatch(review.nextSteps.join(' '), /no action needed/i);
+        for (const ext of ['json', 'html']) {
+          const file = path.join(cwd, 'runs', role, 'report.' + ext);
+          assert.match(readFileSync(file, 'utf8'), /final visible step/i);
+        }
       }
+      assert.doesNotMatch(JSON.stringify(unchecked.results[2]), /final visible step/i);
+      assert.doesNotMatch(JSON.stringify(plan.results[0]), /final visible step/i);
     }
-    assert.doesNotMatch(JSON.stringify(unchecked.results[2]), /final visible step/i);
-    assert.doesNotMatch(JSON.stringify(plan.results[0]), /final visible step/i);
-  }
-  const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
-  assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
-  assert.equal(expired.results[0].failure.step, 1);
-  assert.equal(expired.results[0].failure.side, 'base');
-  if (coverage) {
-    assert.match(expired.results[0].failure.hint, /test state/i);
-    assert.equal(expired.results[0].review, undefined);
-  }
+    const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
+    assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
+    assert.equal(expired.results[0].failure.step, 1);
+    assert.equal(expired.results[0].failure.side, 'base');
+    if (coverage) {
+      assert.match(expired.results[0].failure.hint, /test state/i);
+      assert.equal(expired.results[0].review, undefined);
+    }
+  });
+  await Promise.all(parts);
 });

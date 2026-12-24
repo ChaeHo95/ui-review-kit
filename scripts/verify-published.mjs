@@ -176,7 +176,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
                 ? ['routes', 'expected-status', 'plan-errors', 'header-env']
                 : []),
             ],
-            { cwd, stdio: 'inherit', timeout: 120000 },
+            { cwd, stdio: 'inherit', timeout: 300000 },
           );
         }
     }

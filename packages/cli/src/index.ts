@@ -168,7 +168,7 @@ export function formatTerminalSummary(
     const diffPct = `${(result.screenshots.diffRatio * 100).toFixed(2)}%`;
     const netRegressions = result.networkDiff.statusChanged.filter((c) => c.isRegression).length;
     lines.push(
-      `  ${result.route} [${result.viewport}] diff=${diffPct} layout=${result.newLayoutIssues.length} console=${result.newConsoleIssues.length} netReg=${netRegressions}`,
+      `  ${result.route} [${result.viewport}] diff=${diffPct} layout=${result.newLayoutIssues.length} console=${result.newConsoleIssues.filter(isCountedConsoleError).length} netReg=${netRegressions}`,
     );
     // One plain sentence says what the numbers mean for a check that has any pixel difference.
     const { summary: explanation } = result.screenshots;

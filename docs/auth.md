@@ -81,14 +81,14 @@ MEMBER_AUTH="Bearer $TEST_TOKEN" pnpm exec urk scenario scenario.json --out .ui-
 
 The plan holds the name of the variable, never the value. A plain `headers` field is not accepted. If the variable is unset or empty, or its value is not a valid header, the role exits with code 2 before the browser starts, and the error gives the name of the variable. The value stays out of the reports, the output and the error text. The browser sends the header with every request of that role, including requests to other origins, so use a short-lived test token. A plan can name any variable that the process can read. Review a plan from someone else before you run it, and check `base`, `head` and `headerEnv`. For `run_scenario`, set the variable in the environment of the MCP server.
 
-| Step      | Fields              | What it does                                                                      |
-| --------- | ------------------- | --------------------------------------------------------------------------------- |
-| `visible` | `selector`          | Waits until the element is visible.                                               |
-| `hidden`  | `selector`          | Waits until the element is hidden or absent.                                      |
-| `click`   | `selector`          | Clicks the element.                                                               |
-| `hover`   | `selector`          | Moves the pointer over the element, for a tooltip or a menu.                      |
-| `fill`    | `selector`, `value` | Types the value into a field. The value appears in no output.                     |
-| `press`   | `key`, `selector`   | Presses a key such as `Escape`, `Enter` or `Shift+Tab`. The selector is optional. |
+| Step      | Fields              | What it does                                                                                          |
+| --------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `visible` | `selector`          | Waits until the element is visible.                                                                   |
+| `hidden`  | `selector`          | Waits until the element is hidden or absent.                                                          |
+| `click`   | `selector`          | Clicks the element.                                                                                   |
+| `hover`   | `selector`          | Moves the pointer over the element, for a tooltip or a menu.                                          |
+| `fill`    | `selector`, `value` | Types the value into a field. No text output repeats it, but a screenshot shows what the field shows. |
+| `press`   | `key`, `selector`   | Presses a key such as `Escape`, `Enter` or `Shift+Tab`. The selector is optional.                     |
 
 To check a dialog, open it with `click`, confirm it with `visible`, then capture it open. To check that it closes, add `press` with `Escape` and a `hidden` step for the dialog. Use `hidden` for a control that a role must not see, such as an administrator button on a member screen. A step that waits for an element covered by an overlay stops with `TIMEOUT`. Close the overlay with an earlier step.
 

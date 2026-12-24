@@ -89,15 +89,15 @@ Then read `visual.summary` on a check: one or two plain sentences say what diffe
 
 Read the fields on the affected check. Start with the evidence that explains the visible failure.
 
-| Field                       | What to check                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `layout.horizontalOverflow` | Compare `scrollWidth` and `innerWidth`. Inspect the elements in `offendingSelectors`.                            |
-| `layout.brokenImages`       | Check the listed sources against the app's asset paths.                                                          |
-| `console`                   | Read the source, level and message. Check for page exceptions and hydration mismatches.                          |
-| `network.failed`            | In inspect mode, check fetch and XHR responses with status 400 or higher.                                        |
-| `network.regressions`       | In compare mode, check the method, pathname and both statuses. Review `responseKeysChanged` separately.          |
-| `visual`                    | Read `summary`, then `changeReasons`: `ratio`, `region` or `size`. Use `regions` and `verticalShift` for detail. |
-| `captureWarnings`           | The capture is incomplete or unstable. For content that changed between two captures, add a `mask` and rerun.    |
+| Field                       | What to check                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `layout.horizontalOverflow` | Read `details`, one sentence for each element in `offendingSelectors`. A dialog can overflow while both widths match. |
+| `layout.brokenImages`       | Check the listed sources against the app's asset paths.                                                               |
+| `console`                   | Read the source, level and message. Check for page exceptions and hydration mismatches.                               |
+| `network.failed`            | In inspect mode, check fetch and XHR responses with status 400 or higher.                                             |
+| `network.regressions`       | In compare mode, check the method, pathname and both statuses. Review `responseKeysChanged` separately.               |
+| `visual`                    | Read `summary`, then `changeReasons`: `ratio`, `region` or `size`. Use `regions` and `verticalShift` for detail.      |
+| `captureWarnings`           | The capture is incomplete or unstable. For content that changed between two captures, add a `mask` and rerun.         |
 
 An entry in `visual.colorChanges` such as `#2563eb` to `#1d4ed8` names a recolored area. Search the styles for the `head` color to find the edit.
 

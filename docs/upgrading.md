@@ -8,6 +8,8 @@ A comparison now counts [faint color changes](checks.md#faint-color-changes), su
 
 A comparison loads the base and head page of a check at the same time, which takes about half the time of loading them one after the other. Up to twice as many pages are open at once. Set `--concurrency 1` to load one page at a time. Scenarios still finish the base side before they start the head side.
 
+A page that still changes after its first capture is captured again until two captures in a row match, for up to about three seconds. Reports show such a page in its [final state](checks.md#screenshots), where they used to show the first capture with a warning. Pages that count up a number or fill a placeholder can therefore look different from an older report, and a page that never comes to rest takes longer. A mask over the moving part avoids the extra time.
+
 Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 
 ## Upgrade to 0.11.0

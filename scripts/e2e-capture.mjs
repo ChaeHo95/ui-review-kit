@@ -14,6 +14,7 @@ const {
   collectPageSnapshot,
   compareScreenshots,
   launchReviewBrowser,
+  pairCaptures,
   runInspect,
   runReview,
 } = await import(pathToFileURL(path.join(coreDir, 'dist/index.js')).href);
@@ -73,6 +74,12 @@ const PAGES = {
   '/reveal':
     '<body style="margin:0"><div style="height:3000px">top</div><div id="late" style="height:200px"></div>' +
     '<script>addEventListener("scroll",()=>{if(scrollY>1000)document.getElementById("late").style.background="rgb(255,0,0)"})</script></body>',
+  // A number counts up for 1.5 seconds. Then a placeholder becomes wide content with a masked part.
+  '/settles':
+    '<body style="margin:0;background:#fff"><h1 id="n" style="margin:0;height:60px">0</h1><div id="k" style="height:100px;background:#eee"></div>' +
+    '<script>const n=document.getElementById("n"),k=document.getElementById("k"),start=performance.now();requestAnimationFrame(function tick(now){const part=Math.min(1,(now-start)/1500);n.textContent=Math.round(12345*part);if(part<1)requestAnimationFrame(tick);' +
+    'else k.outerHTML=\'<div id="wide" style="width:1600px;height:300px;background:#036"></div><img loading="lazy" style="position:absolute;top:4000px;left:0" src="/red.png"><div class="ad" style="width:100px;height:50px;background:#0a0"></div>\'})</script></body>',
+  '/plain': '<body style="margin:0;background:#fff"></body>',
   // Use 256 distinct frames so two captures cannot land on the same alternating color.
   '/canvas':
     '<body style="margin:0"><canvas id="c" width="200" height="200" style="margin:100px"></canvas>' +
@@ -223,11 +230,14 @@ function startServer(variant) {
       request.socket.destroy();
       return;
     }
-    if (pathname === '/slow.png') {
-      setTimeout(() => {
-        response.writeHead(200, { 'content-type': 'image/png' });
-        response.end(redSquareBytes);
-      }, 1200);
+    if (pathname === '/slow.png' || pathname === '/red.png') {
+      setTimeout(
+        () => {
+          response.writeHead(200, { 'content-type': 'image/png' });
+          response.end(redSquareBytes);
+        },
+        pathname === '/slow.png' ? 1200 : 0,
+      );
       return;
     }
     if (pathname === '/clip.webm') {
@@ -355,7 +365,7 @@ try {
   assert.deepEqual(
     [
       coverage.captureWarnings.some((w) => w.includes('JSON')),
-      partial.captureWarnings.some((w) => w.includes('second capture')),
+      partial.captureWarnings.some((w) => w.includes('repeat capture failed')),
       incomplete,
     ],
     [true, true, ['/offline']],
@@ -575,6 +585,67 @@ try {
   assert.deepEqual(lateAt(walked), [255, 0, 0]);
   assert.deepEqual(walked.captureWarnings, []);
 
+  // A page that comes to rest is compared in its final state, without a warning. Layout findings
+  // and masks belong to that state too.
+  const settled = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/settles'],
+    viewports: [viewport],
+    mask: ['.ad'],
+  });
+  const settledCheck = settled.results[0];
+  assert.equal(settledCheck.captureWarnings, undefined);
+  assert.equal(settledCheck.screenshots.diffPixels, 0);
+  assert.equal(settledCheck.screenshots.ignoredPixels, 5000);
+  assert.deepEqual(
+    settledCheck.existingLayoutIssues.map((issue) => issue.selector),
+    ['div#wide'],
+  );
+  const settledShot = Buffer.from(settledCheck.screenshots.headDataUrl.split(',')[1], 'base64');
+  assert.deepEqual(pixelAt(settledShot, 700, 250).rgb, [0, 51, 102]);
+  assert.deepEqual(pixelAt(settledShot, 100, 4100).rgb, [255, 0, 0]);
+
+  // Base changes after its first capture and head after its second one. Alone, head would stop
+  // before its change. Together both sides go on until both are at rest.
+  const changesAfter = (count) => ({
+    newContext: async (settings) => {
+      const context = await browser.newContext(settings);
+      context.on('page', (page) => {
+        const screenshot = page.screenshot.bind(page);
+        let calls = 0;
+        page.screenshot = async (options) => {
+          const image = await screenshot(options);
+          calls += 1;
+          if (calls === count)
+            await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
+          return image;
+        };
+      });
+      return context;
+    },
+  });
+  const pair = pairCaptures();
+  const colorOf = async (count, options) => {
+    const snapshot = await collectPageSnapshot(
+      changesAfter(count),
+      `${origin}/plain`,
+      viewport,
+      15000,
+      options,
+    );
+    assert.deepEqual(snapshot.captureWarnings, []);
+    return pixelAt(snapshot.screenshot, 10, 10).rgb;
+  };
+  assert.deepEqual(await colorOf(2, {}), [255, 255, 255]);
+  assert.deepEqual(
+    await Promise.all([1, 2].map((count) => colorOf(count, { eitherMoved: pair.eitherMoved }))),
+    [
+      [0, 51, 102],
+      [0, 51, 102],
+    ],
+  );
+
   // A canvas that keeps drawing is reported with its position, and a mask silences it.
   const canvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000);
   assert.deepEqual(canvas.captureWarnings, [
@@ -770,5 +841,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: both sides at once, faint color steps, mask colors, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
+  'E2E capture checks passed: both sides at once, faint color steps, mask colors, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, pages that come to rest, moving canvas, unresponsive page.',
 );

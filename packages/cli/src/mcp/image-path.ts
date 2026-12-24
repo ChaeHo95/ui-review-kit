@@ -63,6 +63,23 @@ function isContainedSingleFile(parentDir: string, candidatePath: string): boolea
   );
 }
 
+/** Finds a route as it was given, percent-encoded as in an audit, or decoded. */
+function findSlug(
+  index: Record<string, string>,
+  route: string,
+  viewport: string,
+): string | undefined {
+  const spellings = [route];
+  for (const convert of [encodeURI, decodeURI]) {
+    try {
+      spellings.push(convert(route));
+    } catch {
+      // The route has a stray percent sign or half a surrogate pair.
+    }
+  }
+  return spellings.map((spelling) => index[imageKey(spelling, viewport)]).find(Boolean);
+}
+
 export function resolveVisualDiffImagePath(options: {
   cwd: string;
   outDir: string;
@@ -72,7 +89,7 @@ export function resolveVisualDiffImagePath(options: {
 }): { filePath: string; normalizedRoute: string; viewport: string } {
   const { cwd, outDir, route, viewport, kind } = options;
 
-  if (route.includes('..') || route.includes('\0') || route.includes('\\')) {
+  if (route.split(/[/?#]/).includes('..') || route.includes('\0') || route.includes('\\')) {
     throw new CliUsageError('Invalid "route": path traversal sequences are not allowed.');
   }
 
@@ -105,9 +122,11 @@ export function resolveVisualDiffImagePath(options: {
   const indexPath = path.join(realImagesDir, indexName);
   const indexed = existsSync(indexPath);
   const slug = indexed
-    ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(indexPath, 'utf8')))[
-        imageKey(normalizedRoute, trimmedViewport)
-      ]
+    ? findSlug(
+        z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(indexPath, 'utf8'))),
+        normalizedRoute,
+        trimmedViewport,
+      )
     : undefined;
   // The names of audit screenshots are numbers, so only the index can link one to a route.
   if (kind === 'audit' && !indexed) {

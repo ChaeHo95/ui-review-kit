@@ -353,6 +353,7 @@ describe('ui-review-kit CLI', () => {
       scrollWidth: 532,
       innerWidth: 375,
       offendingSelectors: ['div.promo-banner'],
+      details: [expect.stringContaining('532px')],
     });
     expect(pricingCheck?.layout.brokenImages).toEqual(['/missing-badge.png']);
     expect(pricingCheck?.console).toEqual([
@@ -770,6 +771,7 @@ describe('ui-review-kit CLI', () => {
       scrollWidth: 920,
       innerWidth: 768,
       offendingSelectors: ['div.wide'],
+      details: [expect.stringContaining('920px')],
     });
     expect(failPayload.checks[0]?.layout.brokenImages).toEqual(['/404.png']);
     expect(failPayload.checks[0]?.console).toEqual([

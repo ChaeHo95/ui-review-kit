@@ -544,6 +544,16 @@ describe('MCP server tools', () => {
 
       for (const args of [{ route: '/other' }, { viewport: 'desktop' }, { region: 0 }])
         expect((await call(args)).isError, JSON.stringify(args)).toBe(true);
+      // An audit stores the encoded address. Other checks store the route as it was given.
+      const encoded = '/%EA%B0%80%EA%B2%A9?q=%EA%B2%80%EC%83%89';
+      for (const stored of [encoded, '/\uac00\uaca9?q=\uac80\uc0c9', '/docs/v1..v2']) {
+        writeFileSync(index, JSON.stringify({ [imageKey(stored, 'mobile')]: 'audit-1' }));
+        for (const route of new Set([stored, decodeURI(stored), encodeURI(decodeURI(stored))]))
+          expect((await call({ route })).isError, `${stored} as ${route}`).toBeFalsy();
+      }
+      for (const route of ['../secret', '/a/../secret', '/..', '/a?b=/../c', '/a\\..\\b'])
+        expect((await call({ route })).payload.message, route).toContain('path traversal');
+
       for (const slug of ['../secret', 'linked', '/etc/hosts', '..']) {
         writeFileSync(index, JSON.stringify({ [key]: slug }));
         const refused = await call({});

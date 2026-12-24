@@ -575,6 +575,45 @@ it('says that a report with very large screenshots needs its images folder', () 
   for (const text of messages()) expect(text).toContain('images/');
 });
 
+it('explains a finding in the same way in every output', () => {
+  const white = paintPng(8, 8, () => WHITE);
+  const check = makeResult('/', white, white);
+  const issue = { source: 'console' as const, message: 'text', fingerprint: 'console:text' };
+  check.newConsoleIssues = [
+    { ...issue, level: 'warning' },
+    { ...issue, level: 'error' },
+  ];
+  // Content of a fixed dialog does not widen the page, so the two widths are equal.
+  const detail = 'Dialog content left edge (-80px) is outside the viewport width (375px)';
+  check.newLayoutIssues = [{ type: 'horizontal-overflow', selector: 'dialog', detail }];
+  const report = makeReport([check]);
+  expect(formatTerminalSummary(report, 'report.json', 'report.html')).toContain('console=1 ');
+  const paths = [{ base: 'base.png', head: 'head.png', diff: 'diff.png' }];
+  const summary = buildAgentJsonSummary(report, 'report.json', 'report.html', 1, paths);
+  expect(summary.checks[0]?.layout.horizontalOverflow).toMatchObject({
+    offendingSelectors: ['dialog'],
+    details: [detail],
+  });
+});
+
+it('asks for a fix when only the HTTP status is unexpected', () => {
+  const white = paintPng(8, 8, () => WHITE);
+  const paths = [{ base: 'base.png', head: 'head.png', diff: 'diff.png' }];
+  const steps = (status: Partial<ReviewReport['results'][number]>) =>
+    buildAgentJsonSummary(
+      makeReport([{ ...makeResult('/admin', white, white), ...status }]),
+      'report.json',
+      'report.html',
+      0,
+      paths,
+    ).nextSteps.join(' ');
+  expect(steps({ documentStatus: { expected: 403, base: 403, head: 403 } })).toBe(steps({}));
+  const wrong = steps({ documentStatus: { expected: 403, base: 403, head: 200 } });
+  expect(wrong).toContain('HTTP status of /admin [desktop]');
+  expect(wrong).toContain('rerun');
+  expect(wrong).not.toMatch(/passed its policy|No action needed/);
+});
+
 it('keeps the last comparison when a later PNG cannot be saved', () => {
   const dir = createTempDir();
   const a = paintPng(8, 8, () => WHITE);

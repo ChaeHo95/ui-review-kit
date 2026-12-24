@@ -44,6 +44,8 @@ export type AgentHorizontalOverflow = {
   scrollWidth: number;
   innerWidth: number;
   offendingSelectors: string[];
+  /** What was measured, one sentence for each entry of `offendingSelectors`. */
+  details?: string[];
 };
 
 export type AgentConsoleEntry = {
@@ -211,8 +213,17 @@ function coverageSteps(checks: (AgentCheckEvidence | AgentInspectCheck)[]): stri
 }
 
 /** Turns the evidence into ordered instructions, so a reader does not have to infer the workflow. */
-export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): string[] {
+export function buildNextSteps(
+  checks: AgentCheckEvidence[],
+  exitCode: 0 | 1,
+  wrongStatus: Array<{ route: string; viewport: string }> = [],
+): string[] {
   const steps = coverageSteps(checks);
+  if (wrongStatus.length > 0) {
+    steps.push(
+      `Check the HTTP status of ${listChecks(wrongStatus)}. A build did not answer with the expected one.`,
+    );
+  }
   const failed = checks.filter((check) => check.status === 'fail');
   if (failed.length > 0) {
     steps.push(
@@ -246,11 +257,11 @@ export function buildNextSteps(checks: AgentCheckEvidence[], exitCode: 0 | 1): s
     return ['No action needed: no check has a regression or a visual change.'];
   }
   steps.push(
-    exitCode === 0
+    exitCode === 0 && wrongStatus.length === 0
       ? visual.length
         ? 'The run passed its policy (exit code 0). Visual changes still need a decision: intended or not.'
         : 'The run passed its policy (exit code 0).'
-      : failed.length > 0
+      : failed.length > 0 || wrongStatus.length > 0
         ? 'After the fix, rerun the same check in a fresh output directory. Exit code 0 means the policy passed.'
         : 'Visual policy failed (exit 1). After a fix, rerun in a fresh output directory. Ask a person to approve intended changes.',
   );
@@ -292,6 +303,7 @@ function parseOverflowMetrics(
     scrollWidth,
     innerWidth,
     offendingSelectors,
+    details: overflowIssues.map((issue) => issue.detail),
   };
 }
 
@@ -402,7 +414,14 @@ export function buildAgentJsonSummary(
     reportHtmlPath,
     ...(markdownSummaryPath !== undefined ? { markdownSummaryPath } : {}),
     nextSteps: [
-      ...buildNextSteps(checks, exitCode),
+      ...buildNextSteps(
+        checks,
+        exitCode,
+        report.results.filter(
+          ({ documentStatus: status }) =>
+            status && (status.base !== status.expected || status.head !== status.expected),
+        ),
+      ),
       ...(embedsImages(report)
         ? []
         : [

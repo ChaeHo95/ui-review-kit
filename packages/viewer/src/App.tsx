@@ -50,8 +50,8 @@ const SHORTCUTS_STORAGE_KEY = 'ui-review-kit:shortcuts';
 export function getInjectedReport(): ViewerReport | undefined {
   const report = typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
   // An unchanged check has one screenshot in the page. The payload is not validated yet.
-  const results: Array<ReviewReport['results'][number] | null> = report?.results ?? [];
-  for (const result of results) {
+  const results: Array<ReviewReport['results'][number] | null> | undefined = report?.results;
+  for (const result of Array.isArray(results) ? results : []) {
     const screenshots = result?.screenshots;
     if (screenshots) screenshots.headDataUrl ??= screenshots.baseDataUrl;
   }

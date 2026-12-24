@@ -1,3 +1,4 @@
+import { validateHeaderName, validateHeaderValue } from 'node:http';
 import path from 'node:path';
 import {
   existsSync,
@@ -24,6 +25,7 @@ import {
 import type { AxeBuilder } from '@axe-core/playwright';
 import type { CliIo } from './index.js';
 import { readConfigColorScheme } from './config.js';
+import { parseHeaderEntry } from './cli-args/validators.js';
 import { parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit } from './render-audit.js';
 
@@ -56,6 +58,7 @@ export const manualChecks = [
 const hints = {
   options:
     'Check audit options. Use one URL, --fail-on none or accessibility and --color-scheme light or dark.',
+  header: 'Check --header. Use --header "Name:Value" and repeat it for more headers.',
   config: 'Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".',
   url: 'Provide an HTTP or HTTPS URL without credentials.',
   viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
@@ -72,6 +75,18 @@ type Progress = { step: keyof typeof hints };
 /** Says what is wrong with a saved sign-in state without naming the file. */
 export function storageStateAdvice(error: StorageStateError) {
   return `Storage state file ${error.problem}. Save the signed-in state again with Playwright storageState() and pass that file.`;
+}
+/** Reads the repeated --header values. The last value wins for a repeated name. */
+function readHeaders(entries: string[] | undefined): Record<string, string> | undefined {
+  if (!entries) return undefined;
+  const headers: Record<string, string> = {};
+  for (const entry of entries) {
+    const { name, value } = parseHeaderEntry(entry);
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+    headers[name] = value;
+  }
+  return headers;
 }
 function verifyDestination(url: string, target: URL) {
   const actual = new URL(url);
@@ -90,6 +105,7 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
       out: { type: 'string', default: '.ui-review-kit' },
       viewports: { type: 'string' },
       'storage-state': { type: 'string' },
+      header: { type: 'string', multiple: true },
       'fail-on': { type: 'string', default: 'none' },
       'color-scheme': { type: 'string' },
       json: { type: 'boolean' },
@@ -104,6 +120,8 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
     throw Error('Invalid options');
   const cliColorScheme =
     values['color-scheme'] === undefined ? undefined : parseColorScheme(values['color-scheme']);
+  progress.step = 'header';
+  const headers = readHeaders(values.header);
   progress.step = 'config';
   const colorScheme = cliColorScheme ?? readConfigColorScheme(cwd);
   progress.step = 'url';
@@ -144,6 +162,7 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
       progress,
       colorScheme,
       expired,
+      headers,
     );
     progress.step = 'output';
     return { report, text: publishAudit(report, stage) };
@@ -161,6 +180,7 @@ async function collectAudit(
   progress: Progress,
   colorScheme?: 'light' | 'dark',
   expired?: string,
+  headers?: Record<string, string>,
 ) {
   progress.step = 'browser';
   const { AxeBuilder } = await import('@axe-core/playwright');
@@ -173,6 +193,7 @@ async function collectAudit(
         viewport: { width: viewport.width, height: viewport.height },
         storageState,
         ...(colorScheme ? { colorScheme } : {}),
+        ...(headers ? { extraHTTPHeaders: headers } : {}),
       });
       try {
         const page = await context.newPage();

@@ -77,6 +77,16 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       );
       return;
     }
+    if (req.url === '/token') {
+      const signedIn =
+        req.headers['x-preview'] === 'second' &&
+        req.headers.authorization === 'Bearer private-fixture:1';
+      res.statusCode = signedIn ? 200 : 401;
+      res.end(
+        '<!doctype html><html lang="en"><title>Token</title><main><h1>Signed in</h1></main></html>',
+      );
+      return;
+    }
     if (req.url === '/denied' || (req.url === '/partial' && ++attempts === 2)) res.statusCode = 403;
     if (req.url === '/hidden-copy') {
       res.end(
@@ -360,6 +370,24 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     } finally {
       rmSync(config, { force: true });
     }
+  }
+  if (!process.argv[2] || process.argv.includes('header')) {
+    // Headers reach the page on every viewport. Their values stay out of every output.
+    const token = ['--header', 'Authorization: Bearer private-fixture:1'];
+    const preview = ['--header', 'X-Preview:first', '--header', 'X-Preview:second'];
+    assert.match((await invoke('/token', [], 2)).error, /HTTP/);
+    const signedIn = await invoke('/token', [...token, ...preview], 0);
+    assert.equal(signedIn.checks.length, 2);
+    for (const file of [signedIn.reportHtmlPath, signedIn.reportJsonPath])
+      assert.doesNotMatch(readFileSync(file, 'utf8'), /private-fixture|X-Preview|Authorization/);
+    for (const value of [
+      'private-fixture',
+      ':private-fixture',
+      'Bad Name:private-fixture',
+      'X-Test:private-fixture\nX-Other:1',
+      'X-Test:private-fixture\u0001',
+    ])
+      assert.match((await invoke('/token', ['--header', value], 2)).error, /--header "Name:Value"/);
   }
   await invoke('/denied', [], 2);
   await invoke('/', ['--fail-on', 'wrong'], 2);

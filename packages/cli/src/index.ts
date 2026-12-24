@@ -45,7 +45,7 @@ export function formatHelp(): string {
     '       ui-review-kit --base-ref <ref> --serve-cmd <cmd> [options]',
     '       ui-review-kit audit <url> [--out DIR] [--viewports LIST] [--storage-state FILE]',
     '                           [--fail-on none|accessibility] [--color-scheme light|dark]',
-    '                           [--json]',
+    '                           [--header NAME:VALUE] [--json]',
     '       ui-review-kit inspect <url> [options]',
     '       ui-review-kit scenario FILE --out DIR [--color-scheme light|dark]',
     '       ui-review-kit history OLD.json NEW.json [MORE.json...]',

@@ -1,6 +1,11 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import { normalizeRoute, parseViewportSpec, type ViewportPreset } from '@ui-review-kit/core';
+import {
+  normalizeRoute,
+  parseViewportSpec,
+  quoteValue,
+  type ViewportPreset,
+} from '@ui-review-kit/core';
 import { addViewport, type FailOnMode, type InspectFailOnMode } from '../config.js';
 import {
   FILE_PATH_RULE,
@@ -110,7 +115,7 @@ export function parseFailOn(raw: string): FailOnMode {
   const normalized = raw.trim().toLowerCase();
   if (!VALID_FAIL_ON.has(normalized as FailOnMode)) {
     throw new CliUsageError(
-      `Invalid --fail-on mode "${raw}". Allowed values are "none", "regressions", or "visual".`,
+      `Invalid --fail-on mode${quoteValue(raw)}. Allowed values are "none", "regressions", or "visual".`,
     );
   }
   return normalized as FailOnMode;
@@ -120,7 +125,7 @@ export function parseInspectFailOn(raw: string): InspectFailOnMode {
   const normalized = raw.trim().toLowerCase();
   if (!VALID_INSPECT_FAIL_ON.has(normalized as InspectFailOnMode)) {
     throw new CliUsageError(
-      `Invalid --fail-on mode "${raw}" for inspect. Allowed values are "none" or "regressions".`,
+      `Invalid --fail-on mode${quoteValue(raw)} for inspect. Allowed values are "none" or "regressions".`,
     );
   }
   return normalized as InspectFailOnMode;
@@ -133,11 +138,15 @@ export function parsePositiveInt(
   const trimmed = raw.trim();
   const unit = flag === '--timeout' || flag === '--ready-timeout' ? ' in ms' : '';
   if (!/^\d+$/.test(trimmed)) {
-    throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
+    throw new CliUsageError(
+      `Invalid ${flag} value${quoteValue(raw)}. Provide a positive integer${unit}.`,
+    );
   }
   const parsed = Number.parseInt(trimmed, 10);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new CliUsageError(`Invalid ${flag} value "${raw}". Provide a positive integer${unit}.`);
+    throw new CliUsageError(
+      `Invalid ${flag} value${quoteValue(raw)}. Provide a positive integer${unit}.`,
+    );
   }
   return parsed;
 }

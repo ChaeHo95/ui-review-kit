@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   DEFAULT_TIMEOUT_MS,
   VIEWPORT_PRESETS,
+  quoteValue,
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
@@ -207,7 +208,7 @@ export function parseCompareArgs(
         const raw = readValue();
         if (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(Number.parseInt(raw.trim(), 10))) {
           throw new CliUsageError(
-            `Invalid --visual-min-region-pixels value "${raw}". Provide a non-negative integer.`,
+            `Invalid --visual-min-region-pixels value${quoteValue(raw)}. Provide a non-negative integer.`,
           );
         }
         cliVisualMinRegionPixels = Number.parseInt(raw.trim(), 10);

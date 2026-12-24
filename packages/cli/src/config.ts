@@ -6,7 +6,7 @@ import {
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
-import { jsonErrorPosition } from './agent-files.js';
+import { jsonErrorPosition, parseJsonFile } from './agent-files.js';
 import {
   FILE_PATH_RULE,
   HEADER_KEY_RULE,
@@ -330,8 +330,17 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   const record = raw as Record<string, unknown>;
   const unknownKeys = Object.keys(record).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
   if (unknownKeys.length > 0) {
+    // A header at the top of the file is a key that holds its value.
+    const names = unknownKeys.filter((key) => /^[$a-z][a-z_-]{0,39}$/i.test(key));
+    const others = unknownKeys.length - names.length;
+    if (others > 0)
+      names.push(
+        others === 1
+          ? '1 key that is not an option name'
+          : `${others} keys that are not option names`,
+      );
     throw new ConfigError(
-      `Invalid config file "${filePath}": unknown option(s): ${unknownKeys.join(', ')}. Allowed options are: ${[...ALLOWED_CONFIG_KEYS].join(', ')}.`,
+      `Invalid config file "${filePath}": unknown option(s): ${names.join(', ')}. Allowed options are: ${[...ALLOWED_CONFIG_KEYS].join(', ')}.`,
     );
   }
 
@@ -464,7 +473,7 @@ export function loadConfigFile(filePath: string): LoadedConfig {
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonFile(rawText);
   } catch (error) {
     throw invalidJson(filePath, error);
   }
@@ -487,7 +496,7 @@ export function readConfigColorScheme(cwd: string): 'light' | 'dark' | undefined
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    parsed = parseJsonFile(readFileSync(filePath, 'utf8'));
   } catch (error) {
     throw invalidJson(filePath, error);
   }

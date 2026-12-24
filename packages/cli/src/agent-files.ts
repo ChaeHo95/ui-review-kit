@@ -20,6 +20,11 @@ export function guideVersion(guide: string): string | undefined {
   return /This guide matches version (\d+\.\d+\.\d+)\./.exec(guide)?.[1];
 }
 
+/** Parses a file that a person edits. Some editors put a byte order mark at its start. */
+export function parseJsonFile(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ''));
+}
+
 /** Says where a JSON text breaks. The parser message can quote the text, so it is not used. */
 export function jsonErrorPosition(error: unknown): string {
   const match = /\(line (\d+) column (\d+)\)$/.exec(error instanceof Error ? error.message : '');

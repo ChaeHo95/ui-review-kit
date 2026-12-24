@@ -56,7 +56,10 @@ describe('URL validation and route normalization', () => {
     expect(validateTargetUrl('http://localhost:3000', 'base')).toBe('http://localhost:3000/');
     expect(validateTargetUrl('https://example.com/app', 'head')).toBe('https://example.com/app');
     expect(() => validateTargetUrl('file:///etc/passwd', 'base')).toThrow(/Unsupported protocol/);
-    expect(() => validateTargetUrl('javascript:alert(1)', 'head')).toThrow(/Unsupported protocol/);
+    // The part before the colon can also be a user name, so the text does not name it.
+    expect(() => validateTargetUrl('javascript:alert(1)', 'head')).toThrow(
+      'Invalid head URL. Provide a full http:// or https:// URL.',
+    );
     expect(() => validateTargetUrl('not-a-url', 'base')).toThrow(/Invalid base URL/);
   });
 

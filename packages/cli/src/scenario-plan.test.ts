@@ -33,6 +33,11 @@ describe('loadScenarioPlan', () => {
     expect(result).toMatchObject({ ok: true, plan: { routes: ['/a'], viewports: ['desktop'] } });
   });
 
+  it('accepts a byte order mark at the start of the file', () => {
+    const plan = JSON.stringify({ ...urls, roles: [{ name: 'guest' }] });
+    expect(load(`\uFEFF${plan}`).ok).toBe(true);
+  });
+
   it('says whether the file is missing or cannot be read', () => {
     expect(messageOf(loadScenarioPlan(path.join(dir, 'missing.json')))).toMatch(/does not exist/);
     mkdirSync(path.join(dir, 'folder'));

@@ -102,6 +102,32 @@ describe('errors about wrong input', () => {
   });
 
   it.each([
+    ['--timeout', 'Invalid --timeout value. Provide a positive integer in ms.'],
+    ['--ready-timeout', 'Invalid --ready-timeout value. Provide a positive integer in ms.'],
+    ['--concurrency', 'Invalid --concurrency value. Provide a positive integer.'],
+    ['--max-routes', 'Invalid --max-routes value. Provide a positive integer.'],
+    [
+      '--visual-min-region-pixels',
+      'Invalid --visual-min-region-pixels value. Provide a non-negative integer.',
+    ],
+    ['--fail-on', 'Invalid --fail-on mode. Allowed values are "none", "regressions", or "visual".'],
+    ['--viewports', 'Invalid viewport. Use "desktop", "mobile", '],
+  ])('repeat a wrong value of %s only when it is a short word or number', (flag, expected) => {
+    const errorOf = (value: string) =>
+      messageOf(() => parseCliArgs([...urls, flag, value], { cwd: dir }));
+    for (const secret of ['s3cr3t-v4lue', 'Bearer x', 'a'.repeat(40), '1'.repeat(17)])
+      expect(errorOf(secret)).toContain(expected);
+    for (const slip of ['tablets', '30s', '1.5px', 'phone:390x', 'iphone-14'])
+      expect(errorOf(slip)).toContain(` "${slip}".`);
+  });
+
+  it.each([
+    [`http://member:${SECRET}`, 'Invalid base URL. Provide a full'],
+    [`https://${SECRET}:x-oauth-basic`, 'Invalid base URL. Provide a full'],
+    [`member:${SECRET}`, 'Invalid base URL. Provide a full'],
+    ['http://localhost:99999/a', 'Invalid base URL "http://localhost:99999/a". Provide a full'],
+    ['http://[::1]:99999', 'Invalid base URL "http://[::1]:99999". Provide a full'],
+    ['file:///tmp/a.html', 'Unsupported protocol "file:" for base URL "file:///tmp/a.html".'],
     [withLogin('localhost:3000').slice('http://'.length), 'base URL "localhost:3000"'],
     [
       withLogin('localhost/a').replace(`${SECRET}@`, `x/${SECRET}#1@`),
@@ -140,6 +166,15 @@ describe('errors about wrong input', () => {
     );
     expect(errorOf(JSON.stringify({ storageState: state }))).toBe(
       'Invalid config file "FILE": "storageState" takes the path of a file, not its content.',
+    );
+    expect(errorOf(JSON.stringify({ [`Authorization: Bearer ${SECRET}`]: '' }))).toMatch(
+      /unknown option\(s\): 1 key that is not an option name\. Allowed options are: /,
+    );
+    expect(
+      errorOf(JSON.stringify({ [`X-Token: ${SECRET}`]: '', fail_on: '', [`a ${SECRET}`]: '' })),
+    ).toMatch(/unknown option\(s\): fail_on, 2 keys that are not option names\. /);
+    expect(errorOf(JSON.stringify({ base: `http://member:${SECRET}` }))).toBe(
+      'Invalid config file "FILE": Invalid base URL. Provide a full http:// or https:// URL.',
     );
   });
 

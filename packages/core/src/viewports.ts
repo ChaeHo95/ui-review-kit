@@ -1,3 +1,4 @@
+import { quoteValue } from './quote-value.js';
 import type { BuiltInViewportName, ViewportPreset } from './types.js';
 
 export const VIEWPORT_PRESETS: Record<BuiltInViewportName, ViewportPreset> = {
@@ -18,7 +19,7 @@ function parseDimension(raw: string, label: string, spec: string): number {
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_VIEWPORT_DIMENSION) {
     throw new Error(
-      `Invalid viewport ${label} in "${spec}". Provide an integer between 1 and ${MAX_VIEWPORT_DIMENSION}.`,
+      `Invalid viewport ${label}${quoteValue(spec)}. Provide an integer between 1 and ${MAX_VIEWPORT_DIMENSION}.`,
     );
   }
   return parsed;
@@ -51,6 +52,6 @@ export function parseViewportSpec(raw: string): ViewportPreset {
   }
 
   throw new Error(
-    `Invalid viewport "${raw}". Use "desktop", "mobile", "<width>x<height>", or "<name>:<width>x<height>" (for example "1280x800" or "tablet:768x1024").`,
+    `Invalid viewport${quoteValue(raw)}. Use "desktop", "mobile", "<width>x<height>", or "<name>:<width>x<height>" (for example "1280x800" or "tablet:768x1024").`,
   );
 }

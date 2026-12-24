@@ -19,7 +19,7 @@ Check `captureWarnings` and the screenshot even when the policy passes. After a 
 
 ## Keep credentials out of reports
 
-A target URL can carry a user name and password, in the form `http://USER:PASSWORD@HOST`. The browser signs in to that origin with them. Reports, image names, error messages and tool responses show the address without them. Values from `--header` and the contents of a `--storage-state` file stay out of every output as well. An error about a wrong argument or config file names the flag or field and not its value, so a header without quotes does not end up in a CI log. The `audit` command does not accept a URL with credentials.
+A target URL can carry a user name and password, in the form `http://USER:PASSWORD@HOST`. The browser signs in to that origin with them. Reports, image names, error messages and tool responses show the address without them. Values from `--header` and the contents of a `--storage-state` file stay out of every output as well. An error about a wrong argument or config file names the flag or field. It repeats the value only when that is an address without its sign-in, the path of a file, or a short word or number such as `tablet` or `30s`. A header without quotes therefore does not end up in a CI log. The `audit` command does not accept a URL with credentials.
 
 Reports copy console messages and route query strings as the page and the command wrote them. Keep secrets out of both.
 

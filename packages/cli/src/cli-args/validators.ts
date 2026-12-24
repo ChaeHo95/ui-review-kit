@@ -19,6 +19,14 @@ export function requireValue(
   return { value, nextIndex: index + 1 };
 }
 
+export function parsePath(raw: string, flag: string): string {
+  try {
+    return normalizeRoute(raw);
+  } catch (error) {
+    throw new CliUsageError(`Flag "${flag}": ${(error as Error).message}`, { cause: error });
+  }
+}
+
 export function parseRoutes(raw: string): string[] {
   const parts = raw
     .split(',')
@@ -27,7 +35,7 @@ export function parseRoutes(raw: string): string[] {
   if (parts.length === 0) {
     throw new CliUsageError('Flag "--routes" must include at least one route.');
   }
-  return [...new Set(parts.map(normalizeRoute))];
+  return [...new Set(parts.map((part) => parsePath(part, '--routes')))];
 }
 
 export function parseViewports(raw: string): ViewportPreset[] {

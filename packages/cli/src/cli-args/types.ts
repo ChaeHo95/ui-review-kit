@@ -5,7 +5,8 @@ export type ParsedRunArgs = {
   kind: 'run';
   baseUrl: string;
   headUrl: string;
-  routes: string[];
+  /** Without it, the URLs name the page. */
+  routes?: string[];
   crawl?: boolean;
   scrollPage?: boolean;
   colorScheme?: 'light' | 'dark';
@@ -53,7 +54,8 @@ export type ParsedGitRefArgs = {
 export type ParsedInspectArgs = {
   kind: 'inspect';
   url: string;
-  routes: string[];
+  /** Without it, the URL names the page. */
+  routes?: string[];
   crawl?: boolean;
   scrollPage?: boolean;
   colorScheme?: 'light' | 'dark';

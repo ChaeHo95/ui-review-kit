@@ -4,6 +4,14 @@ import { normalizeRoute, parseViewportSpec, type ViewportPreset } from '@ui-revi
 import { CliUsageError } from '../cli-args/types.js';
 import { addViewport } from '../config.js';
 
+export function parseMcpPath(raw: string, field: string): string {
+  try {
+    return normalizeRoute(raw);
+  } catch (error) {
+    throw new CliUsageError(`"${field}": ${(error as Error).message}`, { cause: error });
+  }
+}
+
 export function parseMcpRoutes(routes?: string[]): string[] | undefined {
   if (routes === undefined) {
     return undefined;
@@ -17,7 +25,7 @@ export function parseMcpRoutes(routes?: string[]): string[] | undefined {
     if (item.trim().length === 0) {
       throw new CliUsageError('Each route must be a non-empty string.');
     }
-    const route = normalizeRoute(item);
+    const route = parseMcpPath(item, 'routes');
     if (!seen.has(route)) {
       seen.add(route);
       normalized.push(route);

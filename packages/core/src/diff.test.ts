@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeRoute,
+  planRoutes,
   resolveRouteUrl,
   splitUrlCredentials,
   validateTargetUrl,
@@ -107,6 +108,55 @@ describe('URL validation and route normalization', () => {
     expect(normalizeRoute('/pricing')).toBe('/pricing');
     expect(resolveRouteUrl('http://localhost:3000', 'pricing')).toBe(
       'http://localhost:3000/pricing',
+    );
+  });
+
+  it.each([
+    ['http://h/pr-1/', '/pricing', 'http://h/pr-1/pricing'],
+    ['http://h/pr-1', '/pricing?plan=pro#top', 'http://h/pr-1/pricing?plan=pro#top'],
+    ['http://h/pr-1/', '#/settings', 'http://h/pr-1/#/settings'],
+    // The route "/" is the target as it was given.
+    ['http://h/pr-1/', '/', 'http://h/pr-1/'],
+    ['http://h/pricing?plan=pro', '/', 'http://h/pricing?plan=pro'],
+    // A route that already starts with the path of the target is not put below it again.
+    ['http://h/app/', '/app/settings', 'http://h/app/settings'],
+    ['http://h/pricing', '/pricing?plan=pro', 'http://h/pricing?plan=pro'],
+    ['http://h/%EA%B0%80/', '/가/b', 'http://h/%EA%B0%80/b'],
+    ['http://h/app', '/apple', 'http://h/app/apple'],
+    // A route never leads to another host.
+    ['http://h/', '//other.example/x', 'http://h//other.example/x'],
+    ['http://h/', '/\\\\other.example', 'http://h///other.example'],
+  ])('opens %s with the route %s at %s', (target, route, expected) => {
+    expect(resolveRouteUrl(target, route)).toBe(expected);
+  });
+
+  it('keeps the sign-in of a target on its routes', () => {
+    expect(resolveRouteUrl(signedIn('member:pw', 'h/pr-1/'), '/pricing')).toBe(
+      signedIn('member:pw', 'h/pr-1/pricing'),
+    );
+  });
+
+  it('takes the page from the targets when no route is listed', () => {
+    const plan = (targets: string[], listed?: string[]) => {
+      const { routes, siteOf } = planRoutes(targets, listed);
+      return [routes, targets.map(siteOf)];
+    };
+    expect(plan(['http://a', 'http://b/'])).toEqual([['/'], ['http://a/', 'http://b/']]);
+    expect(plan(['http://a/pricing?plan=pro'])).toEqual([['/pricing?plan=pro'], ['http://a/']]);
+    expect(plan(['http://a/app/#/x', 'http://b/app/#/x'], [])).toEqual([
+      ['/app/#/x'],
+      ['http://a/', 'http://b/'],
+    ]);
+    // Two previews on one host differ only in their path.
+    const previews = ['http://h/pr-1/', 'http://h/pr-2/'];
+    expect(plan(previews)).toEqual([['/'], previews]);
+    expect(plan(previews, ['pricing', '/'])).toEqual([['/pricing', '/'], previews]);
+    expect(plan(['http://a/app'], ['/settings'])).toEqual([['/settings'], ['http://a/app']]);
+  });
+
+  it('refuses a full address as a route without repeating it', () => {
+    expect(() => normalizeRoute(signedIn('member:hidden-value', 'example.com/pricing'))).toThrow(
+      /^Use a path such as "\/pricing", not a full address\.$/,
     );
   });
 });

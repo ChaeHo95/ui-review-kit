@@ -2,12 +2,7 @@ import { CHECK_TOOL, COMMAND_CHECK_TOOL } from './annotations.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import {
-  DEFAULT_CONCURRENCY,
-  DEFAULT_TIMEOUT_MS,
-  normalizeRoute,
-  validateTargetUrl,
-} from '@ui-review-kit/core';
+import { DEFAULT_CONCURRENCY, DEFAULT_TIMEOUT_MS, validateTargetUrl } from '@ui-review-kit/core';
 import { CliUsageError } from '../cli-args/types.js';
 import type { FailOnMode } from '../config.js';
 import {
@@ -21,6 +16,7 @@ import { writeReportImages } from '../write-images.js';
 import { DEFAULT_OUT_DIR, type McpToolContext } from './context.js';
 import { toMcpErrorResult } from './errors.js';
 import {
+  parseMcpPath,
   parseMcpRoutes,
   parseMcpViewports,
   validateMcpHeaders,
@@ -179,7 +175,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
         const failOn: FailOnMode = args.failOn ?? 'regressions';
         const outDir = path.resolve(targetCwd, args.out ?? DEFAULT_OUT_DIR);
         release = reserveOutput(outDir);
-        const readyPath = normalizeRoute(args.readyPath ?? DEFAULT_READY_PATH);
+        const readyPath = parseMcpPath(args.readyPath ?? DEFAULT_READY_PATH, 'readyPath');
         const readyTimeoutMs = args.readyTimeout ?? DEFAULT_READY_TIMEOUT_MS;
         const templateHtml = loadViewerTemplate(deps.templatePath);
 

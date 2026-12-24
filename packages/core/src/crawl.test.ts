@@ -83,3 +83,20 @@ it('keeps the original seed and spends the route budget on distinct paths', asyn
     }),
   ).toEqual(['/docs/', '/pricing']);
 });
+
+it('counts a seed as one page however its address is written', async () => {
+  expect(
+    await discoverRoutes('http://localhost/pr-2/', {
+      seedRoutes: [
+        '/',
+        '/pr-2',
+        '/가격',
+        '/%EA%B0%80%EA%B2%A9/',
+        '/pr-2/pricing',
+        '/pricing',
+        '/x',
+      ],
+      maxRoutes: 4,
+    }),
+  ).toEqual(['/', '/가격', '/pr-2/pricing', '/x']);
+});

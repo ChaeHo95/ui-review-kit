@@ -165,12 +165,71 @@ export function normalizeRoute(route: string): string {
   if (!trimmed) {
     return '/';
   }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    // The address can hold a password, so the error does not repeat it.
+    throw new Error('Use a path such as "/pricing", not a full address.');
+  }
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 }
 
-export function resolveRouteUrl(baseUrl: string, route: string): string {
+/** The path of a target without its last slash, such as "/pr-1" for a preview in that folder. */
+export function targetFolder(targetUrl: string): string {
+  return new URL(targetUrl).pathname.replace(/\/+$/, '');
+}
+
+function isInFolder(pathname: string, folder: string): boolean {
+  return pathname === folder || pathname.startsWith(`${folder}/`);
+}
+
+/**
+ * The address of a route. The path of the target comes first, unless the route already starts with
+ * it. The route "/" is the target as it was given.
+ */
+export function resolveRouteUrl(targetUrl: string, route: string): string {
+  const url = new URL(targetUrl);
   const normalized = normalizeRoute(route);
-  return new URL(normalized, baseUrl).toString();
+  if (normalized !== '/') {
+    const folder = targetFolder(targetUrl);
+    // Parsed on a host of its own, so a route such as "//example.com" cannot lead to another one.
+    const { pathname, search, hash } = new URL(`http://route${normalized}`);
+    url.pathname = isInFolder(pathname, folder) ? pathname : folder + pathname;
+    url.search = search;
+    url.hash = hash;
+  }
+  return url.toString();
+}
+
+/** The route that opens a path of the site, or undefined when the path is outside of the folder. */
+export function routeInFolder(pathname: string, folder: string): string | undefined {
+  if (pathname === folder) return '/';
+  if (!isInFolder(pathname, folder)) return undefined;
+  const route = pathname.slice(folder.length);
+  // Below "/docs", "/docs/docs/intro" keeps its full path. "/docs/intro" is another page.
+  return isInFolder(route, folder) ? pathname : route;
+}
+
+/**
+ * Without listed routes, the targets name the page. When all of them name the same one, it is the
+ * route and the sites are compared from their root. Otherwise the path of each target is the folder
+ * that its routes are in, as for two previews on one host.
+ */
+export function planRoutes(
+  targetUrls: string[],
+  listed?: string[],
+): { routes: string[]; siteOf: (targetUrl: string) => string } {
+  const pages = new Set(
+    targetUrls.map((targetUrl) => {
+      const { pathname, search, hash } = new URL(targetUrl);
+      return pathname + search + hash;
+    }),
+  );
+  if (listed?.length || pages.size > 1) {
+    return {
+      routes: listed?.length ? listed.map(normalizeRoute) : ['/'],
+      siteOf: (targetUrl) => targetUrl,
+    };
+  }
+  return { routes: [...pages], siteOf: (targetUrl) => new URL('/', targetUrl).toString() };
 }
 
 export function chromiumInstallCommand(): string {
@@ -861,6 +920,10 @@ export async function collectPageSnapshot(
     } else if (documentStatus === 401 || documentStatus === 403) {
       captureWarnings.push(
         `The main document returned HTTP ${documentStatus}. Confirm the expected access for this role before you accept the result.`,
+      );
+    } else if (documentStatus !== undefined && documentStatus >= 400) {
+      captureWarnings.push(
+        `The main document returned HTTP ${documentStatus}. Check the address and the server before you accept the result.`,
       );
     }
     // A redirect can put both builds on the same sign-in screen. Keep its destination private.

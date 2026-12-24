@@ -81,7 +81,7 @@ export function formatHelp(): string {
     '  --ready-path <path>      HTTP path polled until local servers respond 2xx-4xx (default: /)',
     '  --ready-timeout <ms>     Local server startup timeout in ms (default: 30000)',
     '  --url <url>              Target URL for the inspect subcommand',
-    '  --routes <list>          Comma-separated routes (default: /)',
+    '  --routes <list>          Comma-separated paths below the URL (default: the page that the URL names)',
     '  --crawl                  Discover same-origin links automatically starting from --routes',
     '  --no-crawl               Check only the listed routes, even if config enables crawling',
     '  --max-routes <n>         Maximum routes to collect when --crawl is enabled (default: 10)',
@@ -353,7 +353,7 @@ export async function runCli(
       const executeInspect = io.runInspectFn ?? runInspect;
       const report = await executeInspect({
         url: parsed.url,
-        routes: parsed.routes,
+        ...(parsed.routes !== undefined ? { routes: parsed.routes } : {}),
         ...(parsed.crawl ? { crawl: true } : {}),
         ...(parsed.scrollPage ? { scrollPage: true } : {}),
         ...(parsed.colorScheme ? { colorScheme: parsed.colorScheme } : {}),
@@ -399,7 +399,7 @@ export async function runCli(
     const report = await executeReview({
       baseUrl,
       headUrl,
-      routes: compareArgs.routes,
+      ...(compareArgs.routes !== undefined ? { routes: compareArgs.routes } : {}),
       ...(compareArgs.crawl ? { crawl: true } : {}),
       ...(compareArgs.scrollPage ? { scrollPage: true } : {}),
       ...(compareArgs.colorScheme ? { colorScheme: compareArgs.colorScheme } : {}),

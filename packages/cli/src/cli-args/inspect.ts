@@ -224,10 +224,15 @@ export function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
   const colorScheme = cliColorScheme ?? loadedConfig?.config.colorScheme;
   const maxRoutes = cliMaxRoutes ?? loadedConfig?.config.maxRoutes;
 
+  // The config file lists the routes of the project. A page in the URL is a request for that page.
+  const { pathname, search, hash } = new URL(validatedUrl);
+  const routes =
+    cliRoutes ?? (pathname + search + hash === '/' ? loadedConfig?.config.routes : undefined);
+
   return {
     kind: 'inspect',
     url: validatedUrl,
-    routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    ...(routes !== undefined ? { routes } : {}),
     ...(crawl ? { crawl: true } : {}),
     ...(scrollPage ? { scrollPage: true } : {}),
     ...(colorScheme ? { colorScheme } : {}),

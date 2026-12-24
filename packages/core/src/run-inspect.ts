@@ -2,7 +2,7 @@ import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
   collectPageSnapshot,
   launchReviewBrowser,
-  normalizeRoute,
+  planRoutes,
   resolveRouteUrl,
   splitUrlCredentials,
   validateTargetUrl,
@@ -92,9 +92,8 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
   const validatedUrl = validateTargetUrl(options.url, 'target');
   const savedState =
     options.storageState === undefined ? undefined : readStorageState(options.storageState);
-  const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
-    normalizeRoute,
-  );
+  const { routes: seedRoutes, siteOf } = planRoutes([validatedUrl], options.routes);
+  const site = siteOf(validatedUrl);
   const viewports: ViewportPreset[] =
     options.viewports && options.viewports.length > 0 ? options.viewports : DEFAULT_VIEWPORTS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -115,7 +114,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
 
   try {
     if (options.crawl) {
-      routes = await discoverRoutes(validatedUrl, {
+      routes = await discoverRoutes(site, {
         browser,
         seedRoutes,
         onIncomplete: (route) => incomplete.add(route),
@@ -128,7 +127,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
 
     const tasks: InspectTask[] = [];
     for (const route of routes) {
-      const targetUrl = resolveRouteUrl(validatedUrl, route);
+      const targetUrl = resolveRouteUrl(site, route);
       for (const viewport of viewports) {
         tasks.push({ route, viewport, targetUrl });
       }

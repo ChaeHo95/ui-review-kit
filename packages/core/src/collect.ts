@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { chromium, type Browser, type Response } from 'playwright';
+import { chromium, type Browser, type Locator, type Page, type Response } from 'playwright';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
 import { describeCaptureDrift } from './visual-diff.js';
 import type {
@@ -27,7 +27,10 @@ const MASK_COLOR = '#808080';
 const IMAGE_SETTLE_TIMEOUT_MS = 3000;
 const SCROLL_MAX_STEPS = 60;
 const SCROLL_PAUSE_MS = 100;
-const DRIFT_CHECK_GAP_MS = 250;
+const REPEAT_CAPTURE_GAP_MS = 250;
+/** A page that never comes to rest takes all of them, which is about three seconds. */
+const MAX_REPEAT_CAPTURES = 8;
+const REPEAT_SETTLE_TIMEOUT_MS = 1000;
 
 /**
  * One ordered step before capture. `visible` and `hidden` wait for a state and change nothing.
@@ -73,6 +76,11 @@ export type CollectPageOptions = {
   colorScheme?: 'light' | 'dark';
   storageState?: string;
   headers?: Record<string, string>;
+  /**
+   * Gets whether this page moved between its last two captures, and tells whether to capture
+   * again. Without it the page decides alone.
+   */
+  eitherMoved?: (moved: boolean) => Promise<boolean>;
 };
 
 export type CollectedPageData = {
@@ -219,6 +227,333 @@ async function parseJsonResponseKeys(
   }
 
   return undefined;
+}
+
+/**
+ * Waits for web fonts and images, starts lazy images and pauses videos. A full-page capture would
+ * otherwise show them half loaded or on a different frame each time.
+ */
+async function settleMedia(page: Page, timeoutMs: number): Promise<void> {
+  await page
+    .evaluate(async (settleTimeoutMs) => {
+      const deadline = new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs));
+      // A font that never finishes loading must not hold this step.
+      if (document.fonts && document.fonts.ready) {
+        await Promise.race([document.fonts.ready, deadline]);
+      }
+
+      // A playing video shows a different frame in every capture. Each one is paused on its
+      // first frame.
+      const videos = Array.from(document.querySelectorAll('video'));
+      const rewound = videos.map((video) => {
+        video.pause();
+        if (video.readyState === 0 || video.currentTime === 0) {
+          return Promise.resolve();
+        }
+        const seeked = new Promise<void>((resolve) => {
+          video.addEventListener('seeked', () => resolve(), { once: true });
+        });
+        video.currentTime = 0;
+        return seeked;
+      });
+      await Promise.race([Promise.all(rewound), deadline]);
+
+      // Lazy images below the fold never start loading on their own in a full-page capture.
+      const images = Array.from(document.querySelectorAll('img'));
+      for (const img of images) {
+        if (img.loading === 'lazy') {
+          img.loading = 'eager';
+        }
+      }
+
+      const settle = (img: HTMLImageElement): Promise<void> => {
+        const loaded = img.complete
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              img.addEventListener('load', () => resolve(), { once: true });
+              img.addEventListener('error', () => resolve(), { once: true });
+            });
+        return loaded.then(() =>
+          img.naturalWidth > 0 && typeof img.decode === 'function'
+            ? img.decode().catch(() => undefined)
+            : undefined,
+        );
+      };
+
+      await Promise.race([
+        Promise.all(images.map(settle)),
+        new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs)),
+      ]);
+    }, timeoutMs)
+    .catch(() => undefined);
+}
+
+type Mask = { selector: string; locator: Locator };
+
+type PageState = {
+  layoutIssues: LayoutIssue[];
+  /** Content that the screenshot cannot show. */
+  warnings: string[];
+  maskRects: PixelRect[];
+};
+
+/** Reads the layout findings and the masked areas of the page as it is now. */
+async function measurePage(page: Page, masks: Mask[]): Promise<PageState> {
+  // `clippedBelow` holds dialog findings that the report has no layout type for.
+  const { issues: layoutIssues, clippedBelow } = await page.evaluate(() => {
+    const issues: LayoutIssue[] = [];
+    const clippedBelow: string[] = [];
+
+    const buildSelector = (element: Element): string => {
+      const tag = element.tagName.toLowerCase();
+      const idPart = element.id ? `#${element.id}` : '';
+      const classList = Array.from(element.classList)
+        .filter((name) => name.length > 0)
+        .slice(0, 2)
+        .map((name) => `.${name}`)
+        .join('');
+      return `${tag}${idPart}${classList}`;
+    };
+
+    const viewportWidth = window.innerWidth;
+    const scrollWidth = document.documentElement.scrollWidth;
+    if (scrollWidth > viewportWidth) {
+      const seenSelectors = new Set<string>();
+      const allElements = Array.from(document.querySelectorAll('body *'));
+      for (const element of allElements) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          continue;
+        }
+        if (rect.right > viewportWidth + 1) {
+          const selector = buildSelector(element);
+          if (!seenSelectors.has(selector)) {
+            seenSelectors.add(selector);
+            issues.push({
+              type: 'horizontal-overflow',
+              selector,
+              detail: `Element right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px; scrollWidth=${scrollWidth}px)`,
+            });
+            if (seenSelectors.size >= 10) {
+              break;
+            }
+          }
+        }
+      }
+
+      if (seenSelectors.size === 0) {
+        issues.push({
+          type: 'horizontal-overflow',
+          selector: 'html',
+          detail: `Document scrollWidth (${scrollWidth}px) exceeds viewport width (${viewportWidth}px)`,
+        });
+      }
+    }
+
+    // An open dialog is usually fixed, so it never widens the document and the check above
+    // misses it. Content that runs past a side edge there hides its own controls.
+    const viewportHeight = window.innerHeight;
+    const dialogs = Array.from(
+      document.querySelectorAll(
+        'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
+      ),
+    );
+    const scrollsDown = (box: Element) => /^(auto|scroll)$/.test(getComputedStyle(box).overflowY);
+    const pageScrolls = [document.documentElement, document.body].every(
+      (box) => !box || !/^(hidden|clip)$/.test(getComputedStyle(box).overflowY),
+    );
+    const wide: Element[] = [];
+    const cutOff: Element[] = [];
+    for (const dialog of dialogs) {
+      if (!dialog.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      const parts = [dialog, ...Array.from(dialog.querySelectorAll('*')).slice(0, 2000)];
+      for (const part of parts) {
+        if (wide.length >= 5) break;
+        if (wide.some((found) => found.contains(part))) continue;
+        const rect = part.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        // An element that lies wholly past an edge is an off-screen drawer, not an overflow.
+        const pastRight = rect.left < viewportWidth && rect.right > viewportWidth + 1;
+        const pastLeft = rect.right > 0 && rect.left < -1;
+        if (!pastRight && !pastLeft) continue;
+        // Content inside a box that clips or scrolls sideways does not spill out of it.
+        let clipped = false;
+        for (
+          let box = part.parentElement;
+          box && !clipped && dialog.contains(box);
+          box = box.parentElement
+        ) {
+          const edges = box.getBoundingClientRect();
+          clipped =
+            getComputedStyle(box).overflowX !== 'visible' &&
+            (!pastRight || edges.right <= viewportWidth + 1) &&
+            (!pastLeft || edges.left >= -1);
+        }
+        if (clipped) continue;
+        wide.push(part);
+        const left = `left edge (${Math.round(rect.left)}px)`;
+        issues.push({
+          type: 'horizontal-overflow',
+          selector: buildSelector(part),
+          detail: pastRight
+            ? `Dialog content right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px)${pastLeft ? ` and its ${left} is outside it` : ''}`
+            : `Dialog content ${left} is outside the viewport width (${viewportWidth}px)`,
+        });
+      }
+      // A dialog cut off below the screen is a problem only when nothing can scroll to the
+      // rest of it. The outermost cut-off element of each dialog is reported.
+      for (const part of parts) {
+        if (cutOff.length >= 5) break;
+        if (cutOff.some((found) => found.contains(part))) continue;
+        const rect = part.getBoundingClientRect();
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          rect.top >= viewportHeight ||
+          rect.bottom <= viewportHeight + 1
+        )
+          continue;
+        // Walk up to the element that pins this content to the viewport. A box on the way
+        // that scrolls or clips vertically and ends inside the viewport keeps it in reach.
+        let pinned = false;
+        let reachable = false;
+        for (let box: Element | null = part; box && !reachable; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (box !== part || box === dialog) {
+            reachable =
+              style.overflowY !== 'visible' &&
+              box.getBoundingClientRect().bottom <= viewportHeight + 1;
+          }
+          // A scrolling wrapper around a dialog in the flow also reaches its end.
+          if (!reachable && box !== part && !dialog.contains(box) && scrollsDown(box))
+            reachable = true;
+          if (style.position === 'fixed') {
+            pinned = true;
+            break;
+          }
+        }
+        if (reachable || (!pinned && pageScrolls)) continue;
+        cutOff.push(part);
+        clippedBelow.push(
+          `An open dialog (${buildSelector(part)}) extends ${Math.round(rect.bottom - viewportHeight)}px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.`,
+        );
+      }
+    }
+
+    const images = Array.from(document.querySelectorAll('img'));
+    for (const img of images) {
+      if (img.complete && img.naturalWidth === 0) {
+        const selector = buildSelector(img);
+        const raw = img.getAttribute('src') || img.src || '(empty src)';
+        // A query or fragment often holds a signature or a cache key that changes on every
+        // load. With it, the same broken image would count as new on each comparison.
+        const src =
+          (raw.startsWith('data:') ? raw.split(',', 1)[0] : raw.split(/[?#]/, 1)[0]) ||
+          '(empty src)';
+        issues.push({
+          type: 'broken-image',
+          selector,
+          detail: `Broken image: ${src}`,
+        });
+      }
+    }
+
+    return { issues, clippedBelow };
+  });
+
+  const warnings = await page
+    .evaluate((): string[] => {
+      const root = document.documentElement;
+      if (root.scrollHeight > window.innerHeight + 1) {
+        return [];
+      }
+      const warnings: string[] = [];
+      const elements = Array.from(document.querySelectorAll('body, body *')).slice(0, 5000);
+      for (const element of elements) {
+        const hidden = element.scrollHeight - element.clientHeight;
+        if (
+          hidden <= 100 ||
+          element.clientHeight < window.innerHeight * 0.5 ||
+          element.clientWidth < window.innerWidth * 0.5
+        ) {
+          continue;
+        }
+        const style = getComputedStyle(element);
+        if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') {
+          continue;
+        }
+        // An off-screen or invisible drawer does not hide any captured content.
+        const rect = element.getBoundingClientRect();
+        if (
+          style.visibility !== 'visible' ||
+          rect.bottom <= 0 ||
+          rect.right <= 0 ||
+          rect.top >= window.innerHeight ||
+          rect.left >= window.innerWidth
+        ) {
+          continue;
+        }
+        const tag = element.tagName.toLowerCase();
+        const selector = element.id ? `${tag}#${element.id}` : tag;
+        warnings.push(
+          `Inner scroll container "${selector}" holds ${element.scrollHeight}px of content, but only the visible ${element.clientHeight}px was captured and compared.`,
+        );
+        break;
+      }
+      return warnings;
+    })
+    .catch((): string[] => []);
+  warnings.push(...clippedBelow);
+
+  const maskRects: PixelRect[] = [];
+  if (masks.length > 0) {
+    const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    for (const { selector, locator } of masks) {
+      try {
+        // boundingBox is relative to the main frame viewport, so elements inside iframes
+        // land where Playwright paints their mask.
+        for (const element of await locator.all()) {
+          const box = await element.boundingBox();
+          if (box && box.width > 0 && box.height > 0) {
+            maskRects.push({
+              x: box.x + scroll.x,
+              y: box.y + scroll.y,
+              width: box.width,
+              height: box.height,
+            });
+          }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // Only a selector that cannot be parsed is a usage error. Anything else, such as a
+        // navigation during capture, keeps its own message.
+        if (!/selector/i.test(message)) {
+          throw error;
+        }
+        throw new Error(
+          `Invalid mask selector "${selector}": ${message.split('\n')[0] ?? message}`,
+          { cause: error },
+        );
+      }
+    }
+  }
+
+  return { layoutIssues, warnings, maskRects };
+}
+
+/** Gives up after `limitMs` or on an error, because a script can hold the page for good. */
+async function answerWithin<T>(work: Promise<T>, limitMs: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), limitMs);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function collectPageSnapshot(
@@ -436,58 +771,7 @@ export async function collectPageSnapshot(
         .catch(() => undefined);
     }
 
-    const settled = page
-      .evaluate(async (settleTimeoutMs) => {
-        const deadline = new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs));
-        // A font that never finishes loading must not hold this step.
-        if (document.fonts && document.fonts.ready) {
-          await Promise.race([document.fonts.ready, deadline]);
-        }
-
-        // A playing video shows a different frame in every capture. Each one is paused on its
-        // first frame.
-        const videos = Array.from(document.querySelectorAll('video'));
-        const rewound = videos.map((video) => {
-          video.pause();
-          if (video.readyState === 0 || video.currentTime === 0) {
-            return Promise.resolve();
-          }
-          const seeked = new Promise<void>((resolve) => {
-            video.addEventListener('seeked', () => resolve(), { once: true });
-          });
-          video.currentTime = 0;
-          return seeked;
-        });
-        await Promise.race([Promise.all(rewound), deadline]);
-
-        // Lazy images below the fold never start loading on their own in a full-page capture.
-        const images = Array.from(document.querySelectorAll('img'));
-        for (const img of images) {
-          if (img.loading === 'lazy') {
-            img.loading = 'eager';
-          }
-        }
-
-        const settle = (img: HTMLImageElement): Promise<void> => {
-          const loaded = img.complete
-            ? Promise.resolve()
-            : new Promise<void>((resolve) => {
-                img.addEventListener('load', () => resolve(), { once: true });
-                img.addEventListener('error', () => resolve(), { once: true });
-              });
-          return loaded.then(() =>
-            img.naturalWidth > 0 && typeof img.decode === 'function'
-              ? img.decode().catch(() => undefined)
-              : undefined,
-          );
-        };
-
-        await Promise.race([
-          Promise.all(images.map(settle)),
-          new Promise<void>((resolve) => setTimeout(resolve, settleTimeoutMs)),
-        ]);
-      }, IMAGE_SETTLE_TIMEOUT_MS)
-      .catch(() => undefined);
+    const settled = settleMedia(page, IMAGE_SETTLE_TIMEOUT_MS);
     try {
       await Promise.race([settled, noResponse]);
     } finally {
@@ -498,253 +782,11 @@ export async function collectPageSnapshot(
     // below disables animations and the caret on its own, so capture still stays stable.
     await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
 
-    // `clippedBelow` holds dialog findings that the report has no layout type for.
-    const { issues: layoutIssues, clippedBelow } = await page.evaluate(() => {
-      const issues: LayoutIssue[] = [];
-      const clippedBelow: string[] = [];
-
-      const buildSelector = (element: Element): string => {
-        const tag = element.tagName.toLowerCase();
-        const idPart = element.id ? `#${element.id}` : '';
-        const classList = Array.from(element.classList)
-          .filter((name) => name.length > 0)
-          .slice(0, 2)
-          .map((name) => `.${name}`)
-          .join('');
-        return `${tag}${idPart}${classList}`;
-      };
-
-      const viewportWidth = window.innerWidth;
-      const scrollWidth = document.documentElement.scrollWidth;
-      if (scrollWidth > viewportWidth) {
-        const seenSelectors = new Set<string>();
-        const allElements = Array.from(document.querySelectorAll('body *'));
-        for (const element of allElements) {
-          const rect = element.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) {
-            continue;
-          }
-          if (rect.right > viewportWidth + 1) {
-            const selector = buildSelector(element);
-            if (!seenSelectors.has(selector)) {
-              seenSelectors.add(selector);
-              issues.push({
-                type: 'horizontal-overflow',
-                selector,
-                detail: `Element right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px; scrollWidth=${scrollWidth}px)`,
-              });
-              if (seenSelectors.size >= 10) {
-                break;
-              }
-            }
-          }
-        }
-
-        if (seenSelectors.size === 0) {
-          issues.push({
-            type: 'horizontal-overflow',
-            selector: 'html',
-            detail: `Document scrollWidth (${scrollWidth}px) exceeds viewport width (${viewportWidth}px)`,
-          });
-        }
-      }
-
-      // An open dialog is usually fixed, so it never widens the document and the check above
-      // misses it. Content that runs past a side edge there hides its own controls.
-      const viewportHeight = window.innerHeight;
-      const dialogs = Array.from(
-        document.querySelectorAll(
-          'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
-        ),
-      );
-      const scrollsDown = (box: Element) => /^(auto|scroll)$/.test(getComputedStyle(box).overflowY);
-      const pageScrolls = [document.documentElement, document.body].every(
-        (box) => !box || !/^(hidden|clip)$/.test(getComputedStyle(box).overflowY),
-      );
-      const wide: Element[] = [];
-      const cutOff: Element[] = [];
-      for (const dialog of dialogs) {
-        if (!dialog.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-        const parts = [dialog, ...Array.from(dialog.querySelectorAll('*')).slice(0, 2000)];
-        for (const part of parts) {
-          if (wide.length >= 5) break;
-          if (wide.some((found) => found.contains(part))) continue;
-          const rect = part.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          // An element that lies wholly past an edge is an off-screen drawer, not an overflow.
-          const pastRight = rect.left < viewportWidth && rect.right > viewportWidth + 1;
-          const pastLeft = rect.right > 0 && rect.left < -1;
-          if (!pastRight && !pastLeft) continue;
-          // Content inside a box that clips or scrolls sideways does not spill out of it.
-          let clipped = false;
-          for (
-            let box = part.parentElement;
-            box && !clipped && dialog.contains(box);
-            box = box.parentElement
-          ) {
-            const edges = box.getBoundingClientRect();
-            clipped =
-              getComputedStyle(box).overflowX !== 'visible' &&
-              (!pastRight || edges.right <= viewportWidth + 1) &&
-              (!pastLeft || edges.left >= -1);
-          }
-          if (clipped) continue;
-          wide.push(part);
-          const left = `left edge (${Math.round(rect.left)}px)`;
-          issues.push({
-            type: 'horizontal-overflow',
-            selector: buildSelector(part),
-            detail: pastRight
-              ? `Dialog content right edge (${Math.round(rect.right)}px) exceeds viewport width (${viewportWidth}px)${pastLeft ? ` and its ${left} is outside it` : ''}`
-              : `Dialog content ${left} is outside the viewport width (${viewportWidth}px)`,
-          });
-        }
-        // A dialog cut off below the screen is a problem only when nothing can scroll to the
-        // rest of it. The outermost cut-off element of each dialog is reported.
-        for (const part of parts) {
-          if (cutOff.length >= 5) break;
-          if (cutOff.some((found) => found.contains(part))) continue;
-          const rect = part.getBoundingClientRect();
-          if (
-            rect.width <= 0 ||
-            rect.height <= 0 ||
-            rect.top >= viewportHeight ||
-            rect.bottom <= viewportHeight + 1
-          )
-            continue;
-          // Walk up to the element that pins this content to the viewport. A box on the way
-          // that scrolls or clips vertically and ends inside the viewport keeps it in reach.
-          let pinned = false;
-          let reachable = false;
-          for (let box: Element | null = part; box && !reachable; box = box.parentElement) {
-            const style = getComputedStyle(box);
-            if (box !== part || box === dialog) {
-              reachable =
-                style.overflowY !== 'visible' &&
-                box.getBoundingClientRect().bottom <= viewportHeight + 1;
-            }
-            // A scrolling wrapper around a dialog in the flow also reaches its end.
-            if (!reachable && box !== part && !dialog.contains(box) && scrollsDown(box))
-              reachable = true;
-            if (style.position === 'fixed') {
-              pinned = true;
-              break;
-            }
-          }
-          if (reachable || (!pinned && pageScrolls)) continue;
-          cutOff.push(part);
-          clippedBelow.push(
-            `An open dialog (${buildSelector(part)}) extends ${Math.round(rect.bottom - viewportHeight)}px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.`,
-          );
-        }
-      }
-
-      const images = Array.from(document.querySelectorAll('img'));
-      for (const img of images) {
-        if (img.complete && img.naturalWidth === 0) {
-          const selector = buildSelector(img);
-          const raw = img.getAttribute('src') || img.src || '(empty src)';
-          // A query or fragment often holds a signature or a cache key that changes on every
-          // load. With it, the same broken image would count as new on each comparison.
-          const src =
-            (raw.startsWith('data:') ? raw.split(',', 1)[0] : raw.split(/[?#]/, 1)[0]) ||
-            '(empty src)';
-          issues.push({
-            type: 'broken-image',
-            selector,
-            detail: `Broken image: ${src}`,
-          });
-        }
-      }
-
-      return { issues, clippedBelow };
-    });
-
-    const captureWarnings = await page
-      .evaluate((): string[] => {
-        const root = document.documentElement;
-        if (root.scrollHeight > window.innerHeight + 1) {
-          return [];
-        }
-        const warnings: string[] = [];
-        const elements = Array.from(document.querySelectorAll('body, body *')).slice(0, 5000);
-        for (const element of elements) {
-          const hidden = element.scrollHeight - element.clientHeight;
-          if (
-            hidden <= 100 ||
-            element.clientHeight < window.innerHeight * 0.5 ||
-            element.clientWidth < window.innerWidth * 0.5
-          ) {
-            continue;
-          }
-          const style = getComputedStyle(element);
-          if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') {
-            continue;
-          }
-          // An off-screen or invisible drawer does not hide any captured content.
-          const rect = element.getBoundingClientRect();
-          if (
-            style.visibility !== 'visible' ||
-            rect.bottom <= 0 ||
-            rect.right <= 0 ||
-            rect.top >= window.innerHeight ||
-            rect.left >= window.innerWidth
-          ) {
-            continue;
-          }
-          const tag = element.tagName.toLowerCase();
-          const selector = element.id ? `${tag}#${element.id}` : tag;
-          warnings.push(
-            `Inner scroll container "${selector}" holds ${element.scrollHeight}px of content, but only the visible ${element.clientHeight}px was captured and compared.`,
-          );
-          break;
-        }
-        return warnings;
-      })
-      .catch((): string[] => []);
-    captureWarnings.push(...clippedBelow);
-
-    const maskSelectors = (options.mask ?? [])
+    const masks: Mask[] = (options.mask ?? [])
       .map((selector) => selector.trim())
-      .filter((selector) => selector.length > 0);
-    const maskLocators = maskSelectors.map((selector) => page.locator(selector));
-
-    const maskRects: PixelRect[] = [];
-    if (maskLocators.length > 0) {
-      const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
-      for (let i = 0; i < maskLocators.length; i += 1) {
-        const locator = maskLocators[i];
-        if (!locator) {
-          continue;
-        }
-        try {
-          // boundingBox is relative to the main frame viewport, so elements inside iframes
-          // land where Playwright paints their mask.
-          for (const element of await locator.all()) {
-            const box = await element.boundingBox();
-            if (box && box.width > 0 && box.height > 0) {
-              maskRects.push({
-                x: box.x + scroll.x,
-                y: box.y + scroll.y,
-                width: box.width,
-                height: box.height,
-              });
-            }
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          // Only a selector that cannot be parsed is a usage error. Anything else, such as a
-          // navigation during capture, keeps its own message.
-          if (!/selector/i.test(message)) {
-            throw error;
-          }
-          throw new Error(
-            `Invalid mask selector "${maskSelectors[i] ?? ''}": ${message.split('\n')[0] ?? message}`,
-            { cause: error },
-          );
-        }
-      }
-    }
+      .filter((selector) => selector.length > 0)
+      .map((selector) => ({ selector, locator: page.locator(selector) }));
+    let state = await measurePage(page, masks);
 
     // Playwright waits for web fonts again before it captures, so a font request that never
     // completes ends here. The navigation timeout bounds that wait and the error names the page.
@@ -755,13 +797,39 @@ export async function collectPageSnapshot(
         animations: 'disabled',
         caret: 'hide',
         timeout: timeoutMs,
-        ...(maskLocators.length > 0 ? { mask: maskLocators, maskColor: MASK_COLOR } : {}),
+        ...(masks.length > 0
+          ? { mask: masks.map(({ locator }) => locator), maskColor: MASK_COLOR }
+          : {}),
       });
-    const screenshot = await capture().catch((error: unknown) => {
+    let screenshot = await capture().catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
     });
 
+    // A page that still moves is captured again until two captures in a row match. A number that
+    // counts up, or content behind a placeholder, is then compared in its final state.
+    let drift: string | undefined;
+    for (let repeat = 0; repeat < MAX_REPEAT_CAPTURES; repeat += 1) {
+      await page.waitForTimeout(REPEAT_CAPTURE_GAP_MS).catch(() => undefined);
+      const again = await capture().catch(() => undefined);
+      if (!again) {
+        drift = 'A repeat capture failed. Check the screenshot and rerun to verify stability.';
+        break;
+      }
+      drift = describeCaptureDrift(screenshot, again, REPEAT_CAPTURE_GAP_MS);
+      const moved = drift !== undefined;
+      if (!(options.eitherMoved ? await options.eitherMoved(moved) : moved)) break;
+      screenshot = again;
+      if (moved) {
+        // The new content gets the same treatment as the page that loaded first.
+        const measured = settleMedia(page, REPEAT_SETTLE_TIMEOUT_MS).then(() =>
+          measurePage(page, masks),
+        );
+        state = (await answerWithin(measured, timeoutMs)) ?? state;
+      }
+    }
+
+    const captureWarnings = [...state.warnings];
     // The states asserted after the last action must still hold once the capture is done.
     const steps = options.steps ?? [];
     let lastAction = steps.length - 1;
@@ -810,20 +878,7 @@ export async function collectPageSnapshot(
       );
     }
 
-    // A second capture shows whether the page still moves. The first one is the result either
-    // way. A failed second capture leaves stability unverified.
-    await page.waitForTimeout(DRIFT_CHECK_GAP_MS).catch(() => undefined);
-    const again = await capture().catch(() => undefined);
-    if (again) {
-      const drift = describeCaptureDrift(screenshot, again, DRIFT_CHECK_GAP_MS);
-      if (drift) {
-        captureWarnings.push(drift);
-      }
-    } else {
-      captureWarnings.push(
-        'The second capture failed. Check the first screenshot and rerun to verify stability.',
-      );
-    }
+    if (drift) captureWarnings.push(drift);
     await Promise.allSettled(pendingNetworkTasks);
     if (dialogKinds.length > 0) {
       const kinds = [...new Set(dialogKinds)].join(', ');
@@ -850,11 +905,11 @@ export async function collectPageSnapshot(
     return {
       url: targetUrl,
       screenshot,
-      layoutIssues,
+      layoutIssues: state.layoutIssues,
       consoleIssues,
       networkRequests,
       ...(documentStatus !== undefined ? { documentStatus } : {}),
-      maskRects,
+      maskRects: state.maskRects,
       captureWarnings,
     };
   } finally {

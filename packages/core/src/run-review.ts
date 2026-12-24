@@ -17,6 +17,7 @@ import {
   diffNetworkRequests,
   mergeCaptureWarnings,
 } from './diff.js';
+import { pairCaptures } from './pair.js';
 import type { ReviewReport, RouteDiffResult, ViewportPreset } from './types.js';
 import { DEFAULT_VIEWPORTS } from './viewports.js';
 import {
@@ -115,14 +116,13 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     }
 
     results = await mapWithConcurrency(tasks, concurrency, async (task) => {
+      const pair = oneSideAtATime ? undefined : pairCaptures();
       const collectSide = (side: 'base' | 'head', url: string) =>
-        collectPageSnapshot(
-          browser,
-          url,
-          task.viewport,
-          timeoutMs,
-          collectOptions.steps ? { ...collectOptions, side, route: task.route } : collectOptions,
-        );
+        collectPageSnapshot(browser, url, task.viewport, timeoutMs, {
+          ...collectOptions,
+          ...(collectOptions.steps ? { side, route: task.route } : {}),
+          ...(pair ? { eitherMoved: pair.eitherMoved } : {}),
+        }).finally(pair?.leave);
       const base = collectSide('base', task.routeBaseUrl);
       if (oneSideAtATime) await base;
       const head = collectSide('head', task.routeHeadUrl);

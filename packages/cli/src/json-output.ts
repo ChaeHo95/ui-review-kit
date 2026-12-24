@@ -19,6 +19,7 @@ import {
 import { ConfigError } from './config.js';
 import { ServerStartError } from './git-worktree.js';
 import { CliUsageError } from './parse-args.js';
+import { embedsImages } from './render-html.js';
 import type { CheckImagePaths } from './write-images.js';
 
 export type CliErrorCode =
@@ -400,7 +401,14 @@ export function buildAgentJsonSummary(
     reportJsonPath,
     reportHtmlPath,
     ...(markdownSummaryPath !== undefined ? { markdownSummaryPath } : {}),
-    nextSteps: buildNextSteps(checks, exitCode),
+    nextSteps: [
+      ...buildNextSteps(checks, exitCode),
+      ...(embedsImages(report)
+        ? []
+        : [
+            'Share the whole output directory. report.html loads its large screenshots from images/.',
+          ]),
+    ],
     results: report.results.map((result) => ({
       route: result.route,
       viewport: result.viewport,

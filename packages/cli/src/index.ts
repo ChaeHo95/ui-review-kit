@@ -32,7 +32,7 @@ import {
   type ParsedGitRefArgs,
   type ParsedRunArgs,
 } from './parse-args.js';
-import { loadViewerTemplate, renderReportHtml } from './render-html.js';
+import { embedsImages, loadViewerTemplate } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
 import { writeInspectImages, writeReportImages, type CheckImagePaths } from './write-images.js';
 
@@ -179,7 +179,9 @@ export function formatTerminalSummary(
 
   lines.push('');
   lines.push(`JSON report: ${reportJsonPath}`);
-  lines.push(`HTML report: ${reportHtmlPath}`);
+  lines.push(
+    `HTML report: ${reportHtmlPath}${embedsImages(report) ? '' : ' (keep it next to images/, its screenshots are too large to embed)'}`,
+  );
   if (markdownSummaryPath !== undefined) {
     lines.push(`Markdown summary: ${markdownSummaryPath}`);
   }
@@ -419,11 +421,10 @@ export async function runCli(
     const outDir = path.resolve(cwd, compareArgs.outDir);
     mkdirSync(outDir, { recursive: true });
 
-    const imagePaths = writeReportImages(
-      report,
-      outDir,
-      renderReportHtml(templateHtml, report, compareArgs.failOn),
-    );
+    const imagePaths = writeReportImages(report, outDir, {
+      templateHtml,
+      failOn: compareArgs.failOn,
+    });
     const reportJsonPath = path.join(outDir, 'report.json');
     const reportHtmlPath = path.join(outDir, 'report.html');
 

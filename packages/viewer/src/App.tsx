@@ -46,7 +46,14 @@ const THEME_STORAGE_KEY = 'ui-review-kit:theme';
 const SHORTCUTS_STORAGE_KEY = 'ui-review-kit:shortcuts';
 
 export function getInjectedReport(): ViewerReport | undefined {
-  return typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
+  const report = typeof window !== 'undefined' ? window.__UI_REVIEW_KIT_REPORT__ : undefined;
+  // An unchanged check has one screenshot in the page. The payload is not validated yet.
+  const results: Array<ReviewReport['results'][number] | null> = report?.results ?? [];
+  for (const result of results) {
+    const screenshots = result?.screenshots;
+    if (screenshots) screenshots.headDataUrl ??= screenshots.baseDataUrl;
+  }
+  return report;
 }
 
 function isDetailTab(value: string | null): value is DetailTab {

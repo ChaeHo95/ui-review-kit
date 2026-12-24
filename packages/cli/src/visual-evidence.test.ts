@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { formatInspectTerminalSummary, formatTerminalSummary } from './index.js';
 import { buildAgentJsonSummary } from './json-output.js';
 import { createMcpServer } from './mcp-server.js';
+import { VIEWER_PLACEHOLDER } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
 import { findSizeChangeRects } from './visual-overlay.js';
 import { writeInspectImages, writeReportImages } from './write-images.js';
@@ -561,6 +562,19 @@ it('names the check when coverage is incomplete without claiming a visual change
   expect(json.nextSteps.join(' ')).not.toContain('Visual changes still');
 });
 
+it('says that a report with very large screenshots needs its images folder', () => {
+  const white = paintPng(8, 8, () => WHITE);
+  const report = makeReport([makeResult('/', white, white)]);
+  const paths = [{ base: 'base.png', head: 'head.png', diff: 'diff.png' }];
+  const messages = () => [
+    formatTerminalSummary(report, 'report.json', 'report.html'),
+    buildAgentJsonSummary(report, 'report.json', 'report.html', 0, paths).nextSteps.join(' '),
+  ];
+  for (const text of messages()) expect(text).not.toContain('images/');
+  report.results[0]!.screenshots.baseDataUrl = 'x'.repeat(400_000_001);
+  for (const text of messages()) expect(text).toContain('images/');
+});
+
 it('keeps the last comparison when a later PNG cannot be saved', () => {
   const dir = createTempDir();
   const a = paintPng(8, 8, () => WHITE);
@@ -582,7 +596,8 @@ it('restores previous images and JSON if the HTML destination is blocked', () =>
   const [old] = writeReportImages(makeReport([makeResult('/', a, a)]), dir);
   writeFileSync(path.join(dir, 'report.json'), 'previous');
   mkdirSync(path.join(dir, 'report.html'));
-  expect(() => writeReportImages(makeReport([makeResult('/', b, b)]), dir, 'new')).toThrow(
+  const page = { templateHtml: VIEWER_PLACEHOLDER };
+  expect(() => writeReportImages(makeReport([makeResult('/', b, b)]), dir, page)).toThrow(
     /regular output/,
   );
   expect(readFileSyncBuffer(path.join(dir, 'report.json'), 'utf8')).toBe('previous');

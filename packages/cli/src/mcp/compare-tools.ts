@@ -11,7 +11,7 @@ import {
   DEFAULT_READY_TIMEOUT_MS,
 } from '../git-worktree.js';
 import { buildAgentJsonSummary } from '../json-output.js';
-import { loadViewerTemplate, renderReportHtml } from '../render-html.js';
+import { loadViewerTemplate } from '../render-html.js';
 import { writeReportImages } from '../write-images.js';
 import { DEFAULT_OUT_DIR, type McpToolContext } from './context.js';
 import { toMcpErrorResult } from './errors.js';
@@ -98,11 +98,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
         });
 
         mkdirSync(outDir, { recursive: true });
-        const imagePaths = writeReportImages(
-          report,
-          outDir,
-          renderReportHtml(templateHtml, report, failOn),
-        );
+        const imagePaths = writeReportImages(report, outDir, { templateHtml, failOn });
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
 
@@ -212,11 +208,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
         );
 
         mkdirSync(outDir, { recursive: true });
-        const imagePaths = writeReportImages(
-          report,
-          outDir,
-          renderReportHtml(templateHtml, report, failOn),
-        );
+        const imagePaths = writeReportImages(report, outDir, { templateHtml, failOn });
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
 

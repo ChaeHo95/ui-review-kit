@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { it, expect } from 'vitest';
@@ -15,6 +15,11 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
   const token = randomBytes(32).toString('hex');
   const png = PNG.sync.write(new PNG({ width: 1, height: 1 })).toString('base64');
   const url = 'data:image/png;base64,' + png;
+  // A report with large screenshots links its files.
+  const mask = PNG.sync.write(new PNG({ width: 2, height: 1 }));
+  const images = path.join(dir, 'images');
+  mkdirSync(images);
+  writeFileSync(path.join(images, 'a-mobile-diff.png'), mask);
   const report = {
     schemaVersion: '0.1',
     createdAt: new Date().toISOString(),
@@ -31,19 +36,32 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
       {
         route: '/a?private-fixture',
         viewport: 'mobile',
-        screenshots: { changed: false, baseDataUrl: url, headDataUrl: url, diffDataUrl: url },
+        screenshots: {
+          changed: false,
+          baseDataUrl: url,
+          headDataUrl: url,
+          diffDataUrl: 'images/a-mobile-diff.png',
+        },
         private: 'private-fixture',
       },
     ],
   };
   writeFileSync(file, JSON.stringify(report));
   expect(() => reportServer(file, '', '1')).toThrow();
+  for (const link of ['images/missing.png', 'images/../report.json', '../a.png', '/a.png', png]) {
+    const [check] = report.results;
+    const screenshots = { ...check!.screenshots, diffDataUrl: link };
+    const other = path.join(dir, 'other.json');
+    writeFileSync(other, JSON.stringify({ ...report, results: [{ ...check, screenshots }] }));
+    expect(() => reportServer(other, token, '1'), link).toThrow();
+  }
   const server = reportServer(file, token, '1');
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const client = new Client({ name: 'test', version: '1' });
   try {
     rmSync(file);
+    rmSync(images, { recursive: true });
     const addr = server.address();
     if (!addr || typeof addr === 'string') throw Error('Missing address');
     const endpoint = new URL('http://127.0.0.1:' + addr.port + '/mcp');
@@ -72,6 +90,13 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
       arguments: { index: 0, kind: 'head' },
     });
     expect(image.content).toEqual([{ type: 'image', mimeType: 'image/png', data: png }]);
+    const linked = await client.callTool({
+      name: 'get_visual_diff',
+      arguments: { index: 0, kind: 'diff' },
+    });
+    expect(linked.content).toEqual([
+      { type: 'image', mimeType: 'image/png', data: mask.toString('base64') },
+    ]);
     expect(
       (await client.callTool({ name: 'get_visual_diff', arguments: { index: 1, kind: 'diff' } }))
         .isError,

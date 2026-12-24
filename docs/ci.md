@@ -36,7 +36,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: chaeho95/ui-review-kit@v0.11
+      - uses: chaeho95/ui-review-kit@v0.12
         with:
           config: ui-review-kit.config.json
 ```
@@ -50,7 +50,7 @@ The action writes a job summary, uploads the report and keeps one comment on the
 Add this step to a job after both servers respond on the runner. Two deployed previews work the same way and need no checkout. The example leaves the comment on the pull request out.
 
 ```yaml
-- uses: chaeho95/ui-review-kit@v0.11
+- uses: chaeho95/ui-review-kit@v0.12
   with:
     base-url: http://127.0.0.1:4173
     head-url: http://127.0.0.1:4174

@@ -152,10 +152,18 @@ try {
   }
 
   const emptyCache = path.join(tempDir, 'empty-browser-cache');
+  // Playwright keeps its two temp folders when the executable is missing, so they go in tempDir.
+  const missingBrowserEnv = {
+    ...process.env,
+    PLAYWRIGHT_BROWSERS_PATH: emptyCache,
+    TMPDIR: tempDir,
+    TEMP: tempDir,
+    TMP: tempDir,
+  };
   const missingBrowser = spawnSync(
     process.execPath,
     [cliBinPath, 'inspect', 'http://127.0.0.1:4173', '--no-config', '--json'],
-    { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyCache } },
+    { encoding: 'utf8', env: missingBrowserEnv },
   );
   assert.equal(missingBrowser.status, 2);
   const browserError = JSON.parse(missingBrowser.stdout).error;
@@ -179,7 +187,7 @@ try {
     const r = spawnSync(
       process.execPath,
       [cliBinPath, ...args, '--out', path.join(tempDir, 'missing-' + args[0])],
-      { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyCache } },
+      { encoding: 'utf8', env: missingBrowserEnv },
     );
     assert.equal(r.status, 2);
     const payload = JSON.parse(r.stdout);

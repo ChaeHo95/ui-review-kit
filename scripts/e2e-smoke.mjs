@@ -517,6 +517,14 @@ try {
 
   const mcpClient = new Client({ name: 'e2e-smoke-client', version: '1.0.0' });
   await mcpClient.connect(mcpTransport);
+  // Every JSON result of this client must carry the same object in both forms.
+  const callTool = mcpClient.callTool.bind(mcpClient);
+  mcpClient.callTool = async (...args) => {
+    const result = await callTool(...args);
+    if (!result.isError && args[0].name !== 'get_visual_diff')
+      assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text), args[0].name);
+    return result;
+  };
   try {
     const listed = await mcpClient.listTools();
     const listedNames = listed.tools.map((tool) => tool.name);
@@ -527,7 +535,13 @@ try {
       'get_visual_diff',
       'audit_url',
       'run_scenario',
+      'compare_history',
     ]);
+    // Only the image tool has no output schema.
+    assert.deepEqual(
+      listed.tools.filter((tool) => !tool.outputSchema).map((tool) => tool.name),
+      ['get_visual_diff'],
+    );
 
     const mcpInspectOut = path.join(tempDir, 'mcp-inspect');
     const mcpInspectRes = await mcpClient.callTool({
@@ -632,7 +646,7 @@ try {
     const failure = JSON.parse(oversized.content[0].text);
     assert.equal(failure.code, 'RUNTIME_ERROR');
     assert.match(failure.hint, /region/);
-    assert.equal((await mcpClient.listTools()).tools.length, 6);
+    assert.equal((await mcpClient.listTools()).tools.length, 7);
 
     // The same connection serves an image that fits after the oversized one.
     const smallPng = PNG.sync.write(new PNG({ width: 8, height: 8 }));
@@ -738,6 +752,19 @@ try {
     });
     assert.equal(roleImage.content[0].type, 'image');
 
+    const historyRes = await mcpClient.callTool({
+      name: 'compare_history',
+      arguments: { reports: [guest.review.reportJsonPath, mcpCompareJson.reportJsonPath] },
+    });
+    assert.ok(!historyRes.isError, JSON.stringify(historyRes));
+    const { history, nextSteps } = historyRes.structuredContent;
+    assert.equal(history.length, 2);
+    assert.equal(history[0].delta, null);
+    // The scenario checked / and /pricing on the base build. The comparison covers /pricing only.
+    assert.equal(history[1].delta.removed, 1);
+    assert.equal(history[1].delta.newVisualChanges, 1);
+    assert.match(nextSteps.join(' '), /Coverage changed in report 2/);
+
     const mcpTraversalRes = await mcpClient.callTool({
       name: 'get_visual_diff',
       arguments: {
@@ -788,7 +815,7 @@ try {
   }
 
   console.log(
-    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1, crawl), mcp(stdio 6 tools+compare_git_ref+image+errors), standalone report.html verified.',
+    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1, crawl), mcp(stdio 7 tools+compare_git_ref+image+errors), standalone report.html verified.',
   );
 } finally {
   for (const server of demoServers) server.kill('SIGTERM');

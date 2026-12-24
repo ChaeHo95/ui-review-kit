@@ -330,3 +330,12 @@ export const runScenarioInputSchema = {
     .optional()
     .describe('Output directory. Each role gets a folder in it (default: ".ui-review-kit").'),
 };
+
+export const compareHistoryInputSchema = {
+  reports: z
+    .array(z.string().min(1))
+    .min(2)
+    .describe(
+      'Paths of report.json files from comparisons, oldest first. A relative path starts at the server working directory.',
+    ),
+};

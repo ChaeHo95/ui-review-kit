@@ -146,14 +146,14 @@ Each tool states all four MCP annotation hints, so a client does not fall back t
 | `inspect_url`, `compare_urls`, `audit_url` | `false`        | `false`           | `false`          | `true`          |
 | `run_scenario`                             | `false`        | `true`            | `false`          | `true`          |
 | `compare_git_ref`                          | `false`        | `true`            | `false`          | `true`          |
-| `get_visual_diff`                          | `true`         | `false`           | `true`           | `false`         |
+| `get_visual_diff`, `compare_history`       | `true`         | `false`           | `true`           | `false`         |
 | `get_review_summary` (`mcp-http` only)     | `true`         | `false`           | `true`           | `false`         |
 
 The five check tools open the target pages and write a report and images to the `out` directory. A second call replaces the files of the earlier run in the same `out`. `inspect_url`, `compare_urls` and `audit_url` only open URLs that already run, and they edit neither the source files nor the Git work tree.
 
 `compare_git_ref` runs `serveCmd` and `baseSetupCmd` in a shell, and those commands can change anything your user account can. It declares `destructiveHint: true` so that a client asks for approval before the call. The hint does not block a command, and each client decides how to use it. Review the commands as you would in a terminal.
 
-`run_scenario` declares `destructiveHint: true` too, because its steps click and type in the target app and can change or delete data. Read the plan before you approve the call and use test accounts. `get_visual_diff` reads one saved image.
+`run_scenario` declares `destructiveHint: true` too, because its steps click and type in the target app and can change or delete data. Read the plan before you approve the call and use test accounts. `get_visual_diff` reads one saved image and `compare_history` reads saved reports.
 
 The [shared report server](#share-a-read-only-report) has two tools, `get_review_summary` and its own `get_visual_diff`. Both read the saved report and declare the same four read-only hints.
 
@@ -165,13 +165,13 @@ After a fix, keep the same route, viewport and sign-in state. Choose a new `out`
 
 > Recheck /pricing on mobile with the same account. Save the result in a new folder. Read both screenshots and report the overflow measurements, any capture warnings and both file paths.
 
-If a client cannot ask for approval, check for canceled tool calls before you troubleshoot Chromium. Codex can cancel calls in a noninteractive session. Antigravity CLI can report `SUCCESS` with an empty response and entries in `denied_actions`. Use an interactive session or your client's approved tool policy. The five check tools write files. The image tool only reads saved evidence.
+If a client cannot ask for approval, check for canceled tool calls before you troubleshoot Chromium. Codex can cancel calls in a noninteractive session. Antigravity CLI can report `SUCCESS` with an empty response and entries in `denied_actions`. Use an interactive session or your client's approved tool policy. The five check tools write files. `get_visual_diff` and `compare_history` only read saved evidence.
 
 ### Connect a desktop client
 
-For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the six tools below.
+For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the seven tools below.
 
-These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url` and `run_scenario` are newer and have no desktop client run yet. Other clients and operating systems are untested.
+These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url`, `run_scenario` and `compare_history` are newer and have no desktop client run yet. Other clients and operating systems are untested.
 
 | Desktop client    | Version       | How to register the server                                            |
 | ----------------- | ------------- | --------------------------------------------------------------------- |
@@ -202,10 +202,15 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 | `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check.     |
 | `audit_url`       | Check accessibility and design on one `url`. See a capture with `get_visual_diff` and `kind: "audit"`. |
 | `run_scenario`    | Compare roles after ordered steps from a saved `plan` file.                                            |
+| `compare_history` | Count what changed between saved `reports` over time.                                                  |
 
 For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay`, `inspect` and `audit`. For `audit`, set `route` to the path and query of the audited `url`, for example `/pricing?plan=pro`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels, a box around each region and an amber wash over a size change on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 `audit_url` takes one final `url` and follows the [page review guide](audit.md). `failOn: "accessibility"` sets `ok` to false for a confirmed violation. `run_scenario` takes the path of a [scenario plan](auth.md#compare-roles-and-interactions) and returns one entry per role. Use the `out` of that role with `get_visual_diff` and give the reviewer `indexHtmlPath`, which links every role report. An exit code of 2 in the result means that at least one role was not verified, while the other roles keep their evidence. Neither tool reads `ui-review-kit.config.json`.
+
+`compare_history` takes `reports`, two or more paths of `report.json` files from comparisons, oldest first. It returns the JSON of the [history command](reports.md#compare-report-history) with `nextSteps`, and it opens no browser.
+
+Every tool except `get_visual_diff` declares an `outputSchema` and returns its JSON twice: as `structuredContent` and as the text block that earlier versions returned. The schema names the main fields and allows others, so read it as a minimum. An error result has the text block only.
 
 Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.10.3/SKILL.md) for the repair loop and error codes.
 

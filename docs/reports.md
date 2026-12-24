@@ -114,6 +114,6 @@ pnpm exec urk history monday/report.json tuesday/report.json today/report.json
 
 Read `history` in argument order. The first entry has a null `delta`. Each later entry compares with the previous one. A match requires the same route, viewport name, width, and height. Check `added` and `removed` first. A new screen size changes coverage. Only matched checks count toward `newVisualChanges` and `clearedVisualChanges`.
 
-The other deltas subtract previous totals from current totals across all checks. Use the same builds, roles, masks, and thresholds for meaningful trends. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input.
+The other deltas subtract previous totals from current totals across all checks. Use the same builds, roles, masks, and thresholds for meaningful trends. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input. An agent with an MCP connection can call [`compare_history`](agents.md#connect-an-mcp-client) with the same files.
 
 [Back to the guides](../README.md#guides)

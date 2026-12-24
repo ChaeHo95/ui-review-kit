@@ -5,6 +5,8 @@ import { executeScenario, type ScenarioResult } from '../scenario.js';
 import { INTERACTION_CHECK_TOOL } from './annotations.js';
 import { DEFAULT_OUT_DIR, type McpToolContext } from './context.js';
 import { toMcpErrorResult, toMcpFailure } from './errors.js';
+import { scenarioOutputSchema } from './output-schemas.js';
+import { toMcpJsonResult } from './result.js';
 import { runScenarioInputSchema } from './schemas.js';
 
 function scenarioNextSteps(results: ScenarioResult[]): string[] {
@@ -37,6 +39,7 @@ export function registerRunScenario(server: McpServer, context: McpToolContext):
         'Run a saved scenario plan: for each role, load its sign-in state, click and type through the steps on a base and a head build, then compare the screens. The steps can change data in the target app, so use test accounts. Returns one base64-free result per role. Read nextSteps first.',
       annotations: INTERACTION_CHECK_TOOL,
       inputSchema: runScenarioInputSchema,
+      outputSchema: scenarioOutputSchema,
     },
     async (args) => {
       let release: (() => void) | undefined;
@@ -81,7 +84,7 @@ export function registerRunScenario(server: McpServer, context: McpToolContext):
             out: path.join(outDir, result.role),
           })),
         };
-        return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }] };
+        return toMcpJsonResult(payload);
       } catch (error) {
         return toMcpErrorResult(error, 'run_scenario');
       } finally {

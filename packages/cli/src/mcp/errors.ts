@@ -7,7 +7,8 @@ export type McpToolName =
   | 'compare_git_ref'
   | 'get_visual_diff'
   | 'audit_url'
-  | 'run_scenario';
+  | 'run_scenario'
+  | 'compare_history';
 
 export function toMcpFailure(failure: AgentJsonError['error']) {
   return {

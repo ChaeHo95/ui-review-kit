@@ -36,6 +36,8 @@ The report viewer now shows selected buttons, tabs and checks in Windows high co
 
 Reports now record the [color scheme](checks.md) of the captures in a new optional `colorScheme` field. The viewer shows it next to the viewports. The terminal and the Markdown summary name a dark scheme.
 
+On Windows, a comparison now opens its report when a folder in the path has `&` or `^` in its name, such as `C:\work\R&D`.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

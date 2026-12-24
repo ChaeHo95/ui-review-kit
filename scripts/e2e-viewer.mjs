@@ -810,13 +810,18 @@ test('shows real reports without layout or console problems', { concurrency }, a
         });
       await touch('touchStart', box.x + box.width * 0.5);
       await touch('touchMove', box.x + box.width * 0.3);
-      await touch('touchMove', box.x + box.width * 0.2);
+      // The finger rests before it leaves the screen. Chromium on Linux takes a drag that ends in
+      // motion as a fling, and a tap right after it only stops the fling.
+      for (let rest = 0; rest < 8; rest += 1) {
+        await touch('touchMove', box.x + box.width * 0.2 + (rest % 2));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       await touch('touchEnd', 0);
       const after = await touchPage.locator('.slider-divider').getAttribute('aria-valuenow');
       assert.notEqual(after, before, 'touch: dragging did not move the slider');
       assert.ok(Number(after) < 35, `touch: slider is at ${after}% after a drag to 20%`);
       await touchPage.locator('.route-item').nth(1).tap();
-      assert.equal(await touchPage.locator('.check-position').textContent(), '2 / 4');
+      await expectText(touchPage.locator('.check-position'), /^2 \/ 4$/);
       assert.equal(
         await touchPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         true,

@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { ReviewReport } from '@ui-review-kit/core/types';
+import { announce } from './announce';
 import { ConsoleTab } from './components/ConsoleTab';
 import { CopyButton } from './components/CopyButton';
 import { HelpDialog } from './components/HelpDialog';
@@ -15,6 +16,7 @@ import { IssuesTab } from './components/IssuesTab';
 import { LayoutTab } from './components/LayoutTab';
 import { NetworkTab } from './components/NetworkTab';
 import { Sidebar, type CheckEntry, type IssueKind, type SidebarFilter } from './components/Sidebar';
+import { StepButton } from './components/StepButton';
 import { TopBar, type ThemeChoice } from './components/TopBar';
 import { DEFAULT_VISUAL_SETTINGS, VisualTab, type VisualSettings } from './components/VisualTab';
 import {
@@ -240,13 +242,14 @@ export function App({ report }: { report?: ViewerReport }) {
   }, []);
 
   const listToggleRef = useRef<HTMLButtonElement>(null);
-  // False until the first selection effect has run, so opening a report does not move focus.
-  const focusFollowsRef = useRef(false);
+  // Empty until the first selection effect has run, so opening a report does not move focus.
+  const shownIndexRef = useRef<number>(undefined);
 
   useEffect(() => {
-    if (activeIndex === undefined) {
+    if (!activeEntry) {
       return;
     }
+    const { originalIndex: activeIndex, result, status } = activeEntry;
     const hash = `#check=${activeIndex + 1}&tab=${activeTab}`;
     if (window.location.hash !== hash) {
       try {
@@ -262,15 +265,17 @@ export function App({ report }: { report?: ViewerReport }) {
     // Focus follows the selection when it sat on another check, or when the control that held
     // it went away with the previous check. Space and Enter then act on the check shown.
     const focused = document.activeElement;
-    if (
-      item &&
-      focusFollowsRef.current &&
-      (focused === document.body || focused?.closest('.route-list'))
-    ) {
-      item.focus({ preventScroll: true });
+    const previousIndex = shownIndexRef.current;
+    shownIndexRef.current = activeIndex;
+    if (previousIndex === undefined) {
+      return;
     }
-    focusFollowsRef.current = true;
-  }, [activeIndex, activeTab]);
+    if (item && (focused === document.body || focused?.closest('.route-list'))) {
+      item.focus({ preventScroll: true });
+    } else if (previousIndex !== activeIndex) {
+      announce(`${result.route}, ${result.viewport}, ${status}`);
+    }
+  }, [activeEntry, activeTab]);
 
   // The list switches between horizontal and vertical navigation at narrow widths.
   useEffect(() => {
@@ -381,6 +386,8 @@ export function App({ report }: { report?: ViewerReport }) {
         setActiveTab(next);
         if (document.activeElement?.closest('.tabs-bar, #detail-panel')) {
           document.getElementById('tab-' + next)?.focus();
+        } else {
+          announce(`${next[0]?.toUpperCase()}${next.slice(1)} tab`);
         }
         break;
       }
@@ -579,35 +586,32 @@ export function App({ report }: { report?: ViewerReport }) {
                   <span className="check-position">
                     {activePosition + 1} / {visibleItems.length}
                   </span>
-                  <button
-                    type="button"
+                  <StepButton
                     className="tool-button tool-button--icon"
                     aria-label="Previous check"
                     title="Previous check (K)"
-                    disabled={activePosition <= 0}
+                    atEnd={activePosition <= 0}
                     onClick={() => moveSelection(-1)}
                   >
                     {'\u2191'}
-                  </button>
-                  <button
-                    type="button"
+                  </StepButton>
+                  <StepButton
                     className="tool-button tool-button--icon"
                     aria-label="Next check"
                     title="Next check (J)"
-                    disabled={activePosition >= visibleItems.length - 1}
+                    atEnd={activePosition >= visibleItems.length - 1}
                     onClick={() => moveSelection(1)}
                   >
                     {'\u2193'}
-                  </button>
-                  <button
-                    type="button"
+                  </StepButton>
+                  <StepButton
                     className="tool-button"
                     title="Next check with an issue (N)"
-                    disabled={!hasOtherIssues}
+                    atEnd={!hasOtherIssues}
                     onClick={() => moveToIssue(1)}
                   >
                     Next issue
-                  </button>
+                  </StepButton>
                 </div>
                 <p className="detail-urls">
                   <span className="meta-pair">
@@ -711,6 +715,7 @@ export function App({ report }: { report?: ViewerReport }) {
           onShortcutsEnabledChange={updateShortcutsEnabled}
         />
       )}
+      <p className="announcement" role="status" />
     </div>
   );
 }

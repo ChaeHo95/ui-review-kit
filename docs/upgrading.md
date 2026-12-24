@@ -32,7 +32,7 @@ A run whose `--out` or `--markdown-out` cannot hold the results now stops before
 
 `layout.horizontalOverflow` in the JSON output has a new optional `details` list with one sentence for each element. Before, a dialog that runs past the screen looked like a page without overflow, because `scrollWidth` and `innerWidth` were equal. The terminal no longer counts console warnings as errors in the line of a check. `nextSteps` of a scenario role no longer says that the policy passed when the HTTP status is not the expected one. `get_visual_diff` finds routes such as `/docs/v1..v2`, and a route with non-Latin letters in its plain or percent-encoded form.
 
-The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. Run a comparison again to get a report with these changes.
+The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. A screen reader now hears which check or tab a button or a shortcut brought up, and the keyboard focus stays on `Next check` at the last check. Run a comparison again to get a report with these changes.
 
 Reports now record the [color scheme](checks.md) of the captures in a new optional `colorScheme` field. The viewer shows it next to the viewports. The terminal and the Markdown summary name a dark scheme.
 

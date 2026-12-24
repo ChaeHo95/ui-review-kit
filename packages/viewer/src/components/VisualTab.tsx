@@ -10,6 +10,7 @@ import {
 import type { DiffRegion, ScreenshotComparison } from '@ui-review-kit/core/types';
 import { formatDiffPercent } from '../report-status';
 import { isCompositionKey, isTypingTarget, shortcutKey, useFocusTrap } from '../use-focus-trap';
+import { StepButton } from './StepButton';
 
 export type VisualMode = 'slider' | 'side-by-side' | 'overlay' | 'blink' | 'onion';
 export type OverlayBackground = 'head' | 'base' | 'mask';
@@ -843,27 +844,25 @@ export function VisualTab({
         </div>
 
         <div className="toolbar-group" role="group" aria-label="Zoom">
-          <button
-            type="button"
+          <StepButton
             className="tool-button tool-button--icon"
             aria-label="Zoom out"
-            disabled={zoom <= (ZOOM_STEPS[0] ?? 0) + 0.001}
+            atEnd={zoom <= (ZOOM_STEPS[0] ?? 0) + 0.001}
             onClick={() => stepZoom(-1)}
           >
             {'\u2212'}
-          </button>
+          </StepButton>
           <span className="zoom-readout" aria-live="polite">
             {Math.round(zoom * 100)}%
           </span>
-          <button
-            type="button"
+          <StepButton
             className="tool-button tool-button--icon"
             aria-label="Zoom in"
-            disabled={zoom >= (ZOOM_STEPS[ZOOM_STEPS.length - 1] ?? 0) - 0.001}
+            atEnd={zoom >= (ZOOM_STEPS[ZOOM_STEPS.length - 1] ?? 0) - 0.001}
             onClick={() => stepZoom(1)}
           >
             +
-          </button>
+          </StepButton>
           <button
             type="button"
             className={`tool-button ${settings.zoom === 'fit' ? 'tool-button--active' : ''}`}

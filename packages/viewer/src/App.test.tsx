@@ -213,6 +213,42 @@ describe('@ui-review-kit/viewer App', () => {
     expect(scope()).toContain('dark color scheme');
   });
 
+  it('tells a screen reader what changed away from the focus', () => {
+    vi.useFakeTimers();
+    try {
+      const spoken = () => {
+        act(() => vi.runAllTimers());
+        return container.querySelector('.announcement[role="status"]')?.textContent;
+      };
+      render(SAMPLE_REPORT);
+      const next = buttonByLabel('Next check');
+      next?.focus();
+      expect(spoken()).toBe('');
+      click(next);
+      expect(spoken()).toBe('/pricing, mobile, fail');
+      // The button stays in place at the last check, so the focus does too.
+      expect(next?.getAttribute('aria-disabled')).toBe('true');
+      expect(next?.disabled).toBe(false);
+      click(next);
+      expect(activeRoute()).toBe('/pricing');
+
+      pressKey('4');
+      expect(spoken()).toBe('Console tab');
+      // The focus moves to a check of the list or to a tab, and a screen reader reads those.
+      click(buttonByLabel('Previous check'));
+      expect(spoken()).toBe('/, desktop, warn');
+      routeItems()[0]?.focus();
+      pressKey('j');
+      expect(document.activeElement).toBe(routeItems()[1]);
+      container.querySelector<HTMLElement>('#tab-console')?.focus();
+      pressKey('5');
+      expect(document.activeElement).toBe(tabByLabel('Network'));
+      expect(spoken()).toBe('/, desktop, warn');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never skips a heading level on any tab', () => {
     render(SAMPLE_REPORT);
     for (const tab of ['Visual', 'Issues', 'Layout', 'Console', 'Network']) {
@@ -1002,7 +1038,7 @@ describe('@ui-review-kit/viewer App', () => {
       'All 1 checks passed.',
     );
     expect(container.textContent).toContain('Policy passed');
-    expect(buttonByText('Next issue')?.disabled).toBe(true);
+    expect(buttonByText('Next issue')?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('renders custom viewport labels and overflow guides dynamically', () => {
@@ -1490,8 +1526,8 @@ describe('@ui-review-kit/viewer App', () => {
       pressKey('+');
     }
     expect(container.querySelector('.zoom-readout')?.textContent).toBe('400%');
-    expect(buttonByLabel('Zoom in')?.disabled).toBe(true);
-    expect(buttonByLabel('Zoom out')?.disabled).toBe(false);
+    expect(buttonByLabel('Zoom in')?.getAttribute('aria-disabled')).toBe('true');
+    expect(buttonByLabel('Zoom out')?.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('shows the comparison summary sentence and strengthens the default tint at small zoom', () => {

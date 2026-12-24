@@ -96,6 +96,36 @@ function forEachRun(
 }
 
 /**
+ * Tells for each tile whether most of its different pixels are recolored, or most of those in the
+ * square of three by three tiles around it. A gradient has tiles where hardly a color repeats, and
+ * judged alone they would stay as square gaps in the marked area.
+ */
+function mostlyRecolored(
+  recolored: Uint16Array,
+  different: Uint16Array,
+  tilesX: number,
+): Uint8Array {
+  const result = new Uint8Array(recolored.length);
+  const tilesY = recolored.length / tilesX;
+  for (let y = 0; y < tilesY; y += 1) {
+    for (let x = 0; x < tilesX; x += 1) {
+      const tile = y * tilesX + x;
+      let repeated = 0;
+      let total = 0;
+      for (let row = Math.max(0, y - 1); row <= Math.min(tilesY - 1, y + 1); row += 1) {
+        for (let column = Math.max(0, x - 1); column <= Math.min(tilesX - 1, x + 1); column += 1) {
+          repeated += recolored[row * tilesX + column] ?? 0;
+          total += different[row * tilesX + column] ?? 0;
+        }
+      }
+      const alone = (recolored[tile] ?? 0) * 2 > (different[tile] ?? 0);
+      result[tile] = alone || repeated * 2 > total ? 1 : 0;
+    }
+  }
+  return result;
+}
+
+/**
  * Finds areas where one color turned into another, however faint the step is.
  *
  * pixelmatch judges each pixel on its own and passes a small step, so a page background from
@@ -106,7 +136,7 @@ function forEachRun(
  *
  * Marks the pixels in `mask` that pixelmatch passed over. A gradient or the edge of a letter on a
  * recolored surface has colors too rare to repeat. Such pixels count where most of the
- * differences around them do, so an area is marked as a whole.
+ * differences around them do, so an area is marked as a whole and without gaps.
  */
 export function markColorChanges(
   baseData: Uint8Array,
@@ -203,8 +233,9 @@ export function markColorChanges(
         return false;
       });
     });
+    const isRecolored = mostlyRecolored(recolored, different, tilesX);
     forEachRun(base, head, width, ignoreMask, (start, end) => {
-      countRun(start, end, (tile) => (recolored[tile] ?? 0) * 2 > (different[tile] ?? 0));
+      countRun(start, end, (tile) => isRecolored[tile] === 1);
     });
   }
 

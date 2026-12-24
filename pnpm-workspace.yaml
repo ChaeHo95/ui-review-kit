@@ -4,3 +4,7 @@ packages:
   - 'examples/*'
 allowBuilds:
   esbuild: true
+# The packages use the types of the oldest Node.js version that the CLI supports.
+peerDependencyRules:
+  allowedVersions:
+    'vitest>@types/node': '20'

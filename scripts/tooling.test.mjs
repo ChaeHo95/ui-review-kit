@@ -273,3 +273,11 @@ test('commitlint rejects each kind of invalid message with its rule', () => {
     assert.ok(result.output.includes('[' + rule + ']'), message + result.output);
   }
 });
+
+test('the packages are checked with the types of the oldest supported Node.js', () => {
+  const { engines, devDependencies } = JSON.parse(read('packages/cli/package.json'));
+  const oldest = engines.node.match(/^>=(\d+)$/)[1];
+  const core = JSON.parse(read('packages/core/package.json')).devDependencies;
+  for (const dependencies of [devDependencies, core])
+    assert.match(dependencies['@types/node'], new RegExp(`^\\^${oldest}\\.`));
+});

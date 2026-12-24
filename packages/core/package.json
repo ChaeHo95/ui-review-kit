@@ -22,7 +22,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
+    "@types/node": "^20.19.43",
     "@types/pngjs": "^6.0.5",
     "tsup": "^9.0.0",
     "vitest": "^5.1.2"

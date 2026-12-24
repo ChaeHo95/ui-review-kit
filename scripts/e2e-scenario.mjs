@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // Each part drives its own browsers and mostly waits for pages, so a few can run at once.
-const concurrency = availableParallelism() >= 8 ? 3 : 2;
+const concurrency = availableParallelism() >= 8 ? 5 : 3;
 const name = 'applies role state and steps independently to both sides of a comparison';
 
 test(name, { concurrency }, async (t) => {
@@ -138,6 +138,91 @@ test(name, { concurrency }, async (t) => {
       { action: 'visible', selector: 'dialog[open]' },
     ],
   };
+  // The longest part starts first.
+  part('core', async ({ cwd, run }) => {
+    const plan = await run([member, guest], 1);
+    assert.deepEqual(
+      plan.results.map((x) => x.exitCode),
+      [1, 0],
+    );
+    for (const item of plan.results)
+      assert.ok(existsSync(path.join(cwd, 'runs', item.role, 'report.html')));
+    const current = path.join(cwd, 'runs/member/report.json');
+    const history = await promisify(execFile)(
+      process.execPath,
+      [cli, 'history', path.join(cwd, 'runs/guest/report.json'), current],
+      { cwd, timeout: 15000 },
+    );
+    assert.equal(JSON.parse(history.stdout).history[1].delta.newVisualChanges, 1);
+    await checkReportHttp(cli, current);
+    assert.equal((await run([guest, guest], 2)).exitCode, 2);
+    assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
+    const broken = await run(
+      [
+        {
+          name: 'broken',
+          steps: [
+            { action: 'visible', selector: '#guest' },
+            { action: 'click', selector: '[private-fixture' },
+          ],
+        },
+        guest,
+      ],
+      2,
+    );
+    assert.equal(broken.results[1].exitCode, 0);
+    if (process.argv[2] && !process.argv.includes('diagnostics')) return;
+    const failure = broken.results[0].failure;
+    assert.equal(failure.side, 'base');
+    assert.equal(failure.step, 2);
+    assert.equal(failure.action, 'click');
+    assert.equal(failure.reason, 'STEP_FAILED');
+    assert.ok(failure.hint);
+    const mismatch = await run(
+      [{ name: 'partial', steps: [{ action: 'visible', selector: '.marker' }] }],
+      2,
+    );
+    assert.equal(mismatch.results[0].failure.side, 'head');
+    assert.equal(mismatch.results[0].failure.step, 1);
+    writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
+    const coverage = !process.argv[2] || process.argv.includes('coverage');
+    if (coverage) {
+      const unchecked = await run(
+        [
+          { name: 'unchecked', storageState: 'expired.json' },
+          {
+            ...guest,
+            name: 'clicked',
+            steps: [...guest.steps, { action: 'click', selector: 'button' }],
+          },
+          guest,
+        ],
+        1,
+      );
+      assert.deepEqual(
+        unchecked.results.map((item) => item.exitCode),
+        [0, 1, 0],
+      );
+      for (const { role, review } of unchecked.results.slice(0, 2)) {
+        assert.match(review.checks[0].captureWarnings?.join(' ') ?? '', /final visible step/i);
+        assert.doesNotMatch(review.nextSteps.join(' '), /no action needed/i);
+        for (const ext of ['json', 'html']) {
+          const file = path.join(cwd, 'runs', role, 'report.' + ext);
+          assert.match(readFileSync(file, 'utf8'), /final visible step/i);
+        }
+      }
+      assert.doesNotMatch(JSON.stringify(unchecked.results[2]), /final visible step/i);
+      assert.doesNotMatch(JSON.stringify(plan.results[0]), /final visible step/i);
+    }
+    const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
+    assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
+    assert.equal(expired.results[0].failure.step, 1);
+    assert.equal(expired.results[0].failure.side, 'base');
+    if (coverage) {
+      assert.match(expired.results[0].failure.hint, /test state/i);
+      assert.equal(expired.results[0].review, undefined);
+    }
+  });
   part('color-scheme', async ({ cwd, run }) => {
     const roles = [{ name: 'scheme', steps: [{ action: 'visible', selector: '#scheme' }] }];
     const changed = (report) => report.results[0].review.checks[0].visual.changed;
@@ -410,90 +495,6 @@ test(name, { concurrency }, async (t) => {
         readFileSync(path.join(cwd, 'runs', result.role, 'report.json'), 'utf8'),
         /private-fixture/,
       );
-    }
-  });
-  part('core', async ({ cwd, run }) => {
-    const plan = await run([member, guest], 1);
-    assert.deepEqual(
-      plan.results.map((x) => x.exitCode),
-      [1, 0],
-    );
-    for (const item of plan.results)
-      assert.ok(existsSync(path.join(cwd, 'runs', item.role, 'report.html')));
-    const current = path.join(cwd, 'runs/member/report.json');
-    const history = await promisify(execFile)(
-      process.execPath,
-      [cli, 'history', path.join(cwd, 'runs/guest/report.json'), current],
-      { cwd, timeout: 15000 },
-    );
-    assert.equal(JSON.parse(history.stdout).history[1].delta.newVisualChanges, 1);
-    await checkReportHttp(cli, current);
-    assert.equal((await run([guest, guest], 2)).exitCode, 2);
-    assert.equal((await run([{ name: '../bad' }], 2)).exitCode, 2);
-    const broken = await run(
-      [
-        {
-          name: 'broken',
-          steps: [
-            { action: 'visible', selector: '#guest' },
-            { action: 'click', selector: '[private-fixture' },
-          ],
-        },
-        guest,
-      ],
-      2,
-    );
-    assert.equal(broken.results[1].exitCode, 0);
-    if (process.argv[2] && !process.argv.includes('diagnostics')) return;
-    const failure = broken.results[0].failure;
-    assert.equal(failure.side, 'base');
-    assert.equal(failure.step, 2);
-    assert.equal(failure.action, 'click');
-    assert.equal(failure.reason, 'STEP_FAILED');
-    assert.ok(failure.hint);
-    const mismatch = await run(
-      [{ name: 'partial', steps: [{ action: 'visible', selector: '.marker' }] }],
-      2,
-    );
-    assert.equal(mismatch.results[0].failure.side, 'head');
-    assert.equal(mismatch.results[0].failure.step, 1);
-    writeFileSync(path.join(cwd, 'expired.json'), JSON.stringify({ cookies: [], origins: [] }));
-    const coverage = !process.argv[2] || process.argv.includes('coverage');
-    if (coverage) {
-      const unchecked = await run(
-        [
-          { name: 'unchecked', storageState: 'expired.json' },
-          {
-            ...guest,
-            name: 'clicked',
-            steps: [...guest.steps, { action: 'click', selector: 'button' }],
-          },
-          guest,
-        ],
-        1,
-      );
-      assert.deepEqual(
-        unchecked.results.map((item) => item.exitCode),
-        [0, 1, 0],
-      );
-      for (const { role, review } of unchecked.results.slice(0, 2)) {
-        assert.match(review.checks[0].captureWarnings?.join(' ') ?? '', /final visible step/i);
-        assert.doesNotMatch(review.nextSteps.join(' '), /no action needed/i);
-        for (const ext of ['json', 'html']) {
-          const file = path.join(cwd, 'runs', role, 'report.' + ext);
-          assert.match(readFileSync(file, 'utf8'), /final visible step/i);
-        }
-      }
-      assert.doesNotMatch(JSON.stringify(unchecked.results[2]), /final visible step/i);
-      assert.doesNotMatch(JSON.stringify(plan.results[0]), /final visible step/i);
-    }
-    const expired = await run([{ ...member, storageState: 'expired.json' }], 2);
-    assert.equal(expired.results[0].failure.reason, 'TIMEOUT');
-    assert.equal(expired.results[0].failure.step, 1);
-    assert.equal(expired.results[0].failure.side, 'base');
-    if (coverage) {
-      assert.match(expired.results[0].failure.hint, /test state/i);
-      assert.equal(expired.results[0].review, undefined);
     }
   });
   await Promise.all(parts);

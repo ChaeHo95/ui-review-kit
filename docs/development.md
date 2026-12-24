@@ -11,7 +11,7 @@ pnpm run build
 pnpm run test:e2e
 ```
 
-`test:e2e` runs the scripts in `scripts/run-e2e.mjs` at the same time, by default as many as half of the CPU cores and at least two. Each script gets its own temporary directory and free ports. The run continues after a failure, prints the log of every failed script at the end and exits with code 1. Set `E2E_CONCURRENCY=1` to run one script at a time, or start one script directly with `node scripts/e2e-smoke.mjs`. Add a new `scripts/e2e-*.mjs` file to the list in `scripts/run-e2e.mjs`. A test fails when one is missing.
+`test:e2e` runs the scripts in `scripts/run-e2e.mjs` at the same time, by default as many as half of the CPU cores and at least two. Each script gets its own temporary directory and free ports. The longer scripts also run their parts at the same time, and a failure names the part. The run continues after a failure, prints the log of every failed script at the end and exits with code 1. Set `E2E_CONCURRENCY=1` to run one script at a time, or start one script directly with `node scripts/e2e-smoke.mjs`. Add a new `scripts/e2e-*.mjs` file to the list in `scripts/run-e2e.mjs`. A test fails when one is missing.
 
 The smoke test starts both demo variants and removes its temporary reports on exit. To keep a report, start the two servers in separate POSIX terminals at the repository root.
 

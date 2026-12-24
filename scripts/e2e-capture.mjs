@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -153,7 +154,7 @@ function startServer(variant) {
         answer('together');
         return;
       }
-      const alone = setTimeout(() => answerPartner('alone'), 500);
+      const alone = setTimeout(() => answerPartner('alone'), 1000);
       answerPartner = (text) => {
         clearTimeout(alone);
         answerPartner = undefined;
@@ -279,567 +280,619 @@ function pixelAt(buffer, x, y) {
   return { width: png.width, height: png.height, rgb: [...png.data.subarray(offset, offset + 3)] };
 }
 
-const browser = await launchReviewBrowser();
-try {
-  // Matching sign-in screens can pass the visual policy while the requested page was never seen.
-  const guest = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/workspace'],
-    viewports: [viewport],
+// The checks mostly wait for pages, so several parts run at the same time, the slowest first. Each
+// part has a browser of its own.
+const concurrency = availableParallelism() >= 8 ? 5 : 3;
+
+test('captures pages in a stable and complete state', { concurrency }, async (t) => {
+  t.after(() => {
+    server.close();
+    headServer.close();
   });
-  assert.equal(guest.summary.visualChanges, 0);
-  assert.equal(guest.summary.status, 'pass');
-  assert.match(guest.results[0].captureWarnings?.join(' ') ?? '', /different origin or path/);
-  assert.ok(!JSON.stringify(guest).includes('private-destination'));
-  for (const hash of ['#/workspace', '#!/workspace', '#details', '#/admin?tab=settings']) {
-    const snapshot = await collectPageSnapshot(browser, origin + '/spa' + hash, viewport, 8000);
-    const warnings = snapshot.captureWarnings.join(' ');
-    assert.equal(warnings.includes('hash route'), hash.endsWith('workspace'), hash);
-    assert.doesNotMatch(warnings, /sign-in\?|private-destination/);
-  }
-  const asRole = (role) =>
-    collectPageSnapshot(browser, origin + '/workspace', viewport, 8000, {
-      headers: { 'x-test-view': role },
-    });
-  const member = await asRole('member');
-  assert.match(member.captureWarnings.join(' '), /HTTP 403/);
-  const admin = await asRole('admin');
-  assert.deepEqual(admin.captureWarnings, []);
-  assert.ok(compareScreenshots(member.screenshot, admin.screenshot).diffPixels > 0);
-  const changeAccess = (role) =>
-    collectPageSnapshot(browser, origin + '/access', viewport, 8000, {
-      headers: { 'x-test-view': role },
-      steps: [
-        { action: 'click', selector: 'a' },
-        { action: 'visible', selector: '#result' },
-      ],
-    });
-  const denied = await changeAccess('deny');
-  const restored = await changeAccess('restore');
-  assert.deepEqual(
-    [denied, restored].map(
-      (snapshot) => snapshot.captureWarnings.join(' ').match(/HTTP \d+/g) ?? [],
-    ),
-    [['HTTP 403'], []],
-  );
-  const signedOut = await collectPageSnapshot(browser, origin + '/signed-out', viewport, 8000);
-  assert.match(signedOut.captureWarnings.join(' '), /HTTP 401/);
-  const docs = await collectPageSnapshot(browser, origin + '/docs', viewport, 8000);
-  assert.deepEqual(docs.captureWarnings, []);
+  const parts = [];
+  const part = (name, check) =>
+    parts.push(
+      t.test(name, async () => {
+        const browser = await launchReviewBrowser();
+        try {
+          await check(browser);
+        } finally {
+          await browser.close();
+        }
+      }),
+    );
 
-  // A finite page can exceed the walk limit without adding content.
-  const longPage = await collectPageSnapshot(
-    browser,
-    origin + '/tall',
-    { name: 'mobile', width: 320, height: 200 },
-    20000,
-    { scrollPage: true },
-  );
-  assert.ok(longPage.captureWarnings.some((w) => w.includes('60 screens')));
-  assert.ok(
-    !longPage.captureWarnings.some((w) => w.includes('kept growing')),
-    longPage.captureWarnings.join(' '),
-  );
-
-  const coverage = await collectPageSnapshot(browser, origin + '/coverage', viewport, 8000);
-  const failedSecond = {
-    newContext: async (settings) => {
-      const context = await browser.newContext(settings);
-      context.on('page', (page) => {
-        const screenshot = page.screenshot.bind(page);
-        let calls = 0;
-        page.screenshot = (options) =>
-          ++calls === 2 ? Promise.reject(new Error('second failed')) : screenshot(options);
-      });
-      return context;
-    },
-  };
-  const partial = await collectPageSnapshot(failedSecond, origin + '/fixed', viewport, 8000);
-  const incomplete = [];
-  await discoverRoutes(origin, {
-    browser,
-    seedRoutes: ['/links'],
-    onIncomplete: (route) => incomplete.push(route),
+  part('an unresponsive page', async (browser) => {
+    // A page whose main thread never yields fails with an error that names it.
+    await assert.rejects(
+      collectPageSnapshot(browser, `${origin}/busy`, viewport, 1000),
+      (error) =>
+        error.message ===
+        `Failed to capture ${origin}/busy: the page did not respond within 10000 ms.`,
+    );
   });
-  assert.deepEqual(
-    [
-      coverage.captureWarnings.some((w) => w.includes('JSON')),
-      partial.captureWarnings.some((w) => w.includes('repeat capture failed')),
-      incomplete,
-    ],
-    [true, true, ['/offline']],
-  );
-  assert.ok(partial.screenshot.length > 0);
-  // A strict style-src CSP must not abort the capture.
-  const csp = await collectPageSnapshot(browser, `${origin}/csp`, viewport, 15000);
-  assert.equal(pixelAt(csp.screenshot, 0, 0).width, 1440);
 
-  // A transition that is already running is captured in its end state.
-  const transition = await collectPageSnapshot(browser, `${origin}/transition`, viewport, 15000);
-  assert.deepEqual(pixelAt(transition.screenshot, 150, 150).rgb, [0, 0, 0]);
-
-  // A slow lazy image far below the fold is loaded before the screenshot.
-  const lazy = await collectPageSnapshot(browser, `${origin}/lazy`, viewport, 15000);
-  assert.deepEqual(pixelAt(lazy.screenshot, 100, 8100).rgb, [255, 0, 0]);
-  assert.deepEqual(lazy.layoutIssues, []);
-
-  // A masked element that exists only in head does not create a diff.
-  const maskOptions = { mask: ['.ad'] };
-  const maskBase = await collectPageSnapshot(
-    browser,
-    `${origin}/mask-base`,
-    viewport,
-    15000,
-    maskOptions,
-  );
-  const maskHead = await collectPageSnapshot(
-    browser,
-    `${origin}/mask-head`,
-    viewport,
-    15000,
-    maskOptions,
-  );
-  assert.deepEqual(maskBase.maskRects, []);
-  assert.deepEqual(maskHead.maskRects, [{ x: 20, y: 20, width: 100, height: 50 }]);
-  assert.deepEqual(pixelAt(maskHead.screenshot, 60, 40).rgb, [128, 128, 128]);
-  const unmasked = compareScreenshots(maskBase.screenshot, maskHead.screenshot);
-  assert.equal(unmasked.diffPixels, 5000);
-  const masked = compareScreenshots(maskBase.screenshot, maskHead.screenshot, {
-    ignoreRects: [...maskBase.maskRects, ...maskHead.maskRects],
-  });
-  assert.equal(masked.diffPixels, 0);
-  assert.equal(masked.ignoredPixels, 5000);
-
-  // The mask is a palette image. The browser must show its three kinds of pixels.
-  const small = new PNG({ width: 21, height: 20 });
-  small.data.fill(255);
-  const taller = new PNG({ width: 21, height: 30 });
-  taller.data.fill(255);
-  taller.data.fill(0, 0, 4);
-  taller.data[3] = 255;
-  const maskPage = await browser.newPage();
-  const shown = await maskPage.evaluate(
-    async (src) => {
-      const image = new globalThis.Image();
-      image.src = src;
-      await image.decode();
-      const canvas = new globalThis.OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-      const context = canvas.getContext('2d');
-      context.drawImage(image, 0, 0);
-      const at = (x, y) => [...context.getImageData(x, y, 1, 1).data];
-      return [canvas.width, canvas.height, at(0, 0), at(20, 19), at(20, 29)];
-    },
-    compareScreenshots(PNG.sync.write(small), PNG.sync.write(taller)).diffDataUrl,
-  );
-  await maskPage.close();
-  assert.deepEqual(shown.slice(0, 4), [21, 30, [236, 72, 153, 255], [0, 0, 0, 0]]);
-  // The canvas rounds the color of a translucent pixel.
-  assert.equal(shown[4][3], 96);
-  [245, 158, 11].forEach((value, i) => assert.ok(Math.abs(shown[4][i] - value) <= 2, shown[4]));
-
-  // The same case end to end through runReview, plus the strict CSP route.
-  const review = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/mask', '/csp'],
-    viewports: [viewport],
-    mask: ['.ad'],
-  });
-  assert.equal(review.summary.status, 'pass');
-  assert.equal(review.summary.visualChanges, 0);
-  assert.equal(review.results[0].screenshots.diffPixels, 0);
-  assert.equal(review.results[0].screenshots.ignoredPixels, 5000);
-  assert.equal(review.results[0].screenshots.changed, false);
-  assert.equal(review.visualMinRegionPixels, 100);
-
-  // Base and head load at the same time, so a clock on the page shows the same time on both.
-  // Steps can change data that both sides share, so they run on one side after the other.
-  for (const [options, expected] of [
-    [{}, 'together'],
-    [{ concurrency: 1 }, 'alone'],
-    [{ steps: [{ action: 'visible', selector: 'main' }] }, 'alone'],
-  ]) {
-    const { results } = await runReview({
+  part('sign-in redirects', async (browser) => {
+    // Matching sign-in screens can pass the visual policy while the requested page was never seen.
+    const guest = await runReview({
       baseUrl: origin,
       headUrl: headOrigin,
-      routes: ['/pair'],
+      routes: ['/workspace'],
       viewports: [viewport],
-      ...options,
     });
-    assert.deepEqual(
-      [...results[0].newConsoleIssues, ...results[0].existingConsoleIssues].map(
-        (issue) => issue.message,
-      ),
-      [expected],
-      JSON.stringify(options),
-    );
-  }
-
-  // A design token that moves by one step changes no pixel enough to count on its own.
-  const tint = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/tint'],
-    viewports: [viewport],
+    assert.equal(guest.summary.visualChanges, 0);
+    assert.equal(guest.summary.status, 'pass');
+    assert.match(guest.results[0].captureWarnings?.join(' ') ?? '', /different origin or path/);
+    assert.ok(!JSON.stringify(guest).includes('private-destination'));
+    for (const hash of ['#/workspace', '#!/workspace', '#details', '#/admin?tab=settings']) {
+      const snapshot = await collectPageSnapshot(browser, origin + '/spa' + hash, viewport, 8000);
+      const warnings = snapshot.captureWarnings.join(' ');
+      assert.equal(warnings.includes('hash route'), hash.endsWith('workspace'), hash);
+      assert.doesNotMatch(warnings, /sign-in\?|private-destination/);
+    }
   });
-  const tinted = tint.results[0].screenshots;
-  assert.equal(tint.summary.visualChanges, 1);
-  assert.deepEqual(tinted.changeReasons, ['ratio', 'region']);
-  assert.deepEqual(tinted.colorChanges, [
-    { base: '#ffffff', head: '#fafafa', pixels: 1440 * 900 - 302 * 202 },
-    { base: '#2563eb', head: '#1d4ed8', pixels: 300 * 200 },
-    { base: '#e5e7eb', head: '#d1d5db', pixels: 302 * 202 - 300 * 200 },
-  ]);
-  assert.equal(tinted.diffPixels, 1440 * 900);
-  assert.match(tinted.summary, /Main color change: #ffffff to #fafafa \(1,234,996 px\)\./);
 
-  await assert.rejects(
-    collectPageSnapshot(browser, `${origin}/mask-base`, viewport, 15000, { mask: ['div[[['] }),
-    /Invalid mask selector "div\[\[\["/,
-  );
-
-  // A mask inside an iframe is ignored at the position where it is painted.
-  const frame = await collectPageSnapshot(browser, `${origin}/frame`, viewport, 15000, {
-    mask: ['iframe >> internal:control=enter-frame >> .ad'],
-  });
-  assert.deepEqual(frame.maskRects, [{ x: 120, y: 220, width: 100, height: 50 }]);
-  assert.deepEqual(pixelAt(frame.screenshot, 170, 245).rgb, [128, 128, 128]);
-
-  // Hidden and off-screen scroll containers do not hide captured content.
-  const drawer = await collectPageSnapshot(browser, `${origin}/drawer`, viewport, 15000);
-  assert.deepEqual(drawer.captureWarnings, []);
-
-  // Content inside an inner scroll container is reported, not silently dropped.
-  const inner = await collectPageSnapshot(browser, `${origin}/inner`, viewport, 15000);
-  assert.equal(pixelAt(inner.screenshot, 0, 0).height, 900);
-  assert.equal(inner.captureWarnings.length, 1);
-  assert.match(inner.captureWarnings[0], /Inner scroll container "div#app" holds 4000px/);
-  assert.deepEqual(csp.captureWarnings, []);
-
-  // Full-page capture keeps 100vh at the viewport height and paints a fixed header once.
-  const fixed = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
-  assert.equal(pixelAt(fixed.screenshot, 0, 0).height, 2900);
-  assert.deepEqual(pixelAt(fixed.screenshot, 700, 25).rgb, [0, 0, 255]);
-  assert.deepEqual(pixelAt(fixed.screenshot, 700, 899).rgb, [255, 255, 255]);
-  assert.deepEqual(pixelAt(fixed.screenshot, 700, 925).rgb, [0, 255, 0]);
-  assert.deepEqual(pixelAt(fixed.screenshot, 700, 2000).rgb, [0, 255, 0]);
-
-  // Two captures of the same page are pixel-identical.
-  const again = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
-  assert.equal(compareScreenshots(fixed.screenshot, again.screenshot).diffPixels, 0);
-
-  // Rendered text: anti-aliased glyphs must not produce false diffs between two captures,
-  // and a one pixel horizontal shift of the paragraph must still count as a visual change.
-  const text = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
-  const textAgain = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
-  const sameText = compareScreenshots(text.screenshot, textAgain.screenshot);
-  assert.equal(sameText.diffPixels, 0);
-  assert.equal(sameText.changed, false);
-  const shifted = await collectPageSnapshot(browser, `${origin}/text-shifted`, viewport, 15000);
-  const shiftedText = compareScreenshots(text.screenshot, shifted.screenshot);
-  assert.ok(shiftedText.diffPixels > 1000, `1px text shift: ${shiftedText.diffPixels} px`);
-  assert.equal(shiftedText.changed, true);
-  assert.ok(shiftedText.regionCount >= 1);
-
-  // A font request that never completes fails within the navigation timeout and names the page.
-  const fontStart = Date.now();
-  await assert.rejects(collectPageSnapshot(browser, `${origin}/font`, viewport, 4000), (error) =>
-    error.message.startsWith(`Failed to capture ${origin}/font:`),
-  );
-  assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
-
-  // A playing video is paused on its first frame (red), whenever the capture happens.
-  const videoSnapshot = await collectPageSnapshot(browser, `${origin}/video`, viewport, 15000);
-  const video = PNG.sync.read(videoSnapshot.screenshot);
-  const videoPixel = [
-    ...video.data.subarray((160 * video.width + 160) * 4, (160 * video.width + 160) * 4 + 3),
-  ];
-  assert.ok(
-    videoPixel[0] > 180 && videoPixel[1] < 90 && videoPixel[2] < 90,
-    `video frame is not the first one: rgb(${videoPixel.join(', ')})`,
-  );
-
-  // The page renders its light theme by default and its dark theme on request.
-  const themeAt = (snapshot) => pixelAt(snapshot.screenshot, 300, 300).rgb;
-  assert.deepEqual(
-    themeAt(await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000)),
-    [255, 255, 255],
-  );
-  assert.deepEqual(
-    themeAt(
-      await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000, {
-        colorScheme: 'dark',
-      }),
-    ),
-    [0, 0, 128],
-  );
-
-  // Content that appears on scroll is missing by default and present with the page walk.
-  const lateAt = (snapshot) => pixelAt(snapshot.screenshot, 100, 3100).rgb;
-  const unscrolled = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000);
-  assert.notDeepEqual(lateAt(unscrolled), [255, 0, 0]);
-  const walked = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000, {
-    scrollPage: true,
-  });
-  assert.deepEqual(lateAt(walked), [255, 0, 0]);
-  assert.deepEqual(walked.captureWarnings, []);
-
-  // A page that comes to rest is compared in its final state, without a warning. Layout findings
-  // and masks belong to that state too.
-  const settled = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/settles'],
-    viewports: [viewport],
-    mask: ['.ad'],
-  });
-  const settledCheck = settled.results[0];
-  assert.equal(settledCheck.captureWarnings, undefined);
-  assert.equal(settledCheck.screenshots.diffPixels, 0);
-  assert.equal(settledCheck.screenshots.ignoredPixels, 5000);
-  assert.deepEqual(
-    settledCheck.existingLayoutIssues.map((issue) => issue.selector),
-    ['div#wide'],
-  );
-  const settledShot = Buffer.from(settledCheck.screenshots.headDataUrl.split(',')[1], 'base64');
-  assert.deepEqual(pixelAt(settledShot, 700, 250).rgb, [0, 51, 102]);
-  assert.deepEqual(pixelAt(settledShot, 100, 4100).rgb, [255, 0, 0]);
-
-  // Base changes after its first capture and head after its second one. Alone, head would stop
-  // before its change. Together both sides go on until both are at rest.
-  const changesAfter = (count) => ({
-    newContext: async (settings) => {
-      const context = await browser.newContext(settings);
-      context.on('page', (page) => {
-        const screenshot = page.screenshot.bind(page);
-        let calls = 0;
-        page.screenshot = async (options) => {
-          const image = await screenshot(options);
-          calls += 1;
-          if (calls === count)
-            await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
-          return image;
-        };
+  part('role-specific views, 401 and 403', async (browser) => {
+    const asRole = (role) =>
+      collectPageSnapshot(browser, origin + '/workspace', viewport, 8000, {
+        headers: { 'x-test-view': role },
       });
-      return context;
-    },
+    const member = await asRole('member');
+    assert.match(member.captureWarnings.join(' '), /HTTP 403/);
+    const admin = await asRole('admin');
+    assert.deepEqual(admin.captureWarnings, []);
+    assert.ok(compareScreenshots(member.screenshot, admin.screenshot).diffPixels > 0);
+    const changeAccess = (role) =>
+      collectPageSnapshot(browser, origin + '/access', viewport, 8000, {
+        headers: { 'x-test-view': role },
+        steps: [
+          { action: 'click', selector: 'a' },
+          { action: 'visible', selector: '#result' },
+        ],
+      });
+    const denied = await changeAccess('deny');
+    const restored = await changeAccess('restore');
+    assert.deepEqual(
+      [denied, restored].map(
+        (snapshot) => snapshot.captureWarnings.join(' ').match(/HTTP \d+/g) ?? [],
+      ),
+      [['HTTP 403'], []],
+    );
+    const signedOut = await collectPageSnapshot(browser, origin + '/signed-out', viewport, 8000);
+    assert.match(signedOut.captureWarnings.join(' '), /HTTP 401/);
+    const docs = await collectPageSnapshot(browser, origin + '/docs', viewport, 8000);
+    assert.deepEqual(docs.captureWarnings, []);
   });
-  const pair = pairCaptures();
-  const colorOf = async (count, options) => {
-    const snapshot = await collectPageSnapshot(
-      changesAfter(count),
-      `${origin}/plain`,
+
+  part('masks on one side, in a frame and with an invalid selector', async (browser) => {
+    // A masked element that exists only in head does not create a diff.
+    const maskOptions = { mask: ['.ad'] };
+    const maskBase = await collectPageSnapshot(
+      browser,
+      `${origin}/mask-base`,
       viewport,
       15000,
-      options,
+      maskOptions,
     );
-    assert.deepEqual(snapshot.captureWarnings, []);
-    return pixelAt(snapshot.screenshot, 10, 10).rgb;
-  };
-  assert.deepEqual(await colorOf(2, {}), [255, 255, 255]);
-  assert.deepEqual(
-    await Promise.all([1, 2].map((count) => colorOf(count, { eitherMoved: pair.eitherMoved }))),
-    [
-      [0, 51, 102],
-      [0, 51, 102],
-    ],
-  );
-
-  // A canvas that keeps drawing is reported with its position, and a mask silences it.
-  const canvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000);
-  assert.deepEqual(canvas.captureWarnings, [
-    'Content changed between two captures 250 ms apart at x=100, y=100, 200x200. An animated image, a canvas drawing or a late widget is still moving there: cover it with --mask.',
-  ]);
-  const maskedCanvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000, {
-    mask: ['#c'],
-  });
-  assert.deepEqual(maskedCanvas.captureWarnings, []);
-  assert.deepEqual(videoSnapshot.captureWarnings, []);
-
-  // Credentials in a target URL sign the browser in and stay out of every result and error.
-  const withCredentials = (value) => value.replace('://', '://' + TEST_LOGIN + '@');
-  const basic = await collectPageSnapshot(
-    browser,
-    withCredentials(origin) + '/basic',
-    viewport,
-    15000,
-  );
-  assert.equal(basic.url, origin + '/basic');
-  assert.deepEqual(basic.consoleIssues, []);
-  assert.deepEqual(basic.captureWarnings, []);
-  assert.deepEqual(
-    basic.networkRequests.map((request) => [request.path, request.status]),
-    [['/basic-data', 200]],
-  );
-  const basicReview = await runReview({
-    baseUrl: withCredentials(origin),
-    headUrl: withCredentials(headOrigin),
-    routes: ['/basic'],
-    viewports: [viewport],
-    crawl: true,
-    maxRoutes: 2,
-  });
-  assert.equal(basicReview.summary.status, 'pass');
-  assert.equal(basicReview.baseUrl, origin + '/');
-  assert.equal(basicReview.headUrl, headOrigin + '/');
-  assert.equal(basicReview.results[0].baseUrl, origin + '/basic');
-  assert.equal(basicReview.results[0].headUrl, headOrigin + '/basic');
-  assert.deepEqual(basicReview.routes, ['/basic', '/basic-next']);
-  assert.ok(!JSON.stringify(basicReview).includes(TEST_PASSWORD));
-  for (const run of [
-    () => collectPageSnapshot(browser, withCredentials('http://127.0.0.1:9/'), viewport, 2000),
-    () => discoverRoutes(withCredentials('http://127.0.0.1:9/'), { browser, timeoutMs: 2000 }),
-  ]) {
-    await assert.rejects(run(), (error) => {
-      assert.match(error.message, /^Failed to navigate to http:\/\/127\.0\.0\.1:9\/: /);
-      assert.ok(!error.message.includes(TEST_PASSWORD), error.message);
-      return true;
-    });
-  }
-
-  // A broken image is the same finding on both builds even when its query changes per load.
-  const broken = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/broken'],
-    viewports: [viewport],
-  });
-  assert.deepEqual(broken.results[0].newLayoutIssues, []);
-  assert.deepEqual(
-    broken.results[0].existingLayoutIssues.map((issue) => issue.detail),
-    ['Broken image: /missing.png', 'Broken image: data:image/png;base64'],
-  );
-  assert.equal(broken.summary.newLayoutIssues, 0);
-
-  // Native dialogs are dismissed and reported, so a confirm that was answered Cancel is visible.
-  const dialogs = await collectPageSnapshot(browser, `${origin}/dialogs`, viewport, 15000);
-  assert.deepEqual(dialogs.captureWarnings, [
-    'The page opened 2 native dialogs (alert, confirm). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.',
-  ]);
-  // A new tab or window is reported because only the original page is captured.
-  const opens = await collectPageSnapshot(browser, `${origin}/opens`, viewport, 15000, {
-    steps: [
-      { action: 'click', selector: '#tab' },
-      { action: 'click', selector: '#win' },
-    ],
-  });
-  assert.deepEqual(opens.captureWarnings, [
-    'The page opened 2 new tabs or windows. Only the original page was captured.',
-  ]);
-  assert.deepEqual(
-    browser.contexts().map((context) => context.pages().length),
-    [],
-  );
-  // Requests that the server refused for sign-in reasons are reported even when both builds match.
-  const refused = await runReview({
-    baseUrl: origin,
-    headUrl: headOrigin,
-    routes: ['/denied'],
-    viewports: [viewport],
-  });
-  assert.equal(refused.summary.status, 'pass');
-  assert.deepEqual(refused.results[0].captureWarnings, [
-    'Requests from the page returned HTTP 401 or 403 on 2 paths. Confirm the sign-in state and role before you accept the result.',
-  ]);
-
-  // An open dialog wider than the screen hides its own controls, and is a layout issue.
-  const phone = { name: 'mobile', width: 375, height: 812 };
-  const wideDialog = await collectPageSnapshot(browser, `${origin}/wide-dialog`, phone, 15000);
-  assert.deepEqual(wideDialog.layoutIssues, [
-    {
-      type: 'horizontal-overflow',
-      selector: 'div#sheet',
-      detail: 'Dialog content right edge (620px) exceeds viewport width (375px)',
-    },
-  ]);
-  assert.deepEqual(
-    (await collectPageSnapshot(browser, `${origin}/wide-dialog`, viewport, 15000)).layoutIssues,
-    [],
-  );
-  assert.deepEqual(
-    (await collectPageSnapshot(browser, `${origin}/fit-dialog`, phone, 15000)).layoutIssues,
-    [],
-  );
-
-  // A dialog pushed past the left edge is a layout issue. A fixed dialog cut off below the
-  // screen with no way to scroll is a capture warning, because the report has no type for it.
-  const leftDialog = await collectPageSnapshot(browser, `${origin}/left-dialog`, phone, 15000);
-  assert.deepEqual(leftDialog.layoutIssues, [
-    {
-      type: 'horizontal-overflow',
-      selector: 'div#shifted',
-      detail: 'Dialog content left edge (-80px) is outside the viewport width (375px)',
-    },
-  ]);
-  const tallDialog = await collectPageSnapshot(browser, `${origin}/tall-dialog`, phone, 15000);
-  assert.deepEqual(tallDialog.layoutIssues, []);
-  assert.deepEqual(tallDialog.captureWarnings, [
-    'An open dialog (div#tall) extends 328px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.',
-  ]);
-  const quiet = await collectPageSnapshot(browser, `${origin}/quiet-dialogs`, phone, 15000);
-  assert.deepEqual(quiet.layoutIssues, []);
-  assert.deepEqual(quiet.captureWarnings, []);
-  for (const route of ['/fit-dialog', '/wide-dialog']) {
-    const snapshot = await collectPageSnapshot(browser, origin + route, phone, 15000);
-    assert.deepEqual(snapshot.captureWarnings, []);
-  }
-
-  // An expired cookie in the saved state is reported before the capture warnings of each check.
-  const stateDir = mkdtempSync(path.join(tmpdir(), 'urk-cookie-'));
-  try {
-    const storageState = path.join(stateDir, 'state.json');
-    const cookie = { name: 'sid', value: 'private-fixture', domain: '127.0.0.1', path: '/' };
-    writeFileSync(
-      storageState,
-      JSON.stringify({ cookies: [{ ...cookie, expires: 1 }], origins: [] }),
+    const maskHead = await collectPageSnapshot(
+      browser,
+      `${origin}/mask-head`,
+      viewport,
+      15000,
+      maskOptions,
     );
-    const expiredText =
-      'Storage state has 1 expired cookie for the target site. Sign in again and save the state with Playwright storageState() if the page appears signed out.';
-    const staleInspect = await runInspect({
-      url: origin,
-      routes: ['/text'],
-      viewports: [viewport],
-      storageState,
+    assert.deepEqual(maskBase.maskRects, []);
+    assert.deepEqual(maskHead.maskRects, [{ x: 20, y: 20, width: 100, height: 50 }]);
+    assert.deepEqual(pixelAt(maskHead.screenshot, 60, 40).rgb, [128, 128, 128]);
+    const unmasked = compareScreenshots(maskBase.screenshot, maskHead.screenshot);
+    assert.equal(unmasked.diffPixels, 5000);
+    const masked = compareScreenshots(maskBase.screenshot, maskHead.screenshot, {
+      ignoreRects: [...maskBase.maskRects, ...maskHead.maskRects],
     });
-    assert.deepEqual(staleInspect.results[0].captureWarnings, [expiredText]);
-    const staleReview = await runReview({
+    assert.equal(masked.diffPixels, 0);
+    assert.equal(masked.ignoredPixels, 5000);
+
+    // The mask is a palette image. The browser must show its three kinds of pixels.
+    const small = new PNG({ width: 21, height: 20 });
+    small.data.fill(255);
+    const taller = new PNG({ width: 21, height: 30 });
+    taller.data.fill(255);
+    taller.data.fill(0, 0, 4);
+    taller.data[3] = 255;
+    const maskPage = await browser.newPage();
+    const shown = await maskPage.evaluate(
+      async (src) => {
+        const image = new globalThis.Image();
+        image.src = src;
+        await image.decode();
+        const canvas = new globalThis.OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const at = (x, y) => [...context.getImageData(x, y, 1, 1).data];
+        return [canvas.width, canvas.height, at(0, 0), at(20, 19), at(20, 29)];
+      },
+      compareScreenshots(PNG.sync.write(small), PNG.sync.write(taller)).diffDataUrl,
+    );
+    await maskPage.close();
+    assert.deepEqual(shown.slice(0, 4), [21, 30, [236, 72, 153, 255], [0, 0, 0, 0]]);
+    // The canvas rounds the color of a translucent pixel.
+    assert.equal(shown[4][3], 96);
+    [245, 158, 11].forEach((value, i) => assert.ok(Math.abs(shown[4][i] - value) <= 2, shown[4]));
+
+    // The same case end to end through runReview, plus the strict CSP route.
+    const review = await runReview({
       baseUrl: origin,
       headUrl: headOrigin,
-      routes: ['/text'],
+      routes: ['/mask', '/csp'],
       viewports: [viewport],
-      storageState,
+      mask: ['.ad'],
     });
-    assert.deepEqual(staleReview.results[0].captureWarnings, [expiredText]);
-    assert.doesNotMatch(JSON.stringify([staleInspect, staleReview]), /private-fixture/);
-    writeFileSync(
-      storageState,
-      JSON.stringify({ cookies: [{ ...cookie, expires: -1 }], origins: [] }),
+    assert.equal(review.summary.status, 'pass');
+    assert.equal(review.summary.visualChanges, 0);
+    assert.equal(review.results[0].screenshots.diffPixels, 0);
+    assert.equal(review.results[0].screenshots.ignoredPixels, 5000);
+    assert.equal(review.results[0].screenshots.changed, false);
+    assert.equal(review.visualMinRegionPixels, 100);
+
+    await assert.rejects(
+      collectPageSnapshot(browser, `${origin}/mask-base`, viewport, 15000, { mask: ['div[[['] }),
+      /Invalid mask selector "div\[\[\["/,
     );
-    const fresh = await runInspect({
-      url: origin,
-      routes: ['/text'],
-      viewports: [viewport],
-      storageState,
+
+    // A mask inside an iframe is ignored at the position where it is painted.
+    const frame = await collectPageSnapshot(browser, `${origin}/frame`, viewport, 15000, {
+      mask: ['iframe >> internal:control=enter-frame >> .ad'],
     });
-    assert.equal(fresh.results[0].captureWarnings, undefined);
-  } finally {
-    rmSync(stateDir, { recursive: true, force: true });
-  }
+    assert.deepEqual(frame.maskRects, [{ x: 120, y: 220, width: 100, height: 50 }]);
+    assert.deepEqual(pixelAt(frame.screenshot, 170, 245).rgb, [128, 128, 128]);
+  });
 
-  // A page whose main thread never yields fails with an error that names it.
-  await assert.rejects(
-    collectPageSnapshot(browser, `${origin}/busy`, viewport, 1000),
-    (error) =>
-      error.message ===
-      `Failed to capture ${origin}/busy: the page did not respond within 10000 ms.`,
-  );
-} finally {
-  await browser.close();
-  server.close();
-  headServer.close();
-}
+  part('open dialogs', async (browser) => {
+    // An open dialog wider than the screen hides its own controls, and is a layout issue.
+    const phone = { name: 'mobile', width: 375, height: 812 };
+    const wideDialog = await collectPageSnapshot(browser, `${origin}/wide-dialog`, phone, 15000);
+    assert.deepEqual(wideDialog.layoutIssues, [
+      {
+        type: 'horizontal-overflow',
+        selector: 'div#sheet',
+        detail: 'Dialog content right edge (620px) exceeds viewport width (375px)',
+      },
+    ]);
+    assert.deepEqual(
+      (await collectPageSnapshot(browser, `${origin}/wide-dialog`, viewport, 15000)).layoutIssues,
+      [],
+    );
+    assert.deepEqual(
+      (await collectPageSnapshot(browser, `${origin}/fit-dialog`, phone, 15000)).layoutIssues,
+      [],
+    );
 
-console.log(
-  'E2E capture checks passed: both sides at once, faint color steps, mask colors, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, pages that come to rest, moving canvas, unresponsive page.',
-);
+    // A dialog pushed past the left edge is a layout issue. A fixed dialog cut off below the
+    // screen with no way to scroll is a capture warning, because the report has no type for it.
+    const leftDialog = await collectPageSnapshot(browser, `${origin}/left-dialog`, phone, 15000);
+    assert.deepEqual(leftDialog.layoutIssues, [
+      {
+        type: 'horizontal-overflow',
+        selector: 'div#shifted',
+        detail: 'Dialog content left edge (-80px) is outside the viewport width (375px)',
+      },
+    ]);
+    const tallDialog = await collectPageSnapshot(browser, `${origin}/tall-dialog`, phone, 15000);
+    assert.deepEqual(tallDialog.layoutIssues, []);
+    assert.deepEqual(tallDialog.captureWarnings, [
+      'An open dialog (div#tall) extends 328px below the viewport and cannot be scrolled. Controls at its bottom may be out of reach.',
+    ]);
+    const quiet = await collectPageSnapshot(browser, `${origin}/quiet-dialogs`, phone, 15000);
+    assert.deepEqual(quiet.layoutIssues, []);
+    assert.deepEqual(quiet.captureWarnings, []);
+    for (const route of ['/fit-dialog', '/wide-dialog']) {
+      const snapshot = await collectPageSnapshot(browser, origin + route, phone, 15000);
+      assert.deepEqual(snapshot.captureWarnings, []);
+    }
+  });
+
+  part('a page longer than the walk limit', async (browser) => {
+    // A finite page can exceed the walk limit without adding content.
+    const longPage = await collectPageSnapshot(
+      browser,
+      origin + '/tall',
+      { name: 'mobile', width: 320, height: 200 },
+      20000,
+      { scrollPage: true },
+    );
+    assert.ok(longPage.captureWarnings.some((w) => w.includes('60 screens')));
+    assert.ok(
+      !longPage.captureWarnings.some((w) => w.includes('kept growing')),
+      longPage.captureWarnings.join(' '),
+    );
+  });
+
+  part('unread responses, a failed repeat capture and unreachable routes', async (browser) => {
+    const coverage = await collectPageSnapshot(browser, origin + '/coverage', viewport, 8000);
+    const failedSecond = {
+      newContext: async (settings) => {
+        const context = await browser.newContext(settings);
+        context.on('page', (page) => {
+          const screenshot = page.screenshot.bind(page);
+          let calls = 0;
+          page.screenshot = (options) =>
+            ++calls === 2 ? Promise.reject(new Error('second failed')) : screenshot(options);
+        });
+        return context;
+      },
+    };
+    const partial = await collectPageSnapshot(failedSecond, origin + '/fixed', viewport, 8000);
+    const incomplete = [];
+    await discoverRoutes(origin, {
+      browser,
+      seedRoutes: ['/links'],
+      onIncomplete: (route) => incomplete.push(route),
+    });
+    assert.deepEqual(
+      [
+        coverage.captureWarnings.some((w) => w.includes('JSON')),
+        partial.captureWarnings.some((w) => w.includes('repeat capture failed')),
+        incomplete,
+      ],
+      [true, true, ['/offline']],
+    );
+    assert.ok(partial.screenshot.length > 0);
+  });
+
+  part('pages that come to rest', async (browser) => {
+    // A page that comes to rest is compared in its final state, without a warning. Layout findings
+    // and masks belong to that state too.
+    const settled = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/settles'],
+      viewports: [viewport],
+      mask: ['.ad'],
+    });
+    const settledCheck = settled.results[0];
+    assert.equal(settledCheck.captureWarnings, undefined);
+    assert.equal(settledCheck.screenshots.diffPixels, 0);
+    assert.equal(settledCheck.screenshots.ignoredPixels, 5000);
+    assert.deepEqual(
+      settledCheck.existingLayoutIssues.map((issue) => issue.selector),
+      ['div#wide'],
+    );
+    const settledShot = Buffer.from(settledCheck.screenshots.headDataUrl.split(',')[1], 'base64');
+    assert.deepEqual(pixelAt(settledShot, 700, 250).rgb, [0, 51, 102]);
+    assert.deepEqual(pixelAt(settledShot, 100, 4100).rgb, [255, 0, 0]);
+
+    // Base changes after its first capture and head after its second one. Alone, head would stop
+    // before its change. Together both sides go on until both are at rest.
+    const changesAfter = (count) => ({
+      newContext: async (settings) => {
+        const context = await browser.newContext(settings);
+        context.on('page', (page) => {
+          const screenshot = page.screenshot.bind(page);
+          let calls = 0;
+          page.screenshot = async (options) => {
+            const image = await screenshot(options);
+            calls += 1;
+            if (calls === count)
+              await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
+            return image;
+          };
+        });
+        return context;
+      },
+    });
+    const pair = pairCaptures();
+    const colorOf = async (count, options) => {
+      const snapshot = await collectPageSnapshot(
+        changesAfter(count),
+        `${origin}/plain`,
+        viewport,
+        15000,
+        options,
+      );
+      assert.deepEqual(snapshot.captureWarnings, []);
+      return pixelAt(snapshot.screenshot, 10, 10).rgb;
+    };
+    assert.deepEqual(await colorOf(2, {}), [255, 255, 255]);
+    assert.deepEqual(
+      await Promise.all([1, 2].map((count) => colorOf(count, { eitherMoved: pair.eitherMoved }))),
+      [
+        [0, 51, 102],
+        [0, 51, 102],
+      ],
+    );
+  });
+
+  part('credentials in a target URL', async (browser) => {
+    // Credentials in a target URL sign the browser in and stay out of every result and error.
+    const withCredentials = (value) => value.replace('://', '://' + TEST_LOGIN + '@');
+    const basic = await collectPageSnapshot(
+      browser,
+      withCredentials(origin) + '/basic',
+      viewport,
+      15000,
+    );
+    assert.equal(basic.url, origin + '/basic');
+    assert.deepEqual(basic.consoleIssues, []);
+    assert.deepEqual(basic.captureWarnings, []);
+    assert.deepEqual(
+      basic.networkRequests.map((request) => [request.path, request.status]),
+      [['/basic-data', 200]],
+    );
+    const basicReview = await runReview({
+      baseUrl: withCredentials(origin),
+      headUrl: withCredentials(headOrigin),
+      routes: ['/basic'],
+      viewports: [viewport],
+      crawl: true,
+      maxRoutes: 2,
+    });
+    assert.equal(basicReview.summary.status, 'pass');
+    assert.equal(basicReview.baseUrl, origin + '/');
+    assert.equal(basicReview.headUrl, headOrigin + '/');
+    assert.equal(basicReview.results[0].baseUrl, origin + '/basic');
+    assert.equal(basicReview.results[0].headUrl, headOrigin + '/basic');
+    assert.deepEqual(basicReview.routes, ['/basic', '/basic-next']);
+    assert.ok(!JSON.stringify(basicReview).includes(TEST_PASSWORD));
+    for (const run of [
+      () => collectPageSnapshot(browser, withCredentials('http://127.0.0.1:9/'), viewport, 2000),
+      () => discoverRoutes(withCredentials('http://127.0.0.1:9/'), { browser, timeoutMs: 2000 }),
+    ]) {
+      await assert.rejects(run(), (error) => {
+        assert.match(error.message, /^Failed to navigate to http:\/\/127\.0\.0\.1:9\/: /);
+        assert.ok(!error.message.includes(TEST_PASSWORD), error.message);
+        return true;
+      });
+    }
+  });
+
+  part('both sides at once and faint color steps', async () => {
+    // Base and head load at the same time, so a clock on the page shows the same time on both.
+    // Steps can change data that both sides share, so they run on one side after the other.
+    for (const [options, expected] of [
+      [{}, 'together'],
+      [{ concurrency: 1 }, 'alone'],
+      [{ steps: [{ action: 'visible', selector: 'main' }] }, 'alone'],
+    ]) {
+      const { results } = await runReview({
+        baseUrl: origin,
+        headUrl: headOrigin,
+        routes: ['/pair'],
+        viewports: [viewport],
+        ...options,
+      });
+      assert.deepEqual(
+        [...results[0].newConsoleIssues, ...results[0].existingConsoleIssues].map(
+          (issue) => issue.message,
+        ),
+        [expected],
+        JSON.stringify(options),
+      );
+    }
+
+    // A design token that moves by one step changes no pixel enough to count on its own.
+    const tint = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/tint'],
+      viewports: [viewport],
+    });
+    const tinted = tint.results[0].screenshots;
+    assert.equal(tint.summary.visualChanges, 1);
+    assert.deepEqual(tinted.changeReasons, ['ratio', 'region']);
+    assert.deepEqual(tinted.colorChanges, [
+      { base: '#ffffff', head: '#fafafa', pixels: 1440 * 900 - 302 * 202 },
+      { base: '#2563eb', head: '#1d4ed8', pixels: 300 * 200 },
+      { base: '#e5e7eb', head: '#d1d5db', pixels: 302 * 202 - 300 * 200 },
+    ]);
+    assert.equal(tinted.diffPixels, 1440 * 900);
+    assert.match(tinted.summary, /Main color change: #ffffff to #fafafa \(1,234,996 px\)\./);
+  });
+
+  part('a paused video, color schemes and content that appears on scroll', async (browser) => {
+    // A playing video is paused on its first frame (red), whenever the capture happens.
+    const videoSnapshot = await collectPageSnapshot(browser, `${origin}/video`, viewport, 15000);
+    const video = PNG.sync.read(videoSnapshot.screenshot);
+    const videoPixel = [
+      ...video.data.subarray((160 * video.width + 160) * 4, (160 * video.width + 160) * 4 + 3),
+    ];
+    assert.ok(
+      videoPixel[0] > 180 && videoPixel[1] < 90 && videoPixel[2] < 90,
+      `video frame is not the first one: rgb(${videoPixel.join(', ')})`,
+    );
+
+    // The page renders its light theme by default and its dark theme on request.
+    const themeAt = (snapshot) => pixelAt(snapshot.screenshot, 300, 300).rgb;
+    assert.deepEqual(
+      themeAt(await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000)),
+      [255, 255, 255],
+    );
+    assert.deepEqual(
+      themeAt(
+        await collectPageSnapshot(browser, `${origin}/scheme`, viewport, 15000, {
+          colorScheme: 'dark',
+        }),
+      ),
+      [0, 0, 128],
+    );
+
+    // Content that appears on scroll is missing by default and present with the page walk.
+    const lateAt = (snapshot) => pixelAt(snapshot.screenshot, 100, 3100).rgb;
+    const unscrolled = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000);
+    assert.notDeepEqual(lateAt(unscrolled), [255, 0, 0]);
+    const walked = await collectPageSnapshot(browser, `${origin}/reveal`, viewport, 15000, {
+      scrollPage: true,
+    });
+    assert.deepEqual(lateAt(walked), [255, 0, 0]);
+    assert.deepEqual(walked.captureWarnings, []);
+    assert.deepEqual(videoSnapshot.captureWarnings, []);
+  });
+
+  part('broken images, native dialogs, new tabs and refused requests', async (browser) => {
+    // A broken image is the same finding on both builds even when its query changes per load.
+    const broken = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/broken'],
+      viewports: [viewport],
+    });
+    assert.deepEqual(broken.results[0].newLayoutIssues, []);
+    assert.deepEqual(
+      broken.results[0].existingLayoutIssues.map((issue) => issue.detail),
+      ['Broken image: /missing.png', 'Broken image: data:image/png;base64'],
+    );
+    assert.equal(broken.summary.newLayoutIssues, 0);
+
+    // Native dialogs are dismissed and reported, so a confirm that was answered Cancel is visible.
+    const dialogs = await collectPageSnapshot(browser, `${origin}/dialogs`, viewport, 15000);
+    assert.deepEqual(dialogs.captureWarnings, [
+      'The page opened 2 native dialogs (alert, confirm). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.',
+    ]);
+    // A new tab or window is reported because only the original page is captured.
+    const opens = await collectPageSnapshot(browser, `${origin}/opens`, viewport, 15000, {
+      steps: [
+        { action: 'click', selector: '#tab' },
+        { action: 'click', selector: '#win' },
+      ],
+    });
+    assert.deepEqual(opens.captureWarnings, [
+      'The page opened 2 new tabs or windows. Only the original page was captured.',
+    ]);
+    assert.deepEqual(
+      browser.contexts().map((context) => context.pages().length),
+      [],
+    );
+    // Requests that the server refused for sign-in reasons are reported even when both builds match.
+    const refused = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/denied'],
+      viewports: [viewport],
+    });
+    assert.equal(refused.summary.status, 'pass');
+    assert.deepEqual(refused.results[0].captureWarnings, [
+      'Requests from the page returned HTTP 401 or 403 on 2 paths. Confirm the sign-in state and role before you accept the result.',
+    ]);
+  });
+
+  part('expired cookies', async () => {
+    // An expired cookie in the saved state is reported before the capture warnings of each check.
+    const stateDir = mkdtempSync(path.join(tmpdir(), 'urk-cookie-'));
+    try {
+      const storageState = path.join(stateDir, 'state.json');
+      const cookie = { name: 'sid', value: 'private-fixture', domain: '127.0.0.1', path: '/' };
+      writeFileSync(
+        storageState,
+        JSON.stringify({ cookies: [{ ...cookie, expires: 1 }], origins: [] }),
+      );
+      const expiredText =
+        'Storage state has 1 expired cookie for the target site. Sign in again and save the state with Playwright storageState() if the page appears signed out.';
+      const staleInspect = await runInspect({
+        url: origin,
+        routes: ['/text'],
+        viewports: [viewport],
+        storageState,
+      });
+      assert.deepEqual(staleInspect.results[0].captureWarnings, [expiredText]);
+      const staleReview = await runReview({
+        baseUrl: origin,
+        headUrl: headOrigin,
+        routes: ['/text'],
+        viewports: [viewport],
+        storageState,
+      });
+      assert.deepEqual(staleReview.results[0].captureWarnings, [expiredText]);
+      assert.doesNotMatch(JSON.stringify([staleInspect, staleReview]), /private-fixture/);
+      writeFileSync(
+        storageState,
+        JSON.stringify({ cookies: [{ ...cookie, expires: -1 }], origins: [] }),
+      );
+      const fresh = await runInspect({
+        url: origin,
+        routes: ['/text'],
+        viewports: [viewport],
+        storageState,
+      });
+      assert.equal(fresh.results[0].captureWarnings, undefined);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  part('scroll containers and a fixed header', async (browser) => {
+    // Hidden and off-screen scroll containers do not hide captured content.
+    const drawer = await collectPageSnapshot(browser, `${origin}/drawer`, viewport, 15000);
+    assert.deepEqual(drawer.captureWarnings, []);
+
+    // Content inside an inner scroll container is reported, not silently dropped.
+    const inner = await collectPageSnapshot(browser, `${origin}/inner`, viewport, 15000);
+    assert.equal(pixelAt(inner.screenshot, 0, 0).height, 900);
+    assert.equal(inner.captureWarnings.length, 1);
+    assert.match(inner.captureWarnings[0], /Inner scroll container "div#app" holds 4000px/);
+
+    // Full-page capture keeps 100vh at the viewport height and paints a fixed header once.
+    const fixed = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
+    assert.equal(pixelAt(fixed.screenshot, 0, 0).height, 2900);
+    assert.deepEqual(pixelAt(fixed.screenshot, 700, 25).rgb, [0, 0, 255]);
+    assert.deepEqual(pixelAt(fixed.screenshot, 700, 899).rgb, [255, 255, 255]);
+    assert.deepEqual(pixelAt(fixed.screenshot, 700, 925).rgb, [0, 255, 0]);
+    assert.deepEqual(pixelAt(fixed.screenshot, 700, 2000).rgb, [0, 255, 0]);
+
+    // Two captures of the same page are pixel-identical.
+    const again = await collectPageSnapshot(browser, `${origin}/fixed`, viewport, 15000);
+    assert.equal(compareScreenshots(fixed.screenshot, again.screenshot).diffPixels, 0);
+  });
+
+  part('a moving canvas', async (browser) => {
+    // A canvas that keeps drawing is reported with its position, and a mask silences it.
+    const canvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000);
+    assert.deepEqual(canvas.captureWarnings, [
+      'Content changed between two captures 250 ms apart at x=100, y=100, 200x200. An animated image, a canvas drawing or a late widget is still moving there: cover it with --mask.',
+    ]);
+    const maskedCanvas = await collectPageSnapshot(browser, `${origin}/canvas`, viewport, 15000, {
+      mask: ['#c'],
+    });
+    assert.deepEqual(maskedCanvas.captureWarnings, []);
+  });
+
+  part('a pending font', async (browser) => {
+    // A font request that never completes fails within the navigation timeout and names the page.
+    const fontStart = Date.now();
+    await assert.rejects(collectPageSnapshot(browser, `${origin}/font`, viewport, 4000), (error) =>
+      error.message.startsWith(`Failed to capture ${origin}/font:`),
+    );
+    assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
+  });
+
+  part('rendered text', async (browser) => {
+    // Rendered text: anti-aliased glyphs must not produce false diffs between two captures,
+    // and a one pixel horizontal shift of the paragraph must still count as a visual change.
+    const text = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
+    const textAgain = await collectPageSnapshot(browser, `${origin}/text`, viewport, 15000);
+    const sameText = compareScreenshots(text.screenshot, textAgain.screenshot);
+    assert.equal(sameText.diffPixels, 0);
+    assert.equal(sameText.changed, false);
+    const shifted = await collectPageSnapshot(browser, `${origin}/text-shifted`, viewport, 15000);
+    const shiftedText = compareScreenshots(text.screenshot, shifted.screenshot);
+    assert.ok(shiftedText.diffPixels > 1000, `1px text shift: ${shiftedText.diffPixels} px`);
+    assert.equal(shiftedText.changed, true);
+    assert.ok(shiftedText.regionCount >= 1);
+  });
+
+  part('a strict CSP, a running transition and a slow lazy image', async (browser) => {
+    // A strict style-src CSP must not abort the capture.
+    const csp = await collectPageSnapshot(browser, `${origin}/csp`, viewport, 15000);
+    assert.equal(pixelAt(csp.screenshot, 0, 0).width, 1440);
+
+    // A transition that is already running is captured in its end state.
+    const transition = await collectPageSnapshot(browser, `${origin}/transition`, viewport, 15000);
+    assert.deepEqual(pixelAt(transition.screenshot, 150, 150).rgb, [0, 0, 0]);
+
+    // A slow lazy image far below the fold is loaded before the screenshot.
+    const lazy = await collectPageSnapshot(browser, `${origin}/lazy`, viewport, 15000);
+    assert.deepEqual(pixelAt(lazy.screenshot, 100, 8100).rgb, [255, 0, 0]);
+    assert.deepEqual(lazy.layoutIssues, []);
+    assert.deepEqual(csp.captureWarnings, []);
+  });
+
+  await Promise.all(parts);
+});

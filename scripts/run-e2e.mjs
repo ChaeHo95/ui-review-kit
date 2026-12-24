@@ -7,10 +7,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // Slowest first, so that a long script does not start last and extend the run.
 export const E2E_SCRIPTS = [
   { file: 'scripts/e2e-scenario.mjs' },
-  { file: 'scripts/e2e-capture.mjs' },
-  { file: 'scripts/e2e-viewer.mjs' },
   { file: 'scripts/e2e-smoke.mjs' },
   { file: 'scripts/e2e-audit.mjs' },
+  { file: 'scripts/e2e-capture.mjs' },
+  { file: 'scripts/e2e-viewer.mjs' },
   { file: 'scripts/e2e-policy.mjs' },
   { file: 'scripts/e2e-mcp-tools.mjs' },
   { file: 'scripts/action.test.mjs', nodeArgs: ['--test'] },

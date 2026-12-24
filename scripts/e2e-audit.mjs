@@ -18,11 +18,13 @@ import {
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 
-test('audits real pages, separates review prompts, and builds a self-contained report', async (t) => {
-  const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+// Each part writes to its own folder and mostly waits for pages, so a few can run at once.
+const concurrency = availableParallelism() >= 8 ? 5 : 2;
+const name = 'audits real pages, separates review prompts, and builds a self-contained report';
+
+test(name, { concurrency }, async (t) => {
   const cli = path.resolve(process.argv[2] ?? 'packages/cli', 'dist/index.js');
   let attempts = 0;
   const server = createServer((req, res) => {
@@ -112,21 +114,33 @@ test('audits real pages, separates review prompts, and builds a self-contained r
   await once(server, 'listening');
   t.after(() => server.close());
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const invoke = async (route, flags, code) => {
-    const response = await promisify(execFile)(
-      process.execPath,
-      [cli, 'audit', origin + route, '--out', 'review', '--json', ...flags],
-      { cwd, timeout: 45000 },
-    ).catch((e) => e);
-    assert.equal(response.code ?? 0, code, response.stderr);
-    assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
-    return JSON.parse(response.stdout);
+  const setup = (t) => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const invoke = async (route, flags, code) => {
+      const response = await promisify(execFile)(
+        process.execPath,
+        [cli, 'audit', origin + route, '--out', 'review', '--json', ...flags],
+        { cwd, timeout: 45000 },
+      ).catch((e) => e);
+      assert.equal(response.code ?? 0, code, response.stderr);
+      assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
+      return JSON.parse(response.stdout);
+    };
+    return { cwd, invoke, t };
   };
-  if (!process.argv[2] || process.argv.includes('rendered-copy')) {
+  // Without arguments every part runs. A check of a published version names the parts it supports.
+  const current = !process.argv[2] || process.argv[3] === 'patch';
+  const parts = [];
+  const part = (tag, check) => {
+    if (process.argv[2] && tag !== 'core' && !process.argv.includes(tag)) return;
+    parts.push(t.test(tag, (t) => check(setup(t))));
+  };
+  part('rendered-copy', async ({ invoke }) => {
     const short = await invoke('/hidden-copy', ['--viewports', 'mobile'], 0);
     assert.deepEqual(short.checks[0].design, []);
-  }
-  if (!process.argv[2] || process.argv.includes('exclusive')) {
+  });
+  part('exclusive', async ({ cwd, invoke }) => {
     const started = once(server, 'held', { signal: AbortSignal.timeout(15000) });
     const first = invoke('/hold', ['--viewports', 'desktop'], 0);
     const [held] = await started;
@@ -156,8 +170,8 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     renameSync(html + '.previous', html);
     const help = await promisify(execFile)(process.execPath, [cli, 'audit', '--help'], { cwd });
     assert.match(help.stdout, /--fail-on none\|accessibility/);
-  }
-  if (!process.argv[2] || process.argv.includes('ready')) {
+  });
+  part('ready', async ({ invoke }) => {
     const { PNG } = createRequire(realpathSync(cli))('pngjs');
     const lateImage = await invoke('/lazy', ['--viewports', 'mobile'], 0);
     const png = PNG.sync.read(readFileSync(lateImage.checks[0].screenshotPath));
@@ -167,121 +181,123 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     const broken = await invoke('/broken', ['--viewports', 'mobile'], 0);
     assert.match(broken.checks[0].warning, /image/i);
     assert.match(readFileSync(broken.reportHtmlPath, 'utf8'), /image could not/i);
-  }
-  if (!process.argv[2] || process.argv.includes('hash-route')) {
+  });
+  part('hash-route', async ({ invoke }) => {
     const moved = await invoke('/app#/workspace', ['--viewports', 'mobile'], 0);
     assert.match(moved.checks[0].warning, /hash route/);
     assert.match(moved.checks[0].warning, /image/i);
     const html = readFileSync(moved.reportHtmlPath, 'utf8');
     assert.match(html, /hash route/);
     assert.doesNotMatch(html, /private-fixture/);
-  }
-  const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
-  assert.equal(bad.checks.length, 2);
-  for (const check of bad.checks) {
-    assert.ok(existsSync(check.screenshotPath));
-    const ids = check.accessibility.violations.map((x) => x.id);
-    for (const rule of ['button-name', 'label', 'image-alt']) assert.ok(ids.includes(rule), rule);
-    assert.ok(Array.isArray(check.accessibility.incomplete));
-    assert.ok(check.accessibility.passed > 0);
-    for (const id of ['heading-scale', 'line-spacing', 'alignment', 'spacing'])
-      assert.ok(
-        check.design.some((x) => x.id === id),
-        id,
-      );
-  }
-  assert.deepEqual(JSON.parse(readFileSync(path.join(cwd, 'review/audit.json'))), bad);
-  const { chromium } = createRequire(realpathSync(cli))('playwright');
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 812 } });
-  await page.goto(pathToFileURL(bad.reportHtmlPath).href);
-  assert.equal(await page.locator('img').count(), 2);
-  assert.ok(
-    await page
-      .locator('img')
-      .first()
-      .evaluate((el) => el.naturalWidth > 0),
-  );
-  assert.ok((await page.getByRole('checkbox').count()) >= 4);
-  assert.ok(
-    await page.evaluate(
-      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
-    ),
-  );
-  const current = !process.argv[2] || process.argv[3] === 'patch';
-  if (current) {
-    const img = page.locator('img').first();
-    for (const width of [320, 375, 390]) {
-      await page.setViewportSize({ width, height: 812 });
-      const metrics = await img.evaluate((el) => ({
-        width: el.width,
-        source: el.naturalHeight,
-        overflow: el.ownerDocument.documentElement.scrollWidth > globalThis.innerWidth,
-      }));
-      assert.ok(metrics.source >= 6000);
-      assert.ok(metrics.width >= width * 0.72, JSON.stringify(metrics));
-      assert.equal(metrics.overflow, false);
+  });
+  part('core', async ({ cwd, invoke, t }) => {
+    const bad = await invoke('/bad', ['--fail-on', 'accessibility'], 1);
+    assert.equal(bad.checks.length, 2);
+    for (const check of bad.checks) {
+      assert.ok(existsSync(check.screenshotPath));
+      const ids = check.accessibility.violations.map((x) => x.id);
+      for (const rule of ['button-name', 'label', 'image-alt']) assert.ok(ids.includes(rule), rule);
+      assert.ok(Array.isArray(check.accessibility.incomplete));
+      assert.ok(check.accessibility.passed > 0);
+      for (const id of ['heading-scale', 'line-spacing', 'alignment', 'spacing'])
+        assert.ok(
+          check.design.some((x) => x.id === id),
+          id,
+        );
     }
-    const region = page.getByRole('region', { name: /desktop/ }).first();
-    await region.focus();
-    await page.keyboard.press('PageDown');
-    await page.waitForFunction(() => globalThis.document.activeElement.scrollTop > 0, undefined, {
-      timeout: 3000,
-    });
-    const summary = page.locator('summary').first();
-    await summary.focus();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Tab');
-    const link = page.getByRole('link').first();
-    assert.ok(await link.evaluate((el) => el === el.ownerDocument.activeElement));
-    assert.equal(
-      await link.getAttribute('href'),
-      bad.checks[0].accessibility.violations[0].helpUrl,
+    assert.deepEqual(JSON.parse(readFileSync(path.join(cwd, 'review/audit.json'))), bad);
+    const { chromium } = createRequire(realpathSync(cli))('playwright');
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ offline: true, viewport: { width: 375, height: 812 } });
+    await page.goto(pathToFileURL(bad.reportHtmlPath).href);
+    assert.equal(await page.locator('img').count(), 2);
+    assert.ok(
+      await page
+        .locator('img')
+        .first()
+        .evaluate((el) => el.naturalWidth > 0),
     );
-    assert.ok(await page.locator('details[open]').count());
-    await page.getByRole('checkbox').first().focus();
-    await page.keyboard.press('Space');
-    assert.ok(await page.getByRole('checkbox').first().isChecked());
-  }
-  const images = path.dirname(bad.checks[0].screenshotPath);
-  const userFile = path.join(images, 'audit-99.png');
-  writeFileSync(userFile, 'keep');
-  if (current) {
-    const files = [
-      bad.reportHtmlPath,
-      bad.reportJsonPath,
-      ...bad.checks.map((c) => c.screenshotPath),
-    ];
-    const before = files.map((f) => readFileSync(f));
-    await invoke('/partial', [], 2);
-    for (const [i, file] of files.entries()) assert.ok(before[i].equals(readFileSync(file)), file);
-    assert.deepEqual(readdirSync(path.dirname(images)).sort(), [
-      'audit.html',
-      'audit.json',
-      'images',
-    ]);
-  }
-  const clean = await invoke(
-    '/',
-    ['--viewports', 'tablet:800x800', '--fail-on', 'accessibility'],
-    0,
-  );
-  if (current) {
-    assert.equal(existsSync(bad.checks[1].screenshotPath), false);
-    assert.equal(readFileSync(userFile, 'utf8'), 'keep');
-  }
-  assert.ok(clean.checks[0].design.length > 0);
-  assert.equal(clean.checks[0].accessibility.violations.length, 0);
-  await invoke('/bad', ['--viewports', 'mobile'], 0);
-  if (current) {
+    assert.ok((await page.getByRole('checkbox').count()) >= 4);
+    assert.ok(
+      await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+    if (current) {
+      const img = page.locator('img').first();
+      for (const width of [320, 375, 390]) {
+        await page.setViewportSize({ width, height: 812 });
+        const metrics = await img.evaluate((el) => ({
+          width: el.width,
+          source: el.naturalHeight,
+          overflow: el.ownerDocument.documentElement.scrollWidth > globalThis.innerWidth,
+        }));
+        assert.ok(metrics.source >= 6000);
+        assert.ok(metrics.width >= width * 0.72, JSON.stringify(metrics));
+        assert.equal(metrics.overflow, false);
+      }
+      const region = page.getByRole('region', { name: /desktop/ }).first();
+      await region.focus();
+      await page.keyboard.press('PageDown');
+      await page.waitForFunction(() => globalThis.document.activeElement.scrollTop > 0, undefined, {
+        timeout: 3000,
+      });
+      const summary = page.locator('summary').first();
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      const link = page.getByRole('link').first();
+      assert.ok(await link.evaluate((el) => el === el.ownerDocument.activeElement));
+      assert.equal(
+        await link.getAttribute('href'),
+        bad.checks[0].accessibility.violations[0].helpUrl,
+      );
+      assert.ok(await page.locator('details[open]').count());
+      await page.getByRole('checkbox').first().focus();
+      await page.keyboard.press('Space');
+      assert.ok(await page.getByRole('checkbox').first().isChecked());
+    }
+    const images = path.dirname(bad.checks[0].screenshotPath);
+    const userFile = path.join(images, 'audit-99.png');
+    writeFileSync(userFile, 'keep');
+    if (current) {
+      const files = [
+        bad.reportHtmlPath,
+        bad.reportJsonPath,
+        ...bad.checks.map((c) => c.screenshotPath),
+      ];
+      const before = files.map((f) => readFileSync(f));
+      await invoke('/partial', [], 2);
+      for (const [i, file] of files.entries())
+        assert.ok(before[i].equals(readFileSync(file)), file);
+      assert.deepEqual(readdirSync(path.dirname(images)).sort(), [
+        'audit.html',
+        'audit.json',
+        'images',
+      ]);
+    }
+    const clean = await invoke(
+      '/',
+      ['--viewports', 'tablet:800x800', '--fail-on', 'accessibility'],
+      0,
+    );
+    if (current) {
+      assert.equal(existsSync(bad.checks[1].screenshotPath), false);
+      assert.equal(readFileSync(userFile, 'utf8'), 'keep');
+    }
+    assert.ok(clean.checks[0].design.length > 0);
+    assert.equal(clean.checks[0].accessibility.violations.length, 0);
+    await invoke('/bad', ['--viewports', 'mobile'], 0);
+    await invoke('/denied', [], 2);
+    await invoke('/', ['--fail-on', 'wrong'], 2);
+  });
+  part('patch', async ({ invoke }) => {
     const single = await invoke('/single', ['--viewports', 'desktop'], 0);
     assert.deepEqual(single.checks[0].design, []);
     const many = await invoke('/many', ['--viewports', 'desktop'], 0);
     assert.equal(many.checks[0].design.length, 20);
     assert.equal(many.checks[0].design[0].id, 'line-spacing');
-  }
-  if (current) {
     const desktop = ['--viewports', 'desktop'];
     const late = await invoke('/late', [...desktop, '--fail-on', 'accessibility'], 1);
     assert.ok(late.checks[0].accessibility.violations.some((rule) => rule.id === 'button-name'));
@@ -297,8 +313,8 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       ['/', ['--storage-state', 'private-fixture'], /state/i],
     ])
       assert.match((await invoke(url, flags, 2)).error, hint);
-  }
-  if (!process.argv[2] || process.argv.includes('state-file')) {
+  });
+  part('state-file', async ({ cwd, invoke }) => {
     // A damaged sign-in state stops the audit before a browser starts and says what is wrong.
     for (const [content, problem] of [
       ['', /is empty/],
@@ -313,8 +329,8 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       assert.match(failed.error, /Save the signed-in state again/);
       assert.ok(Date.now() - started < 5000);
     }
-  }
-  if (!process.argv[2] || process.argv.includes('expired-cookie')) {
+  });
+  part('expired-cookie', async ({ cwd, invoke }) => {
     // An expired cookie for the audited site is reported on every viewport and changes no exit code.
     const cookie = { name: 'sid', value: 'private-fixture', domain: '127.0.0.1', path: '/' };
     const save = (cookies) =>
@@ -340,8 +356,8 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       0,
     );
     assert.doesNotMatch(session.checks[0].warning ?? '', /expired/);
-  }
-  if (!process.argv[2] || process.argv.includes('color-scheme')) {
+  });
+  part('color-scheme', async ({ cwd, invoke }) => {
     const desktop = ['--viewports', 'desktop'];
     const strict = [...desktop, '--fail-on', 'accessibility'];
     const contrast = (report) =>
@@ -370,8 +386,8 @@ test('audits real pages, separates review prompts, and builds a self-contained r
     } finally {
       rmSync(config, { force: true });
     }
-  }
-  if (!process.argv[2] || process.argv.includes('header')) {
+  });
+  part('header', async ({ invoke }) => {
     // Headers reach the page on every viewport. Their values stay out of every output.
     const token = ['--header', 'Authorization: Bearer private-fixture:1'];
     const preview = ['--header', 'X-Preview:first', '--header', 'X-Preview:second'];
@@ -388,7 +404,6 @@ test('audits real pages, separates review prompts, and builds a self-contained r
       'X-Test:private-fixture\u0001',
     ])
       assert.match((await invoke('/token', ['--header', value], 2)).error, /--header "Name:Value"/);
-  }
-  await invoke('/denied', [], 2);
-  await invoke('/', ['--fail-on', 'wrong'], 2);
+  });
+  await Promise.all(parts);
 });

@@ -9,8 +9,9 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -329,12 +330,18 @@ async function checkNarrowTabs(page) {
 const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-viewer-'));
 const [base, head] = await Promise.all([startFixtureServer('base'), startFixtureServer('head')]);
 const browser = await chromium.launch();
+// The scenarios are independent, so they run at the same time, the slowest first. The same number
+// of checks runs at once inside each comparison.
+const concurrency = availableParallelism() >= 8 ? 6 : 3;
 
-try {
+test('shows real reports without layout or console problems', { concurrency }, async (t) => {
+  t.after(async () => {
+    await browser.close();
+    base.server.close();
+    head.server.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  });
   const scenarios = [
-    { name: 'normal', head: head.url, routes: '/normal,/dark', exit: 0, status: 'warn' },
-    // The wide footer is a real horizontal overflow, so this run fails the default policy.
-    { name: 'size-mismatch', head: head.url, routes: '/grow', exit: 1, status: 'fail' },
     {
       name: 'many-regressions',
       head: head.url,
@@ -342,11 +349,13 @@ try {
       exit: 1,
       status: 'fail',
     },
+    { name: 'normal', head: head.url, routes: '/normal,/dark', exit: 0, status: 'warn' },
+    // The wide footer is a real horizontal overflow, so this run fails the default policy.
+    { name: 'size-mismatch', head: head.url, routes: '/grow', exit: 1, status: 'fail' },
     { name: 'all-pass', head: base.url, routes: '/normal,/dark,/grow', exit: 0, status: 'pass' },
   ];
 
-  for (const scenario of scenarios) {
-    if (large && scenario.name !== 'many-regressions') continue;
+  const checkScenario = async (scenario) => {
     const started = performance.now();
     const outDir = path.join(tempDir, scenario.name);
     const run = await runCli([
@@ -356,6 +365,8 @@ try {
       scenario.head,
       '--routes',
       scenario.routes,
+      '--concurrency',
+      String(concurrency),
       '--out',
       outDir,
     ]);
@@ -376,7 +387,7 @@ try {
     assert.ok(!/<link[^>]+href="https?:/i.test(html), `${scenario.name}: external stylesheet`);
     assert.ok(!/<script[^>]+src=/i.test(html), `${scenario.name}: external script`);
 
-    for (const size of WINDOW_SIZES) {
+    const checkWindow = async (size) => {
       const label = `${scenario.name}@${size.width}`;
       const context = await browser.newContext({ viewport: size });
       await context.setOffline(true);
@@ -630,8 +641,8 @@ try {
       assert.deepEqual(problems, [], `${label}: console problems`);
       assert.deepEqual(requests, [], `${label}: network requests`);
       await context.close();
-    }
-    console.log(`viewer ok: ${scenario.name} (${report.results.length} checks)`);
+    };
+    await Promise.all(WINDOW_SIZES.map(checkWindow));
 
     if (scenario.name === 'many-regressions') {
       const narrow = await browser.newPage({ offline: true });
@@ -678,11 +689,10 @@ try {
         'touch: the viewer scrolls sideways at 390px',
       );
       await context.close();
-      console.log('viewer ok: touch input at 390px');
     }
-  }
+  };
 
-  if (!large) {
+  const checkStatus = async () => {
     // Both builds are equal, so the comparison passes and only the HTTP status is wrong.
     const planPath = path.join(tempDir, 'status-plan.json');
     const plan = { base: base.url, head: base.url, route: '/normal' };
@@ -714,13 +724,11 @@ try {
         await context.close();
       }
     }
-    console.log('viewer ok: expected HTTP status');
-  }
-} finally {
-  await browser.close();
-  base.server.close();
-  head.server.close();
-  rmSync(tempDir, { recursive: true, force: true });
-}
+  };
 
-console.log('e2e viewer checks passed');
+  const parts = scenarios
+    .filter(({ name }) => !large || name === 'many-regressions')
+    .map((scenario) => t.test(scenario.name, () => checkScenario(scenario)));
+  if (!large) parts.push(t.test('expected HTTP status', checkStatus));
+  await Promise.all(parts);
+});

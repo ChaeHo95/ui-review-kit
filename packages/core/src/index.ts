@@ -35,6 +35,7 @@ export {
   type CollectedPageData,
 } from './collect.js';
 export { DEFAULT_CONCURRENCY, mapWithConcurrency } from './concurrency.js';
+export { quoteValue } from './quote-value.js';
 export {
   DEFAULT_MAX_ROUTES,
   discoverRoutes,

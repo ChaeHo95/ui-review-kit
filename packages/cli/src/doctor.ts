@@ -8,6 +8,7 @@ import {
   guideVersion,
   jsonErrorPosition,
   packagedSkillDir,
+  parseJsonFile,
 } from './agent-files.js';
 import { ConfigError, DEFAULT_CONFIG_FILENAME, loadConfigFile } from './config.js';
 import type { CliIo } from './index.js';
@@ -69,7 +70,7 @@ function checkConfig(cwd: string): DoctorCheck {
     fix: `Correct ${DEFAULT_CONFIG_FILENAME}, or pass --no-config to a check.`,
   });
   try {
-    JSON.parse(readFileSync(file, 'utf8'));
+    parseJsonFile(readFileSync(file, 'utf8'));
   } catch (error) {
     return error instanceof SyntaxError
       ? invalid(`${DEFAULT_CONFIG_FILENAME} is not valid JSON${jsonErrorPosition(error)}.`)

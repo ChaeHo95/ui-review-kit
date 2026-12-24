@@ -138,10 +138,13 @@ export function validateTargetUrl(rawUrl: string, label: string): string {
 
   // The input can be incomplete, so everything before the last "@" counts as a sign-in. A text that
   // does not look like an address is not repeated, because it can be a secret in the wrong place.
+  // That includes a host with a ":" and no port, as in "http://USER:PASSWORD" without its host.
   const address = rawUrl.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, '$1');
+  const hasScheme =
+    /^[a-z][a-z0-9+.-]*:\/\/(?:[^\s:/?#[\]]*|\[[\da-f:.]+\])(?::\d*)?(?:[/?#]|$)/i.test(address);
   const lacksScheme = /^(?:[\w.-]+|\[[\da-f:]+\]):\d+(?:[/?#]|$)/i.test(address);
-  const shown = lacksScheme || address.includes('://') ? ` "${address}"` : '';
-  if (protocol && !lacksScheme) {
+  const shown = hasScheme || lacksScheme ? ` "${address}"` : '';
+  if (protocol && hasScheme) {
     throw new Error(
       `Unsupported protocol "${protocol}" for ${label} URL${shown}. Only http: and https: are allowed.`,
     );

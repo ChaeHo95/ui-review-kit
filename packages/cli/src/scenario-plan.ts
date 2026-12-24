@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseViewportSpec } from '@ui-review-kit/core';
 import { z } from 'zod';
-import { jsonErrorPosition } from './agent-files.js';
+import { jsonErrorPosition, parseJsonFile } from './agent-files.js';
 import { isHeaderName } from './input-rules.js';
 
 // The rule texts below reach the CLI and MCP output. They never repeat a value from the plan.
@@ -188,7 +188,7 @@ export function loadScenarioPlan(
 
   let json: unknown;
   try {
-    json = JSON.parse(source);
+    json = parseJsonFile(source);
   } catch (error) {
     return fail(
       'syntax',

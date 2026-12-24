@@ -256,6 +256,10 @@ describe('config file loading and CLI merging', () => {
     };
 
     expect(writeAndLoad('broken.json', '{ invalid json')).toThrow(/Invalid JSON/);
+    // Some editors on Windows start a file with a byte order mark.
+    expect(writeAndLoad('marked.json', '\uFEFF{"timeout":5000}')().config).toEqual({
+      timeout: 5000,
+    });
     expect(writeAndLoad('array.json', '[]')).toThrow(/root value must be a JSON object/);
     expect(
       writeAndLoad(

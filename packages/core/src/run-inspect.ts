@@ -1,5 +1,6 @@
 import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
+  DEFAULT_COLOR_SCHEME,
   collectPageSnapshot,
   launchReviewBrowser,
   planRoutes,
@@ -182,6 +183,7 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
     url: splitUrlCredentials(validatedUrl).url,
     routes,
     viewports,
+    colorScheme: options.colorScheme ?? DEFAULT_COLOR_SCHEME,
     summary: computeInspectSummary(results),
     results,
   };

@@ -124,6 +124,7 @@ export type AgentJsonSummary = {
   createdAt: string;
   baseUrl: string;
   headUrl: string;
+  colorScheme?: ReviewReport['colorScheme'];
   summary: ReviewSummary;
   reportJsonPath: string;
   reportHtmlPath: string;
@@ -167,6 +168,7 @@ export type AgentInspectJsonSummary = {
   exitCode: 0 | 1;
   mode: 'inspect';
   url: string;
+  colorScheme?: InspectReport['colorScheme'];
   summary: InspectSummary;
   /** What to do with this result, most urgent first. */
   nextSteps: string[];
@@ -409,6 +411,7 @@ export function buildAgentJsonSummary(
     createdAt: report.createdAt,
     baseUrl: report.baseUrl,
     headUrl: report.headUrl,
+    ...(report.colorScheme ? { colorScheme: report.colorScheme } : {}),
     summary: report.summary,
     reportJsonPath,
     reportHtmlPath,
@@ -500,6 +503,7 @@ export function buildInspectJsonSummary(
     exitCode,
     mode: 'inspect',
     url: report.url,
+    ...(report.colorScheme ? { colorScheme: report.colorScheme } : {}),
     summary: report.summary,
     nextSteps: buildInspectNextSteps(checks),
     checks,

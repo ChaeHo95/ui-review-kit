@@ -138,6 +138,8 @@ export type ReviewReport = {
   headUrl: string;
   routes: string[];
   viewports: ViewportPreset[];
+  /** The theme that each page was asked for. Reports of version 0.11.0 and earlier leave it out. */
+  colorScheme?: 'light' | 'dark';
   visualThreshold?: number;
   visualMinRegionPixels?: number;
   summary: ReviewSummary;
@@ -170,6 +172,8 @@ export type InspectReport = {
   url: string;
   routes: string[];
   viewports: ViewportPreset[];
+  /** The theme that each page was asked for. */
+  colorScheme?: 'light' | 'dark';
   summary: InspectSummary;
   results: InspectCheckResult[];
 };

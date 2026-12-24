@@ -13,7 +13,7 @@ Chromium captures the full page at a device scale factor of 1 with the light col
 
 Content that a script adds when the page scrolls is missing by default. Add `--scroll-page` to scroll each page to the bottom and back before the capture. The option is off by default because it makes a page that scrolls without end longer. The collector stops after 60 screens and says so in a warning.
 
-Pages render their light theme by default. Add `--color-scheme dark` to ask each page for its dark theme through `prefers-color-scheme`. Both sides of a comparison use the same scheme. To review both themes, run once per scheme with a separate `--out` directory. A site that switches themes with a class or a stored preference needs that state set another way, such as `--storage-state`. The `audit` and `scenario` commands accept the same flag and the `colorScheme` config key. The design policy helper has no scheme option.
+Pages render their light theme by default. Add `--color-scheme dark` to ask each page for its dark theme through `prefers-color-scheme`. Both sides of a comparison use the same scheme. The report names it next to the viewports. To review both themes, run once per scheme with a separate `--out` directory. A site that switches themes with a class or a stored preference needs that state set another way, such as `--storage-state`. The `audit` and `scenario` commands accept the same flag and the `colorScheme` config key. The design policy helper has no scheme option.
 
 The base and head pages of a check load at the same time, so a clock or a countdown shows the same state on both sides. Scenario steps can change data that both sides share, so a scenario loads base first and then head. A comparison with `--concurrency 1` also loads one page at a time.
 

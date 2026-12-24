@@ -62,6 +62,9 @@ export class ScenarioStepError extends Error {
   }
 }
 
+/** Pages show their light theme unless a run asks for the dark one. */
+export const DEFAULT_COLOR_SCHEME = 'light';
+
 export type CollectPageOptions = {
   side?: 'base' | 'head';
   steps?: ScenarioStep[];
@@ -635,7 +638,7 @@ export async function collectPageSnapshot(
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: 1,
-    colorScheme: options.colorScheme ?? 'light',
+    colorScheme: options.colorScheme ?? DEFAULT_COLOR_SCHEME,
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
     ...(hasHeaders ? { extraHTTPHeaders: options.headers } : {}),
     ...(httpCredentials ? { httpCredentials } : {}),

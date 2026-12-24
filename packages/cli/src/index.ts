@@ -159,6 +159,7 @@ export function formatTerminalSummary(
     `Policy: ${failOn} | Exit code: ${determineExitCode(summary, failOn)}`,
     `Base: ${report.baseUrl}`,
     `Head: ${report.headUrl}`,
+    ...(report.colorScheme === 'dark' ? ['Color scheme: dark'] : []),
     `Checks: ${summary.totalChecks} | Visual changes: ${summary.visualChanges} | Console errors: ${summary.newConsoleErrors} | Layout issues: ${summary.newLayoutIssues} | Network regressions: ${summary.networkRegressions}`,
     '',
     'Route checks:',
@@ -198,6 +199,7 @@ export function formatInspectTerminalSummary(
   const lines = [
     `ui-review-kit inspect: ${summary.status.toUpperCase()}`,
     `URL: ${report.url}`,
+    ...(report.colorScheme === 'dark' ? ['Color scheme: dark'] : []),
     `Checks: ${summary.totalChecks} | Layout issues: ${summary.layoutIssues} | Console errors: ${summary.consoleErrors} | Network errors: ${summary.networkErrors}`,
     '',
     'Route checks:',

@@ -205,6 +205,14 @@ describe('@ui-review-kit/viewer App', () => {
     expect(long).toContain('\u2026');
   });
 
+  it('names the color scheme of the captures', () => {
+    const scope = () => container.querySelector('.topbar-meta')?.textContent;
+    render(SAMPLE_REPORT);
+    expect(scope()).not.toContain('color scheme');
+    render({ ...SAMPLE_REPORT, colorScheme: 'dark' });
+    expect(scope()).toContain('dark color scheme');
+  });
+
   it('never skips a heading level on any tab', () => {
     render(SAMPLE_REPORT);
     for (const tab of ['Visual', 'Issues', 'Layout', 'Console', 'Network']) {

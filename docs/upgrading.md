@@ -34,6 +34,8 @@ A run whose `--out` or `--markdown-out` cannot hold the results now stops before
 
 The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. Run a comparison again to get a report with these changes.
 
+Reports now record the [color scheme](checks.md) of the captures in a new optional `colorScheme` field. The viewer shows it next to the viewports. The terminal and the Markdown summary name a dark scheme.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

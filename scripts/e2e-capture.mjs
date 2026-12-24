@@ -724,6 +724,13 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       ),
       [0, 0, 128],
     );
+    for (const options of [{}, { colorScheme: 'dark' }]) {
+      const target = { routes: ['/scheme'], viewports: [viewport], ...options };
+      const expected = options.colorScheme ?? 'light';
+      const compared = await runReview({ baseUrl: origin, headUrl: origin, ...target });
+      assert.equal(compared.colorScheme, expected);
+      assert.equal((await runInspect({ url: origin, ...target })).colorScheme, expected);
+    }
 
     // Content that appears on scroll is missing by default and present with the page walk.
     const lateAt = (snapshot) => pixelAt(snapshot.screenshot, 100, 3100).rgb;

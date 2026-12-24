@@ -69,6 +69,7 @@ export function renderMarkdownSummary(
     ...(policy ? [`Policy: ${policy} | Exit code: ${exitCode}`] : []),
     `Base: ${report.baseUrl}`,
     `Head: ${report.headUrl}`,
+    ...(report.colorScheme === 'dark' ? ['Color scheme: dark'] : []),
     '',
     '| Metric | Count |',
     '| --- | ---: |',

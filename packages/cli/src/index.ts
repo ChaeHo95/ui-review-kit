@@ -484,6 +484,7 @@ async function runCommand(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
           ...(parsed.baseSetupCmd !== undefined ? { baseSetupCmd: parsed.baseSetupCmd } : {}),
           readyPath: parsed.readyPath,
           readyTimeoutMs: parsed.readyTimeoutMs,
+          warn: io.stderr,
         },
         ({ baseUrl, headUrl, warnings }) => runCompareWithUrls(baseUrl, headUrl, parsed, warnings),
       );

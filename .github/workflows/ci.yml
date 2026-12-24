@@ -106,12 +106,9 @@ jobs:
 
       - name: Measure
         run: |
-          git fetch -q --depth=1 origin ${{ matrix.version == 'old' && 'main' || 'fix/comparison-cleanup' }}
-          git checkout -q FETCH_HEAD -- packages scripts
           pnpm run build > /dev/null 2>&1
-          sed -E 's/const part = \((\w+), check\) =>/const part = (\1, check) => \1.startsWith("interrupted") \&\&/' scripts/e2e-smoke.mjs > scripts/tmp-smoke.mjs
-          grep -n "const part = " scripts/tmp-smoke.mjs
-          for i in 1 2 3 4 5; do timeout 900 node -e 'for(;;);' & done
-          for i in $(seq 40); do
-            timeout 120 node scripts/tmp-smoke.mjs > /tmp/log.txt 2>&1 && echo "RESULT ${{ matrix.version }} pass" || { echo "RESULT ${{ matrix.version }} FAIL"; sed -n '/error: /,/stack/p' /tmp/log.txt | head -30; }
+          sed -E 's/const part = \((\w+), check\) =>/const part = (\1, check) => \1.startsWith("interrupted") \&\&/' scripts/tmp-${{ matrix.version }}.mjs > scripts/tmp-smoke.mjs
+          for i in $(seq 16); do timeout 1500 node -e 'for(;;);' & done
+          for i in $(seq 25); do
+            timeout 200 node scripts/tmp-smoke.mjs > /tmp/log.txt 2>&1 && echo "RESULT ${{ matrix.version }} pass" || { echo "RESULT ${{ matrix.version }} FAIL"; sed -n '/error: /,/at /p' /tmp/log.txt | head -24 | sed 's/^/DETAIL /'; }
           done

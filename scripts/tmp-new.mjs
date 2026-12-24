@@ -1,873 +1,958 @@
-// Opens real report.html files produced by the built CLI and checks the viewer itself:
-// layout at three window widths, console and network silence, and overlay pixel alignment.
-// Requires "pnpm run build" and Playwright Chromium.
-
-// These names are only used inside callbacks that Playwright runs in the browser page.
-/* global document, window, getComputedStyle */
+import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
+import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import {
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readEmbeddedReport } from './build-demo-report.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const coreDir = path.join(repoRoot, 'packages/core');
+const demoAppDir = path.join(repoRoot, 'examples/demo-app');
+const viteBinPath = path.join(demoAppDir, 'node_modules/vite/bin/vite.js');
 const cliBinPath = path.join(repoRoot, 'packages/cli/dist/index.js');
-const requireFromCore = createRequire(path.join(coreDir, 'package.json'));
-const { PNG } = requireFromCore('pngjs');
-const { chromium } = requireFromCore('playwright');
+const viewerTemplatePath = path.join(repoRoot, 'packages/cli/dist/viewer-template.html');
 
-const WINDOW_SIZES = [
-  { width: 1440, height: 900 },
-  { width: 1024, height: 768 },
-  { width: 768, height: 900 },
-];
-const large = process.argv.includes('--large');
-const MANY_ROUTES = Array.from({ length: large ? 100 : 30 }, (_, index) => `/item-${index}`);
+assert.ok(existsSync(cliBinPath), `Built CLI not found at ${cliBinPath}. Run "pnpm run build".`);
+assert.ok(
+  existsSync(viewerTemplatePath),
+  `Bundled viewer template not found at ${viewerTemplatePath}. Run "pnpm run build".`,
+);
+assert.ok(existsSync(viteBinPath), `Vite binary not found at ${viteBinPath}.`);
 
-function page(body, extraHead = '') {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>fixture</title><style>body{margin:0;font-family:sans-serif}${extraHead}</style></head><body>${body}</body></html>`;
-}
+assert.equal(
+  readFileSync(path.join(repoRoot, 'packages/cli/dist/skills/ui-review-kit/SKILL.md'), 'utf8'),
+  readFileSync(path.join(repoRoot, 'SKILL.md'), 'utf8'),
+  'The packaged guide must match the repository guide.',
+);
 
-// One fixture site with a base and a head variant per scenario.
-function renderFixture(variant, pathname) {
-  const isHead = variant === 'head';
-  if (pathname === '/normal') {
-    return page(
-      `<header style="height:60px;background:#123;color:#fff">Header</header>
-       <main style="height:1400px;padding:20px">
-         <button style="width:160px;height:48px;background:${isHead ? '#c00' : '#06c'};color:#fff;border:0">Buy</button>
-       </main>`,
-    );
-  }
-  if (pathname === '/grow') {
-    return page(
-      `${isHead ? '<div style="height:40px;background:#fc0">Promo banner</div>' : ''}
-       <div style="height:300px;background:#eef">Hero</div>
-       <div style="height:500px;background:#fff">Body text block</div>
-       ${isHead ? '<div style="width:1700px;height:120px;background:#0a7">Wide footer</div>' : ''}`,
-    );
-  }
-  if (pathname === '/dark') {
-    return page(
-      `<div style="height:700px;background:#0b0f14;color:#eee;padding:24px">
-         <p style="margin:0 0 0 ${isHead ? 3 : 0}px">Dark page text that shifts slightly</p>
-       </div>`,
-    );
-  }
-  if (pathname.startsWith('/item-')) {
-    const index = Number(pathname.slice('/item-'.length));
-    const broken = isHead && index % 3 === 0;
-    return page(
-      `<h1 style="margin:16px">Item ${index}</h1>
-       <div style="margin:16px;width:${isHead && index % 2 === 0 ? 1900 : 300}px;height:80px;background:#9cf" class="card-${index}"></div>
-       ${broken ? '<img src="/missing.png" width="40" height="40" alt="badge">' : ''}
-       <script>
-         ${isHead && index % 4 === 0 ? `console.error(${JSON.stringify(`Item ${index} failed to load\n` + '    at render (app.js:10:4)\n'.repeat(14))});` : ''}
-         fetch('/api/item?id=${index}').catch(() => undefined);
-       </script>`,
-    );
-  }
-  return undefined;
-}
+assert.equal(
+  readFileSync(
+    path.join(repoRoot, 'packages/cli/dist/skills/ui-review-kit/scripts/design-evidence.mjs'),
+    'utf8',
+  ),
+  readFileSync(path.join(repoRoot, 'scripts/design-evidence.mjs'), 'utf8'),
+  'The packaged design evidence script must match its source.',
+);
 
-function startFixtureServer(variant) {
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname === '/api/item') {
-      const failing = variant === 'head' && Number(url.searchParams.get('id')) % 5 === 0;
-      response.statusCode = failing ? 500 : 200;
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify(failing ? { error: 'boom' } : { id: 1, price: 10 }));
-      return;
-    }
-    const html = renderFixture(variant, url.pathname);
-    if (html === undefined) {
-      response.statusCode = 404;
-      response.end('not found');
-      return;
-    }
-    response.setHeader('Content-Type', 'text/html');
-    response.end(html);
-  });
-  return new Promise((resolve) => {
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on('error', reject);
     server.listen(0, '127.0.0.1', () => {
-      resolve({ server, url: `http://127.0.0.1:${server.address().port}` });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Failed to allocate a free TCP port.')));
+        return;
+      }
+      const { port } = address;
+      server.close(() => resolve(port));
     });
   });
 }
 
-function runCli(args) {
+async function waitForServer(url, child, getLogs, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && child.exitCode === null) {
+    try {
+      // The log line proves that this server owns the port. Another process could answer the fetch.
+      if (/Local/.test(getLogs()) && (await fetch(url)).ok) return;
+    } catch {
+      // Server not ready yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`The server at ${url} did not start\nLogs:\n${getLogs()}`);
+}
+
+async function startDemoServer(variant) {
+  for (let attempt = 1; ; attempt += 1) {
+    const port = await getFreePort();
+    const url = `http://127.0.0.1:${port}`;
+    const logs = [];
+    const child = spawn(
+      process.execPath,
+      [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
+      {
+        cwd: demoAppDir,
+        env: { ...process.env, VITE_DEMO_VARIANT: variant },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    demoServers.push(child);
+    child.stdout.on('data', (chunk) => logs.push(String(chunk)));
+    child.stderr.on('data', (chunk) => logs.push(String(chunk)));
+    try {
+      await waitForServer(`${url}/`, child, () => logs.join(''));
+      return url;
+    } catch (error) {
+      child.kill('SIGTERM');
+      // A script that runs in parallel can take the free port before Vite binds it.
+      if (attempt === 3 || !/already in use/.test(error.message)) throw error;
+    }
+  }
+}
+
+const demoServers = [];
+// Holds its port for the whole run and drops every connection.
+const droppingServer = createServer((socket) => socket.destroy());
+await new Promise((resolve) => droppingServer.listen(0, '127.0.0.1', resolve));
+droppingServer.unref();
+const unreachableUrl = `http://127.0.0.1:${droppingServer.address().port}`;
+
+const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-e2e-'));
+
+// A synchronous call would stop the parts that run at the same time.
+function runCli(args, { cwd = repoRoot, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliBinPath, ...args], {
-      cwd: repoRoot,
+      cwd,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += String(chunk)));
-    child.stderr.on('data', (chunk) => (output += String(chunk)));
+    const output = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr'])
+      child[name].setEncoding('utf8').on('data', (chunk) => (output[name] += chunk));
     child.once('error', reject);
-    child.once('exit', (code) => resolve({ code, output }));
+    child.once('close', (status) => resolve({ status, ...output }));
   });
 }
 
-function rectsOf(locator) {
-  return locator.evaluateAll((elements) =>
-    elements.map((element) => {
-      const rect = element.getBoundingClientRect();
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    }),
-  );
-}
+// Each part writes to its own folders and mostly waits for pages, so a few can run at once.
+const concurrency = availableParallelism() >= 8 ? 5 : 2;
 
-function assertClose(actual, expected, message) {
-  assert.ok(Math.abs(actual - expected) <= 0.51, `${message}: expected ${expected}, got ${actual}`);
-}
-
-async function assertLayout(viewerPage, label) {
-  const metrics = await viewerPage.evaluate(() => {
-    const overflowing = [];
-    for (const selector of [
-      '.topbar',
-      '.sidebar',
-      '.detail-pane',
-      '.visual-toolbar',
-      '.visual-subbar',
-      '.tabs-bar',
-      '.detail-header',
-    ]) {
-      for (const element of document.querySelectorAll(selector)) {
-        const rect = element.getBoundingClientRect();
-        if (rect.right > window.innerWidth + 0.5 || rect.left < -0.5) {
-          overflowing.push(selector);
-        }
-      }
-    }
-    // Controls inside one toolbar must not overlap each other.
-    const overlaps = [];
-    for (const bar of document.querySelectorAll('.visual-toolbar, .visual-subbar, .topbar-row')) {
-      const boxes = Array.from(bar.querySelectorAll('button, input, .zoom-readout')).map((el) =>
-        el.getBoundingClientRect(),
-      );
-      for (let a = 0; a < boxes.length; a += 1) {
-        for (let b = a + 1; b < boxes.length; b += 1) {
-          const overlapX =
-            Math.min(boxes[a].right, boxes[b].right) - Math.max(boxes[a].left, boxes[b].left);
-          const overlapY =
-            Math.min(boxes[a].bottom, boxes[b].bottom) - Math.max(boxes[a].top, boxes[b].top);
-          if (overlapX > 1 && overlapY > 1) {
-            overlaps.push(`${bar.className}:${a}/${b}`);
-          }
-        }
-      }
-    }
-    const stage = document.querySelector('.stage-area')?.getBoundingClientRect();
-    return {
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-      overflowing,
-      overlaps,
-      stageHeight: stage?.height ?? null,
-      stageBottom: stage?.bottom ?? null,
-      innerHeight: window.innerHeight,
-    };
-  });
-  assert.equal(metrics.scrollWidth, metrics.innerWidth, `${label}: horizontal scroll`);
-  assert.deepEqual(metrics.overflowing, [], `${label}: elements past the window edge`);
-  assert.deepEqual(metrics.overlaps, [], `${label}: overlapping controls`);
-  return metrics;
-}
-
-// Checks that base, head, mask, and region boxes share one coordinate system at the current zoom.
-async function assertStageAlignment(viewerPage, report, checkIndex, label) {
-  const shots = report.results[checkIndex].screenshots;
-  const zoom =
-    Number.parseInt(await viewerPage.locator('.zoom-readout').first().innerText(), 10) / 100;
-  const canvases = await viewerPage.locator('.stage-canvas').evaluateAll((elements) =>
-    elements.map((element) => {
-      const toRect = (node) => {
-        const rect = node.getBoundingClientRect();
-        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-      };
-      const all = (selector) => Array.from(element.querySelectorAll(selector)).map(toRect);
-      return {
-        canvas: toRect(element),
-        masks: all('.diff-mask-overlay'),
-        base: all('.shot--base img'),
-        head: all('.shot--head img'),
-        boxes: all('.region-box'),
-      };
-    }),
-  );
-  assert.ok(canvases.length > 0, `${label}: no stage canvas`);
-  const regions = shots.regions ?? [];
-  let boxCount = 0;
-
-  for (const [paneIndex, pane] of canvases.entries()) {
-    const where = `${label} pane ${paneIndex}`;
-    const { canvas } = pane;
-    const exactZoom = canvas.width / shots.width;
-    assert.ok(Math.abs(exactZoom - zoom) < 0.006, `${where}: zoom readout ${zoom} vs ${exactZoom}`);
-    assertClose(canvas.height, shots.height * exactZoom, `${where}: canvas height`);
-
-    for (const mask of pane.masks) {
-      assertClose(mask.x, canvas.x, `${where}: mask x`);
-      assertClose(mask.y, canvas.y, `${where}: mask y`);
-      assertClose(mask.width, canvas.width, `${where}: mask width`);
-      assertClose(mask.height, canvas.height, `${where}: mask height`);
-    }
-    for (const [side, width, height] of [
-      ['base', shots.baseWidth, shots.baseHeight],
-      ['head', shots.headWidth, shots.headHeight],
-    ]) {
-      for (const image of pane[side]) {
-        assertClose(image.x, canvas.x, `${where}: ${side} x`);
-        assertClose(image.y, canvas.y, `${where}: ${side} y`);
-        assertClose(image.width, width * exactZoom, `${where}: ${side} width`);
-        assertClose(image.height, height * exactZoom, `${where}: ${side} height`);
-      }
-    }
-    for (const [index, box] of pane.boxes.slice(0, regions.length).entries()) {
-      const region = regions[index];
-      assertClose(box.x, canvas.x + region.x * exactZoom - 4, `${where}: region ${index} x`);
-      assertClose(box.y, canvas.y + region.y * exactZoom - 4, `${where}: region ${index} y`);
-      assertClose(box.width, region.width * exactZoom + 8, `${where}: region ${index} width`);
-      assertClose(box.height, region.height * exactZoom + 8, `${where}: region ${index} height`);
-    }
-    boxCount += pane.boxes.length;
-  }
-  return boxCount;
-}
-
-async function readPixel(viewerPage, x, y) {
-  const buffer = await viewerPage.screenshot({ clip: { x, y, width: 1, height: 1 } });
-  const { data } = PNG.sync.read(buffer);
-  return [data[0], data[1], data[2]];
-}
-
-// At 1:1 the rendered mask must light up exactly the pixels the diff PNG marks as changed.
-async function assertMaskPixels(viewerPage, diffPng, label) {
-  const diff = PNG.sync.read(diffPng);
-  const alphaAt = (x, y) => diff.data[(y * diff.width + x) * 4 + 3];
-  let changed;
-  let unchanged;
-  for (let y = 1; y < diff.height - 1 && !(changed && unchanged); y += 1) {
-    for (let x = 1; x < diff.width - 1; x += 1) {
-      if (!changed && alphaAt(x, y) === 255 && alphaAt(x - 1, y) === 0) {
-        // The left edge of a changed run: its left neighbor must stay background.
-        changed = { x, y };
-        unchanged = { x: x - 1, y };
-        break;
-      }
-    }
-  }
-  assert.ok(changed && unchanged, `${label}: diff PNG has no changed pixel with a clear neighbor`);
-
-  await viewerPage.getByRole('button', { name: 'Overlay', exact: true }).click();
-  await viewerPage.getByRole('button', { name: 'Mask only', exact: true }).click();
-  await viewerPage.getByRole('button', { name: '1:1', exact: true }).click();
-  const viewport = viewerPage.locator('.stage-viewport').first();
-  await viewport.evaluate((element, point) => {
-    element.scrollLeft = Math.max(0, point.x - 100);
-    element.scrollTop = Math.max(0, point.y - 100);
-  }, changed);
-  const [canvas] = await rectsOf(viewerPage.locator('.stage-canvas'));
-  assert.equal(canvas.width, diff.width, `${label}: 1:1 canvas width`);
-  assert.equal(canvas.height, diff.height, `${label}: 1:1 canvas height`);
-  assert.deepEqual(
-    await readPixel(viewerPage, canvas.x + changed.x, canvas.y + changed.y),
-    [236, 72, 153],
-    `${label}: changed pixel (${changed.x}, ${changed.y}) is not painted`,
-  );
-  assert.deepEqual(
-    await readPixel(viewerPage, canvas.x + unchanged.x, canvas.y + unchanged.y),
-    [13, 17, 23],
-    `${label}: pixel left of the change is painted`,
-  );
-  await viewerPage.getByRole('button', { name: 'On Head', exact: true }).click();
-  await viewerPage.getByRole('button', { name: 'Fit', exact: true }).click();
-}
-
-// The position marks on the minimap are excluded: the region list and the bracket keys reach
-// the same regions.
-async function smallButtons(page) {
-  return page
-    .locator('button:visible:not(.minimap-mark)')
-    .evaluateAll((elements) =>
-      elements
-        .map((el) => [el.className.split(' ')[0], Math.round(el.getBoundingClientRect().height)])
-        .filter(([, height]) => height < 24),
-    );
-}
-
-async function checkNarrowTabs(page) {
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.locator('#tab-visual').click();
-    assert.deepEqual(await smallButtons(page), [], 'Small buttons on Visual at ' + width);
-    await page.locator('#tab-visual').focus();
-    await page.keyboard.press('5');
-    await page.locator('#tab-network[aria-selected="true"]').waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-network');
-    for (const id of ['network', 'issues']) {
-      await page.locator('#tab-' + id).click();
-      await page.locator('.diff-row--regression').first().waitFor();
-      const clipped = await page
-        .locator('.tabs-bar, .table-scroll')
-        .evaluateAll((elements) =>
-          elements.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
-        );
-      assert.deepEqual(clipped, [], 'Clipped controls at ' + width);
-      assert.deepEqual(await smallButtons(page), [], 'Small buttons on ' + id + ' at ' + width);
-    }
-  }
-}
-
-// Windows high contrast replaces every background color, so a selected control needs its own.
-async function checkForcedColors(page) {
-  await page.emulateMedia({ forcedColors: 'active' });
-  await page.locator('#tab-visual').click();
-  for (const mode of ['Overlay', 'Slider', 'Side by side', 'Blink']) {
-    await page.getByRole('button', { name: mode, exact: true }).click();
-    const problems = await page.evaluate(() => {
-      const selected = '[aria-pressed="true"], [aria-selected="true"], [aria-current="true"]';
-      const probe = document.body.appendChild(document.createElement('span'));
-      probe.style = 'forced-color-adjust: none; background: Highlight; color: HighlightText';
-      const { backgroundColor, color } = getComputedStyle(probe);
-      probe.remove();
-      const found = [];
-      for (const control of document.querySelectorAll(
-        '[aria-pressed], [role="tab"], .route-item',
-      )) {
-        const highlighted = getComputedStyle(control).backgroundColor === backgroundColor;
-        if (highlighted !== control.matches(selected)) found.push(control.textContent);
-        // Text without a background of its own needs the matching text color.
-        const plain = [control, ...control.querySelectorAll('*')].filter(
-          (element) =>
-            [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim()) &&
-            (element === control ||
-              getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
-        );
-        if (highlighted && plain.some((element) => getComputedStyle(element).color !== color))
-          found.push(`text of ${control.textContent}`);
-      }
-      // The swatch of a color change can have the color of the page.
-      const marks = document.querySelectorAll('.diff-swatch:not(.color-changes *), .minimap-mark');
-      const canvas = getComputedStyle(document.body).backgroundColor;
-      for (const mark of marks)
-        if (getComputedStyle(mark).backgroundColor === canvas) found.push(mark.className);
-      return marks.length ? found : ['no marks'];
-    });
-    assert.deepEqual(problems, [], `forced colors, ${mode}`);
-  }
-}
-
-// WCAG 4.1.3: a screen reader hears about a change away from the focus, and the focus stays on a
-// button that reaches its last step.
-async function checkAnnouncements(page) {
-  const spoken = page.locator('.announcement[role="status"]');
-  const next = page.getByRole('button', { name: 'Next check' });
-  const position = page.locator('.check-position');
-  const total = Number((await position.textContent()).split('/')[1]);
-  assert.ok(total > 1);
-  assert.equal(await spoken.textContent(), '');
-  await next.focus();
-  for (let check = 2; check <= total; check += 1) {
-    await page.keyboard.press('Enter');
-    const route = await page.locator('.detail-header h2').textContent();
-    await expectText(spoken, new RegExp(`^${route}, [\\w ]+, (pass|warn|fail)$`));
-    assert.equal(await position.textContent(), `${check} / ${total}`);
-  }
-  assert.equal(await next.getAttribute('aria-disabled'), 'true');
-  assert.equal(await next.evaluate((button) => button === document.activeElement), true);
-  await page.keyboard.press('4');
-  await expectText(spoken, /^Console tab$/);
-  await page.getByRole('button', { name: 'Copy base URL' }).click();
-  await expectText(spoken, /^(Copied base URL|Copy failed)$/);
-}
-
-async function expectText(locator, pattern) {
-  const deadline = Date.now() + 5000;
-  let text = await locator.textContent();
-  while (!pattern.test(text) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    text = await locator.textContent();
-  }
-  assert.match(text, pattern);
-}
-
-// WCAG 1.4.12: a reader can widen the spacing of the text without losing any of it.
-async function checkTextSpacing(page) {
-  await page.setViewportSize({ width: 320, height: 800 });
-  await page.addStyleTag({
-    content:
-      '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important }',
-  });
-  for (const id of ['visual', 'issues', 'layout', 'console', 'network']) {
-    await page.locator('#tab-' + id).click();
-    const cut = await page.evaluate(() =>
-      [...document.querySelectorAll('.topbar *, .detail-pane *')]
-        .filter(
-          (element) =>
-            /hidden|clip/.test(getComputedStyle(element).overflowX) &&
-            element.clientWidth > 0 &&
-            element.scrollWidth > element.clientWidth + 1 &&
-            element.innerText?.trim(),
-        )
-        .map((element) => element.innerText),
-    );
-    assert.deepEqual(cut, [], `text spacing, ${id}`);
-  }
-}
-
-const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-viewer-'));
-const [base, head] = await Promise.all([startFixtureServer('base'), startFixtureServer('head')]);
-const browser = await chromium.launch();
-// The scenarios are independent, so they run at the same time, the slowest first. The same number
-// of checks runs at once inside each comparison.
-const concurrency = availableParallelism() >= 8 ? 6 : 3;
-
-test('shows real reports without layout or console problems', { concurrency }, async (t) => {
-  t.after(async () => {
-    await browser.close();
-    base.server.close();
-    head.server.close();
+test('runs the built CLI and its MCP server on the demo app', { concurrency }, async (t) => {
+  t.after(() => {
+    for (const server of demoServers) server.kill('SIGTERM');
     rmSync(tempDir, { recursive: true, force: true });
   });
-  const scenarios = [
-    {
-      name: 'many-regressions',
-      head: head.url,
-      routes: MANY_ROUTES.join(','),
-      exit: 1,
-      status: 'fail',
-    },
-    { name: 'normal', head: head.url, routes: '/normal,/dark', exit: 0, status: 'warn' },
-    // The wide footer is a real horizontal overflow, so this run fails the default policy.
-    { name: 'size-mismatch', head: head.url, routes: '/grow', exit: 1, status: 'fail' },
-    { name: 'all-pass', head: base.url, routes: '/normal,/dark,/grow', exit: 0, status: 'pass' },
-  ];
+  const [baseUrl, headUrl] = await Promise.all([startDemoServer('base'), startDemoServer('head')]);
 
-  const checkScenario = async (scenario) => {
-    const started = performance.now();
-    const outDir = path.join(tempDir, scenario.name);
-    const run = await runCli([
-      '--base',
-      base.url,
-      '--head',
-      scenario.head,
-      '--routes',
-      scenario.routes,
-      '--concurrency',
-      String(concurrency),
-      '--out',
-      outDir,
-    ]);
-    assert.equal(run.code, scenario.exit, `${scenario.name}: exit code\n${run.output}`);
-    const report = JSON.parse(readFileSync(path.join(outDir, 'report.json'), 'utf8'));
-    assert.equal(report.summary.status, scenario.status, `${scenario.name}: summary status`);
-    const html = readFileSync(path.join(outDir, 'report.html'), 'utf8');
-    if (large) {
-      assert.equal(report.results.length, 200);
-      console.log(
+  const parts = [];
+  const part = (tag, check) => parts.push(t.test(tag, check));
+
+  part('MCP tools', async () => {
+    const { Client } = await import(
+      pathToFileURL(
+        path.join(
+          repoRoot,
+          'packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js',
+        ),
+      ).href
+    );
+    const { StdioClientTransport } = await import(
+      pathToFileURL(
+        path.join(
+          repoRoot,
+          'packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js',
+        ),
+      ).href
+    );
+
+    const mcpStderr = [];
+    const mcpTransportErrors = [];
+    const mcpTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [cliBinPath, 'mcp'],
+      cwd: repoRoot,
+      stderr: 'pipe',
+    });
+    mcpTransport.stderr?.on('data', (chunk) => mcpStderr.push(String(chunk)));
+    mcpTransport.onerror = (err) => mcpTransportErrors.push(err);
+
+    const mcpClient = new Client({ name: 'e2e-smoke-client', version: '1.0.0' });
+    await mcpClient.connect(mcpTransport);
+    // Every JSON result of this client must carry the same object in both forms.
+    const callTool = mcpClient.callTool.bind(mcpClient);
+    mcpClient.callTool = async (...args) => {
+      const result = await callTool(...args);
+      if (!result.isError && args[0].name !== 'get_visual_diff')
+        assert.deepEqual(
+          result.structuredContent,
+          JSON.parse(result.content[0].text),
+          args[0].name,
+        );
+      return result;
+    };
+    try {
+      const listed = await mcpClient.listTools();
+      const listedNames = listed.tools.map((tool) => tool.name);
+      assert.deepEqual(listedNames, [
+        'inspect_url',
+        'compare_urls',
+        'compare_git_ref',
+        'get_visual_diff',
+        'audit_url',
+        'run_scenario',
+        'compare_history',
+      ]);
+      // Only the image tool has no output schema.
+      assert.deepEqual(
+        listed.tools.filter((tool) => !tool.outputSchema).map((tool) => tool.name),
+        ['get_visual_diff'],
+      );
+
+      const mcpInspectOut = path.join(tempDir, 'mcp-inspect');
+      const mcpInspectRes = await mcpClient.callTool({
+        name: 'inspect_url',
+        arguments: {
+          url: baseUrl,
+          routes: ['/'],
+          viewports: ['desktop'],
+          out: mcpInspectOut,
+        },
+      });
+      assert.ok(!mcpInspectRes.isError, `MCP inspect_url failed: ${JSON.stringify(mcpInspectRes)}`);
+      const mcpInspectRaw = mcpInspectRes.content[0].text;
+      assert.ok(!mcpInspectRaw.includes('data:image/png;base64'));
+      const mcpInspectJson = JSON.parse(mcpInspectRaw);
+      assert.ok(mcpInspectJson.nextSteps.length);
+      assert.ok(path.isAbsolute(mcpInspectJson.out));
+      assert.equal(mcpInspectJson.exitCode, mcpInspectJson.ok ? 0 : 1);
+      assert.equal(mcpInspectJson.ok, true);
+      assert.equal(mcpInspectJson.status, 'pass');
+      assert.equal(mcpInspectJson.checks.length, 1);
+      assert.ok(existsSync(mcpInspectJson.checks[0].screenshotPath));
+
+      const mcpCompareOut = path.join(tempDir, 'mcp-compare');
+      const prior = await mcpClient.callTool({
+        name: 'compare_urls',
+        arguments: {
+          baseUrl,
+          headUrl,
+          routes: ['/pricing!', '/pricing'],
+          viewports: ['mobile'],
+          out: mcpCompareOut,
+        },
+      });
+      assert.ok(!prior.isError);
+      const mcpCompareRes = await mcpClient.callTool({
+        name: 'compare_urls',
+        arguments: {
+          baseUrl,
+          headUrl,
+          routes: ['/pricing'],
+          viewports: ['mobile'],
+          out: mcpCompareOut,
+        },
+      });
+      assert.ok(
+        !mcpCompareRes.isError,
+        `MCP compare_urls failed: ${JSON.stringify(mcpCompareRes)}`,
+      );
+      const mcpCompareRaw = mcpCompareRes.content[0].text;
+      assert.ok(!mcpCompareRaw.includes('data:image/png;base64'));
+      const mcpCompareJson = JSON.parse(mcpCompareRaw);
+      assert.ok(mcpCompareJson.nextSteps.length);
+      assert.ok(path.isAbsolute(mcpCompareJson.out));
+      assert.equal(mcpCompareJson.exitCode, mcpCompareJson.ok ? 0 : 1);
+      assert.equal(mcpCompareJson.ok, false);
+      assert.equal(mcpCompareJson.status, 'fail');
+      assert.ok(existsSync(mcpCompareJson.reportHtmlPath));
+      assert.ok(existsSync(mcpCompareJson.reportJsonPath));
+
+      const mcpDiffImgRes = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: '/pricing',
+          viewport: 'mobile',
+          kind: 'diff',
+          out: mcpCompareJson.out,
+        },
+      });
+      assert.ok(
+        !mcpDiffImgRes.isError,
+        `MCP get_visual_diff failed: ${JSON.stringify(mcpDiffImgRes)}`,
+      );
+      assert.equal(mcpDiffImgRes.content[0].type, 'image');
+      assert.equal(mcpDiffImgRes.content[0].mimeType, 'image/png');
+      const decodedPng = Buffer.from(mcpDiffImgRes.content[0].data, 'base64');
+      assert.deepEqual(decodedPng.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const imgMeta = JSON.parse(mcpDiffImgRes.content[1].text);
+      assert.equal(imgMeta.path, realpathSync(mcpCompareJson.checks[0].visual.images.diff));
+      assert.deepEqual(decodedPng, readFileSync(imgMeta.path));
+      assert.equal(imgMeta.route, '/pricing');
+      assert.equal(imgMeta.viewport, 'mobile');
+      assert.equal(imgMeta.kind, 'diff');
+      assert.ok(imgMeta.width > 0 && imgMeta.height > 0);
+
+      // A valid noisy PNG fits on disk but its encoded frame exceeds the SDK default.
+      const { PNG } = createRequire(cliBinPath)('pngjs');
+      const largeOut = path.join(tempDir, 'large-image');
+      mkdirSync(path.join(largeOut, 'images'), { recursive: true });
+      const noisy = new PNG({ width: 2048, height: 1024 });
+      let seed = 7;
+      for (let i = 0; i < noisy.data.length; i++) {
+        seed = (seed * 16807) % 2147483647;
+        noisy.data[i] = seed % 256;
+      }
+      const largePng = PNG.sync.write(noisy);
+      assert.ok(4 * Math.ceil(largePng.length / 3) > 10 * 1024 * 1024);
+      writeFileSync(path.join(largeOut, 'images/root-mobile-head.png'), largePng);
+      const oversized = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: largeOut, route: '/', viewport: 'mobile', kind: 'head' },
+      });
+      assert.equal(oversized.isError, true);
+      assert.equal(oversized.content.length, 1);
+      const failure = JSON.parse(oversized.content[0].text);
+      assert.equal(failure.code, 'RUNTIME_ERROR');
+      assert.match(failure.hint, /region/);
+      assert.equal((await mcpClient.listTools()).tools.length, 7);
+
+      // The same connection serves an image that fits after the oversized one.
+      const smallPng = PNG.sync.write(new PNG({ width: 8, height: 8 }));
+      writeFileSync(path.join(largeOut, 'images/small-mobile-head.png'), smallPng);
+      const headImage = (client, route) =>
+        client.callTool({
+          name: 'get_visual_diff',
+          arguments: { out: largeOut, route, viewport: 'mobile', kind: 'head' },
+        });
+      const retried = await headImage(mcpClient, '/small');
+      assert.ok(!retried.isError);
+      assert.deepEqual(Buffer.from(retried.content[0].data, 'base64'), smallPng);
+
+      // The documented setting replaces the limit. An invalid value keeps the default.
+      for (const [value, limit] of [
+        ['64', 64],
+        ['0', 10 * 1024 * 1024],
+        ['abc', 10 * 1024 * 1024],
+      ]) {
+        const client = new Client({ name: 'e2e-frame-limit-client', version: '1.0.0' });
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [cliBinPath, 'mcp'],
+            cwd: repoRoot,
+            env: { ...process.env, UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES: value },
+            stderr: 'ignore',
+          }),
+        );
+        try {
+          const small = await headImage(client, '/small');
+          assert.equal(small.isError === true, limit === 64);
+          const rejected = limit === 64 ? small : await headImage(client, '/');
+          assert.equal(rejected.isError, true);
+          assert.match(
+            JSON.parse(rejected.content[0].text).message,
+            new RegExp('limit of ' + limit + ' bytes'),
+          );
+        } finally {
+          await client.close();
+        }
+      }
+      const mcpAuditOut = path.join(tempDir, 'mcp-audit');
+      const auditRes = await mcpClient.callTool({
+        name: 'audit_url',
+        arguments: { url: baseUrl + '/pricing', viewports: ['mobile'], out: mcpAuditOut },
+      });
+      assert.ok(!auditRes.isError, JSON.stringify(auditRes));
+      const audit = JSON.parse(auditRes.content[0].text);
+      assert.equal(audit.ok, true);
+      assert.equal(audit.checks.length, 1);
+      assert.ok(audit.checks[0].accessibility.passed > 0);
+      assert.ok(audit.nextSteps.length);
+      for (const file of [
+        audit.reportHtmlPath,
+        audit.reportJsonPath,
+        audit.checks[0].screenshotPath,
+      ])
+        assert.ok(existsSync(file), file);
+      assert.match(audit.nextSteps.join(' '), /get_visual_diff with kind "audit"/);
+      const auditImage = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: audit.out, route: '/pricing', viewport: 'mobile', kind: 'audit' },
+      });
+      assert.ok(!auditImage.isError, JSON.stringify(auditImage.content.at(-1)));
+      assert.ok(
+        Buffer.from(auditImage.content[0].data, 'base64').equals(
+          readFileSync(audit.checks[0].screenshotPath),
+        ),
+      );
+      const auditDown = await mcpClient.callTool({
+        name: 'audit_url',
+        arguments: { url: unreachableUrl, out: mcpAuditOut },
+      });
+      assert.equal(auditDown.isError, true);
+      assert.equal(JSON.parse(auditDown.content[0].text).code, 'NAVIGATION_FAILED');
+
+      const planPath = path.join(tempDir, 'mcp-plan.json');
+      const visible = [{ action: 'visible', selector: 'main' }];
+      writeFileSync(
+        planPath,
         JSON.stringify({
-          checks: report.results.length,
-          htmlBytes: Buffer.byteLength(html),
-          captureAndReadMs: Math.round(performance.now() - started),
+          base: baseUrl,
+          head: baseUrl,
+          routes: ['/', '/pricing'],
+          viewport: 'mobile',
+          roles: [
+            { name: 'guest', expectedStatus: 200, steps: visible },
+            { name: 'broken', steps: [{ action: 'click', selector: '[' }] },
+          ],
         }),
       );
-    }
-    assert.ok(!/<link[^>]+href="https?:/i.test(html), `${scenario.name}: external stylesheet`);
-    assert.ok(!/<script[^>]+src=/i.test(html), `${scenario.name}: external script`);
-
-    const checkWindow = async (size) => {
-      const label = `${scenario.name}@${size.width}`;
-      const context = await browser.newContext({ viewport: size });
-      await context.setOffline(true);
-      const viewerPage = await context.newPage();
-      const problems = [];
-      const requests = [];
-      viewerPage.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
-      viewerPage.on('console', (message) => {
-        if (message.type() === 'error' || message.type() === 'warning') {
-          problems.push(`console ${message.type()}: ${message.text()}`);
-        }
+      const scenarioRes = await mcpClient.callTool({
+        name: 'run_scenario',
+        arguments: { plan: planPath, out: path.join(tempDir, 'mcp-roles') },
       });
-      viewerPage.on('request', (request) => {
-        const url = request.url();
-        if (!url.startsWith('file:') && !url.startsWith('data:')) {
-          requests.push(url);
-        }
+      assert.ok(!scenarioRes.isError, JSON.stringify(scenarioRes));
+      const scenario = JSON.parse(scenarioRes.content[0].text);
+      assert.equal(scenario.exitCode, 2);
+      const [guest, broken] = scenario.results;
+      assert.equal(guest.exitCode, 0, JSON.stringify(guest));
+      assert.equal(guest.review.checks.length, 2);
+      assert.equal(broken.failure.reason, 'STEP_FAILED');
+      const roleImage = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: { out: guest.out, route: '/pricing', viewport: 'mobile', kind: 'head' },
       });
+      assert.equal(roleImage.content[0].type, 'image');
 
-      await viewerPage.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
-      await viewerPage.waitForSelector('.stage-canvas');
-      const layout = await assertLayout(viewerPage, label);
-      assert.ok(layout.stageHeight >= 220, `${label}: stage is only ${layout.stageHeight}px tall`);
-      assert.ok(
-        layout.stageBottom <= layout.innerHeight + 0.5,
-        `${label}: stage runs past the window bottom`,
-      );
-      assert.equal(await viewerPage.locator('.route-item').count(), report.results.length);
-
-      if (scenario.name === 'all-pass') {
-        assert.ok((await viewerPage.locator('.notice--success').innerText()).includes('passed'));
-        assert.equal(
-          await viewerPage
-            .getByRole('button', { name: 'Slider', exact: true })
-            .getAttribute('aria-pressed'),
-          'true',
-        );
-        await viewerPage.getByRole('button', { name: /^Failed \(0\)$/ }).click();
-        assert.ok(
-          (await viewerPage.locator('.detail-pane').innerText()).includes(
-            'No checks match the current filters',
-          ),
-        );
-        await assertLayout(viewerPage, `${label} empty`);
-        await viewerPage
-          .locator('.detail-pane')
-          .getByRole('button', { name: 'Clear filters' })
-          .click();
-      } else {
-        // The first check has changed pixels, so the stage opens in Overlay.
-        assert.equal(
-          await viewerPage
-            .getByRole('button', { name: 'Overlay', exact: true })
-            .getAttribute('aria-pressed'),
-          'true',
-        );
-        const boxCount = await assertStageAlignment(viewerPage, report, 0, `${label} fit`);
-        assert.ok(boxCount > 0, `${label}: no region boxes`);
-        await viewerPage.getByRole('button', { name: 'Side by side', exact: true }).click();
-        await viewerPage.getByRole('button', { name: 'Highlight diff', exact: true }).click();
-        await assertStageAlignment(viewerPage, report, 0, `${label} side-by-side`);
-        await assertLayout(viewerPage, `${label} side-by-side`);
-        await viewerPage.getByRole('button', { name: '1:1', exact: true }).click();
-        await assertStageAlignment(viewerPage, report, 0, `${label} 1:1`);
-        await assertLayout(viewerPage, `${label} 1:1`);
-
-        // Scrolling one pane moves the other to the same offset.
-        const panes = viewerPage.locator('.stage-viewport');
-        await panes.first().evaluate((element) => {
-          element.scrollTop = 120;
-        });
-        await viewerPage.waitForFunction(
-          () => document.querySelectorAll('.stage-viewport')[1]?.scrollTop === 120,
-        );
-
-        if (size.width === 1440) {
-          const diffPng = Buffer.from(
-            report.results[0].screenshots.diffDataUrl.split(',')[1] ?? '',
-            'base64',
-          );
-          await assertMaskPixels(viewerPage, diffPng, label);
-        }
-      }
-
-      if (scenario.name === 'size-mismatch') {
-        const shots = report.results[0].screenshots;
-        assert.ok(shots.headHeight > shots.baseHeight && shots.headWidth > shots.baseWidth);
-        const text = await viewerPage.locator('.panel--visual').innerText();
-        assert.ok(
-          text.includes(`Size: ${shots.baseWidth}x${shots.baseHeight}`),
-          `${label}: size bar`,
-        );
-        assert.ok(text.includes('Overflow: +'), `${label}: overflow badge`);
-        await viewerPage.getByRole('button', { name: 'Slider', exact: true }).click();
-        assert.ok(
-          (await viewerPage.locator('.shot--base .padding-label').first().innerText()).startsWith(
-            'Not in base',
-          ),
-        );
-        await assertLayout(viewerPage, `${label} slider`);
-
-        // A report with very large screenshots links its files in place of embedding them.
-        const linked = readEmbeddedReport(html);
-        for (const { viewport, screenshots } of linked.results) {
-          for (const kind of ['base', 'head', 'diff']) {
-            screenshots[`${kind}DataUrl`] = `images/grow-${viewport}-${kind}.png`;
-          }
-        }
-        const linkedFile = path.join(outDir, `linked-${size.width}.html`);
-        const [viewer] = html.split('<script>window.__UI_REVIEW_KIT_REPORT__=');
-        const rest = html.slice(html.indexOf(';</script>', viewer.length));
-        writeFileSync(
-          linkedFile,
-          `${viewer}<script>window.__UI_REVIEW_KIT_REPORT__=${JSON.stringify(linked)}${rest}`,
-        );
-        await viewerPage.goto(pathToFileURL(linkedFile).href);
-        await viewerPage.waitForFunction(
-          () => document.images.length > 1 && [...document.images].every((image) => image.complete),
-        );
-        assert.deepEqual(
-          await viewerPage.evaluate(() => [
-            ...new Set([...document.images].map((image) => image.naturalWidth)),
-          ]),
-          [shots.width],
-          `${label}: linked screenshots`,
-        );
-        await viewerPage.goBack();
-      }
-
-      if (scenario.name === 'many-regressions') {
-        assert.equal(report.results.length, MANY_ROUTES.length * 2);
-        // The sidebar list scrolls on its own; the document does not grow.
-        const list = await viewerPage.locator('.route-list').evaluate((element) => ({
-          scrolls: element.scrollHeight > element.clientHeight,
-          documentHeight: document.documentElement.scrollHeight,
-          innerHeight: window.innerHeight,
-        }));
-        assert.ok(list.scrolls, `${label}: route list does not scroll`);
-        assert.equal(list.documentHeight, list.innerHeight, `${label}: document grew`);
-
-        await viewerPage.locator('body').click({ position: { x: 5, y: 5 } });
-        await viewerPage.keyboard.press('j');
-        await viewerPage.keyboard.press('j');
-        assert.equal(
-          await viewerPage.locator('.check-position').innerText(),
-          `3 / ${report.results.length}`,
-        );
-        assert.ok(
-          await viewerPage.locator('.route-item--active').evaluate((element) => {
-            const rect = element.getBoundingClientRect();
-            const parent = element.closest('.route-list').getBoundingClientRect();
-            return rect.top >= parent.top - 1 && rect.bottom <= parent.bottom + 1;
-          }),
-          `${label}: active check is scrolled out of view`,
-        );
-
-        if (size.width === 1440) {
-          const search = viewerPage.getByLabel('Filter routes');
-          await search.fill('/item-2');
-          await viewerPage.locator('.route-item').last().click();
-          const selected = await viewerPage
-            .locator('.route-item--active')
-            .getAttribute('data-check-index');
-          await search.fill('');
-          await viewerPage
-            .locator('.route-item')
-            .nth(report.results.length - 1)
-            .waitFor({ state: 'attached' });
-          assert.equal(
-            await viewerPage.locator('.route-item--active').getAttribute('data-check-index'),
-            selected,
-          );
-          await viewerPage.waitForFunction(
-            () => {
-              const item = document.querySelector('.route-item--active');
-              const bounds = item.closest('.route-list').getBoundingClientRect();
-              const rect = item.getBoundingClientRect();
-              return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-            },
-            undefined,
-            { timeout: 2500 },
-          );
-          assert.equal(await search.evaluate((el) => document.activeElement === el), true);
-          await viewerPage.keyboard.press('Escape');
-          await viewerPage.keyboard.press('k');
-          await viewerPage.locator('.route-item--active:focus').waitFor({ timeout: 2500 });
-          assert.equal(
-            await viewerPage.locator('.check-position').innerText(),
-            Number(selected) + ' / ' + report.results.length,
-          );
-          for (const position of [2, report.results.length]) {
-            await viewerPage
-              .locator('.route-item')
-              .nth(position - 1)
-              .click();
-            for (const width of [640, 390, 320, 390, 768, size.width]) {
-              await viewerPage.setViewportSize({ width, height: size.height });
-              await viewerPage.waitForFunction(
-                () => {
-                  const active = document.querySelector('.route-item--active');
-                  const rect = active.getBoundingClientRect();
-                  const list = active.closest('.route-list').getBoundingClientRect();
-                  return (
-                    rect.top >= list.top - 1 &&
-                    rect.bottom <= list.bottom + 1 &&
-                    rect.left >= list.left - 1 &&
-                    rect.right <= list.right + 1
-                  );
-                },
-                undefined,
-                { timeout: 2500 },
-              );
-              assert.equal(
-                await viewerPage.locator('.check-position').innerText(),
-                position + ' / ' + report.results.length,
-              );
-            }
-          }
-        }
-        for (const key of ['2', '3', '4', '5']) {
-          await viewerPage.keyboard.press(key);
-          await assertLayout(viewerPage, `${label} tab ${key}`);
-        }
-        assert.equal(
-          await viewerPage.getByRole('tab', { name: /Network/ }).getAttribute('aria-selected'),
-          'true',
-        );
-        await viewerPage.locator('input[type="search"]').fill('item-25');
-        assert.equal(await viewerPage.locator('.route-item').count(), 2);
-        await viewerPage.keyboard.press('Escape');
-        await viewerPage.locator('body').click({ position: { x: 5, y: 5 } });
-        await viewerPage.keyboard.press('?');
-        await viewerPage.waitForSelector('[role="dialog"]');
-        await assertLayout(viewerPage, `${label} help`);
-        await viewerPage.keyboard.press('Escape');
-      }
-
-      // Hiding the check list gives the comparison the full width.
-      const widthWithList = (await rectsOf(viewerPage.locator('.detail-pane')))[0].width;
-      await viewerPage.getByRole('button', { name: 'Hide list', exact: true }).click();
-      assert.equal(await viewerPage.locator('.sidebar').count(), 0);
-      assert.ok((await rectsOf(viewerPage.locator('.detail-pane')))[0].width > widthWithList + 200);
-      await assertLayout(viewerPage, `${label} list hidden`);
-      await viewerPage.getByRole('button', { name: 'Show list', exact: true }).click();
-
-      // In a short window the stage keeps its minimum height and stays reachable by scrolling.
-      await viewerPage.getByRole('tab', { name: /Visual/ }).click();
-      await viewerPage.setViewportSize({ width: size.width, height: 480 });
-      const short = await viewerPage.evaluate(() => {
-        const panel = document.querySelector('.detail-panel');
-        panel.scrollTop = panel.scrollHeight;
-        const stage = document.querySelector('.stage-area').getBoundingClientRect();
-        return {
-          stageHeight: stage.height,
-          stageBottom: stage.bottom,
-          innerHeight: window.innerHeight,
-          documentHeight: document.documentElement.scrollHeight,
-        };
+      const historyRes = await mcpClient.callTool({
+        name: 'compare_history',
+        arguments: { reports: [guest.review.reportJsonPath, mcpCompareJson.reportJsonPath] },
       });
-      assert.ok(short.stageHeight >= 220, `${label} short: stage is ${short.stageHeight}px tall`);
-      assert.ok(
-        short.stageBottom <= short.innerHeight + 0.5,
-        `${label} short: stage bottom ${short.stageBottom} is not reachable`,
-      );
-      assert.equal(short.documentHeight, short.innerHeight, `${label} short: document grew`);
-      await assertLayout(viewerPage, `${label} short`);
-      await viewerPage.setViewportSize(size);
+      assert.ok(!historyRes.isError, JSON.stringify(historyRes));
+      const { history, nextSteps } = historyRes.structuredContent;
+      assert.equal(history.length, 2);
+      assert.equal(history[0].delta, null);
+      // The scenario checked / and /pricing on the base build. The comparison covers /pricing only.
+      assert.equal(history[1].delta.removed, 1);
+      assert.equal(history[1].delta.newVisualChanges, 1);
+      assert.match(nextSteps.join(' '), /Coverage changed in report 2/);
 
-      // Dark theme must not introduce layout or console problems.
-      await viewerPage.emulateMedia({ colorScheme: 'dark' });
+      const mcpTraversalRes = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: '../escape',
+          viewport: 'mobile',
+          kind: 'diff',
+          out: mcpCompareOut,
+        },
+      });
+      assert.equal(mcpTraversalRes.isError, true);
+
+      const mcpMissingRes = await mcpClient.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: '/does-not-exist',
+          viewport: 'mobile',
+          kind: 'diff',
+          out: mcpCompareOut,
+        },
+      });
+      assert.equal(mcpMissingRes.isError, true);
+
+      const mcpUnreachableRes = await mcpClient.callTool({
+        name: 'inspect_url',
+        arguments: {
+          url: unreachableUrl,
+          routes: ['/'],
+          viewports: ['desktop'],
+          timeout: 4000,
+        },
+      });
+      assert.equal(mcpUnreachableRes.isError, true);
+      const unreachableErr = JSON.parse(mcpUnreachableRes.content[0].text);
+      assert.equal(unreachableErr.code, 'NAVIGATION_FAILED');
+      assert.match(unreachableErr.hint, /url/);
+
+      await checkAgentRecheck(mcpClient, tempDir);
+      await checkRoleViews(mcpClient, cliBinPath, tempDir);
+      await checkGitReview(mcpClient, tempDir);
+
       assert.equal(
-        await viewerPage.evaluate(() => getComputedStyle(document.body).backgroundColor),
-        'rgb(13, 17, 23)',
-        `${label}: dark theme did not apply`,
+        mcpTransportErrors.length,
+        0,
+        `Unexpected MCP STDIO transport errors (stdout noise?): ${mcpTransportErrors.map((e) => e.message).join('; ')}\nstderr:\n${mcpStderr.join('')}`,
       );
-      await assertLayout(viewerPage, `${label} dark`);
+    } finally {
+      await mcpClient.close();
+    }
+  });
 
-      assert.deepEqual(problems, [], `${label}: console problems`);
-      assert.deepEqual(requests, [], `${label}: network requests`);
-      await context.close();
+  part('setup command that outlives the run', async () => {
+    if (process.platform !== 'win32') {
+      const marker = path.join(tempDir, 'setup.json');
+      const setup =
+        "require('node:fs').writeFileSync(process.env.SETUP_MARKER, JSON.stringify({ pid: process.pid, cwd: process.cwd() })); setTimeout(() => process.exit(1), 20000)";
+      const cli = spawn(
+        process.execPath,
+        [
+          cliBinPath,
+          '--base-ref',
+          'HEAD',
+          '--serve-cmd',
+          'exit 1',
+          '--base-setup-cmd',
+          `exec "${process.execPath}" -e "${setup}"`,
+        ],
+        { cwd: repoRoot, env: { ...process.env, SETUP_MARKER: marker }, stdio: 'ignore' },
+      );
+      const exited = new Promise((resolve) => cli.once('exit', resolve));
+      try {
+        const deadline = Date.now() + 10000;
+        while (!existsSync(marker) && Date.now() < deadline && cli.exitCode === null) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.ok(existsSync(marker), 'Setup did not start');
+        cli.kill('SIGTERM');
+        assert.equal(await exited, 143);
+        const { pid, cwd } = JSON.parse(readFileSync(marker, 'utf8'));
+        assert.equal(existsSync(cwd), false);
+        assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+        rmSync(marker);
+      } finally {
+        if (cli.exitCode === null) cli.kill('SIGTERM');
+        if (existsSync(marker)) {
+          const { pid } = JSON.parse(readFileSync(marker, 'utf8'));
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch (error) {
+            assert.equal(error.code, 'ESRCH');
+          }
+        }
+      }
+    }
+  });
+
+  part('interrupted comparison', async () => {
+    if (process.platform === 'win32') return;
+    // A busy system can need a moment to remove a process that was killed.
+    const hasEnded = async (pid) => {
+      for (let i = 0; i < 100; i += 1) {
+        try {
+          process.kill(pid, 0);
+        } catch (error) {
+          return error.code === 'ESRCH';
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
     };
-    await Promise.all(WINDOW_SIZES.map(checkWindow));
-
-    if (scenario.name === 'many-regressions') {
-      const narrow = await browser.newPage({ offline: true });
-      await narrow.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
-      await checkNarrowTabs(narrow);
-      await checkTextSpacing(narrow);
-      await narrow.close();
-      const listener = await browser.newPage({ offline: true, viewport: WINDOW_SIZES[0] });
-      await listener.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
-      await checkAnnouncements(listener);
-      await listener.close();
-      const contrast = await browser.newPage({ offline: true, viewport: WINDOW_SIZES[0] });
-      await contrast.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
-      await checkForcedColors(contrast);
-      await contrast.close();
-    }
-
-    // Touch input on a phone-sized screen: taps reach the controls, a horizontal drag moves the
-    // slider, and the page itself does not scroll sideways.
-    if (scenario.name === 'normal') {
-      const context = await browser.newContext({
-        viewport: { width: 390, height: 844 },
-        hasTouch: true,
-        isMobile: true,
-      });
-      const touchPage = await context.newPage();
-      await touchPage.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
-      await touchPage.waitForSelector('.stage-canvas');
-      await touchPage.getByRole('button', { name: 'Slider', exact: true }).tap();
-      const before = await touchPage.locator('.slider-divider').getAttribute('aria-valuenow');
-      await touchPage.locator('.slider-stage').scrollIntoViewIfNeeded();
-      const box = await touchPage.locator('.slider-stage').boundingBox();
-      assert.ok(box.y >= 0 && box.y + 40 < 844, `touch: stage is off screen at y=${box.y}`);
-      const session = await context.newCDPSession(touchPage);
-      const y = box.y + 30;
-      const touch = (type, x) =>
-        session.send('Input.dispatchTouchEvent', {
-          type,
-          touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
-        });
-      await touch('touchStart', box.x + box.width * 0.5);
-      await touch('touchMove', box.x + box.width * 0.3);
-      // The finger rests before it leaves the screen. Chromium on Linux takes a drag that ends in
-      // motion as a fling, and a tap right after it only stops the fling.
-      for (let rest = 0; rest < 8; rest += 1) {
-        await touch('touchMove', box.x + box.width * 0.2 + (rest % 2));
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      await touch('touchEnd', 0);
-      const after = await touchPage.locator('.slider-divider').getAttribute('aria-valuenow');
-      assert.notEqual(after, before, 'touch: dragging did not move the slider');
-      assert.ok(Number(after) < 35, `touch: slider is at ${after}% after a drag to 20%`);
-      await touchPage.locator('.route-item').nth(1).tap();
-      await expectText(touchPage.locator('.check-position'), /^2 \/ 4$/);
-      assert.equal(
-        await touchPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        true,
-        'touch: the viewer scrolls sideways at 390px',
+    const cwd = path.join(tempDir, 'interrupted');
+    mkdirSync(cwd);
+    const git = (...args) => {
+      const r = spawnSync(
+        'git',
+        ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...args],
+        {
+          cwd,
+          encoding: 'utf8',
+        },
       );
-      await context.close();
-    }
-  };
-
-  const checkStatus = async () => {
-    // Both builds are equal, so the comparison passes and only the HTTP status is wrong.
-    const planPath = path.join(tempDir, 'status-plan.json');
-    const plan = { base: base.url, head: base.url, route: '/normal' };
-    const roles = [
-      { name: 'expected', expectedStatus: 200 },
-      { name: 'mismatch', expectedStatus: 403 },
-    ];
-    writeFileSync(planPath, JSON.stringify({ ...plan, roles }));
-    const outDir = path.join(tempDir, 'status');
-    const run = await runCli(['scenario', planPath, '--out', outDir]);
-    assert.equal(run.code, 1, run.output);
-    for (const [role, badges] of [
-      ['expected', ['PASS', 'PASS', 'PASS']],
-      [
-        'mismatch',
-        ['FAIL', '1 status mismatch', 'FAIL', 'FAIL', 'Base HTTP 200, head HTTP 200, expected 403'],
-      ],
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    git('init', '-q');
+    // The server ignores the polite signal and leaves the browser waiting for the page. With HANG
+    // it does not even answer the first request, so the comparison waits for it to start.
+    writeFileSync(
+      path.join(cwd, 'server.cjs'),
+      `process.on('SIGTERM', () => {});
+      require('node:http').createServer((request, response) => {
+        const starts = !/Chrome/.test(request.headers['user-agent']);
+        if (starts && !process.env.HANG) return response.end('ready');
+        require('node:fs').writeFileSync(process.env.MARKERS + '/' + process.pid, process.cwd());
+      }).listen(process.env.PORT, '127.0.0.1');`,
+    );
+    git('add', '.');
+    git('commit', '-qm', 'server');
+    for (const [signal, code, env] of [
+      ['SIGINT', 130, {}],
+      ['SIGHUP', 129, {}],
+      ['SIGINT', 130, { HANG: '1' }],
     ]) {
-      for (const size of WINDOW_SIZES) {
-        const context = await browser.newContext({ viewport: size });
-        await context.setOffline(true);
-        const page = await context.newPage();
-        await page.goto(pathToFileURL(path.join(outDir, role, 'report.html')).href);
-        await page.waitForSelector('.stage-canvas');
-        const label = `status ${role}@${size.width}`;
-        assert.deepEqual(await page.locator('.status-badge').allTextContents(), badges, label);
-        assert.equal(await page.locator('.notice--success').count(), role === 'expected' ? 1 : 0);
-        await assertLayout(page, label);
-        await context.close();
+      const markers = path.join(tempDir, 'markers-' + signal + (env.HANG ?? ''));
+      mkdirSync(markers);
+      const cli = spawn(
+        process.execPath,
+        [cliBinPath, '--base-ref', 'HEAD', '--serve-cmd', 'node server.cjs', '--no-open'],
+        { cwd, env: { ...process.env, ...env, MARKERS: markers }, stdio: 'ignore' },
+      );
+      const exited = new Promise((resolve) => cli.once('exit', resolve));
+      // A server names its folder in a file with its process id. The file is empty for a moment.
+      const folderOf = (pid) => readFileSync(path.join(markers, String(pid)), 'utf8');
+      const deadline = Date.now() + 20000;
+      while (
+        readdirSync(markers).filter(folderOf).length < 2 &&
+        Date.now() < deadline &&
+        cli.exitCode === null
+      )
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const servers = readdirSync(markers).map(Number);
+      const folders = servers.map(folderOf);
+      try {
+        assert.equal(servers.length, 2, 'The browser did not reach both servers');
+        cli.kill(signal);
+        // One Ctrl+C in a terminal arrives twice with npm and npx, which pass the signal on.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        cli.kill(signal);
+        assert.equal(await exited, code);
+        for (const pid of servers) assert.ok(await hasEnded(pid), `Server ${pid} still runs`);
+        assert.deepEqual(folders.filter(existsSync), [realpathSync(cwd)]);
+        assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1);
+      } finally {
+        cli.kill('SIGKILL');
+        for (const pid of servers)
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch (error) {
+            assert.equal(error.code, 'ESRCH');
+          }
       }
     }
-  };
+  });
 
-  const parts = scenarios
-    .filter(({ name }) => !large || name === 'many-regressions')
-    .map((scenario) => t.test(scenario.name, () => checkScenario(scenario)));
-  if (!large) parts.push(t.test('expected HTTP status', checkStatus));
+  part('missing browser, init and doctor', async () => {
+    const emptyCache = path.join(tempDir, 'empty-browser-cache');
+    // Playwright keeps its two temp folders when the executable is missing, so they go in tempDir.
+    const missingBrowserEnv = {
+      ...process.env,
+      PLAYWRIGHT_BROWSERS_PATH: emptyCache,
+      TMPDIR: tempDir,
+      TEMP: tempDir,
+      TMP: tempDir,
+    };
+    const missingBrowser = await runCli(
+      ['inspect', 'http://127.0.0.1:4173', '--no-config', '--json'],
+      { env: missingBrowserEnv },
+    );
+    assert.equal(missingBrowser.status, 2);
+    const browserError = JSON.parse(missingBrowser.stdout).error;
+    assert.equal(browserError.code, 'BROWSER_MISSING');
+    const version = createRequire(cliBinPath)('playwright/package.json').version;
+    assert.equal(browserError.hint, 'pnpm dlx playwright@' + version + ' install chromium');
+    assert.doesNotMatch(missingBrowser.stdout, /npx|empty-browser-cache/);
+    const planFile = path.join(tempDir, 'missing-browser-plan.json');
+    writeFileSync(
+      planFile,
+      JSON.stringify({
+        base: 'http://127.0.0.1:4173',
+        head: 'http://127.0.0.1:4174',
+        roles: [{ name: 'member' }],
+      }),
+    );
+    for (const args of [
+      ['scenario', planFile],
+      ['audit', 'http://127.0.0.1:4173', '--json'],
+    ]) {
+      const r = await runCli([...args, '--out', path.join(tempDir, 'missing-' + args[0])], {
+        env: missingBrowserEnv,
+      });
+      assert.equal(r.status, 2);
+      const payload = JSON.parse(r.stdout);
+      assert.equal(payload.exitCode, 2);
+      const detail = args[0] === 'scenario' ? payload.results[0].error : payload.error;
+      assert.ok(detail.includes(browserError.hint), detail);
+      assert.doesNotMatch(r.stdout, /empty-browser-cache|npx/);
+    }
+    // init and doctor on an empty project, with the packaged guide and the real browser.
+    const project = path.join(tempDir, 'project');
+    mkdirSync(project);
+    const setup = async (args, code, env = process.env) => {
+      const r = await runCli([...args, '--json'], { cwd: project, env });
+      assert.equal(r.status, code, r.stdout + r.stderr);
+      return JSON.parse(r.stdout);
+    };
+    const statuses = ({ checks }) =>
+      Object.fromEntries(checks.map((check) => [check.name, check.status]));
+    assert.equal(statuses(await setup(['doctor'], 1)).skill, 'warning');
+    const created = await setup(['init'], 0);
+    assert.deepEqual(
+      created.files.map((file) => file.action),
+      ['created', 'created', 'created'],
+    );
+    assert.ok(created.mcp.mcpServers['ui-review-kit'].args.includes('mcp'));
+    assert.deepEqual(statuses(await setup(['doctor'], 0)), {
+      node: 'ok',
+      chromium: 'ok',
+      config: 'ok',
+      skill: 'ok',
+    });
+    const guidePath = path.join(project, '.agents/skills/ui-review-kit/SKILL.md');
+    const guide = readFileSync(guidePath, 'utf8');
+    writeFileSync(guidePath, guide.replace(/matches version [\d.]+\./, 'matches version 0.1.0.'));
+    assert.equal(statuses(await setup(['doctor'], 1)).skill, 'warning');
+    assert.equal((await setup(['init', '--skill'], 0)).files[0].action, 'skipped');
+    assert.equal((await setup(['init', '--skill', '--force'], 0)).files[0].action, 'updated');
+    assert.equal(readFileSync(guidePath, 'utf8'), guide);
+    const noBrowser = await setup(['doctor'], 2, missingBrowserEnv);
+    assert.equal(statuses(noBrowser).chromium, 'error');
+    assert.ok(JSON.stringify(noBrowser).includes(browserError.hint));
+  });
+
+  part('failed comparison and its report', async () => {
+    const failOutDir = path.join(tempDir, 'base-vs-head');
+    const failRun = await runCli([
+      '--base',
+      baseUrl,
+      '--head',
+      headUrl,
+      '--routes',
+      '/,/pricing',
+      '--out',
+      failOutDir,
+      '--no-open',
+      '--json',
+    ]);
+
+    assert.equal(
+      failRun.status,
+      1,
+      `Expected exit code 1 for base vs head regressions, got ${failRun.status}.\nstderr: ${failRun.stderr}\nstdout: ${failRun.stdout}`,
+    );
+
+    const jsonOutput = JSON.parse(failRun.stdout);
+    assert.equal(jsonOutput.summary.status, 'fail');
+    assert.ok(jsonOutput.summary.visualChanges > 0);
+    assert.ok(jsonOutput.summary.newConsoleErrors > 0);
+    assert.ok(jsonOutput.summary.newLayoutIssues > 0);
+    assert.ok(jsonOutput.summary.networkRegressions > 0);
+
+    const failJsonPath = path.join(failOutDir, 'report.json');
+    const failHtmlPath = path.join(failOutDir, 'report.html');
+    assert.ok(existsSync(failJsonPath), 'Missing fail report.json');
+    assert.ok(existsSync(failHtmlPath), 'Missing fail report.html');
+
+    const reportJson = JSON.parse(readFileSync(failJsonPath, 'utf8'));
+    assert.equal(reportJson.schemaVersion, '0.1');
+    assert.equal(reportJson.summary.status, 'fail');
+
+    const reportHtml = readFileSync(failHtmlPath, 'utf8');
+    assert.ok(reportHtml.includes('window.__UI_REVIEW_KIT_REPORT__='));
+    assert.ok(!reportHtml.includes('<!--__UI_REVIEW_KIT_REPORT__-->'));
+
+    const { chromium } = await import(
+      pathToFileURL(path.join(repoRoot, 'packages/cli/node_modules/playwright/index.mjs')).href
+    );
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const { discoverRoutes } = await import('../packages/core/dist/index.js');
+      const fixture = createHttpServer((_request, response) => {
+        response.setHeader('Content-Type', 'text/html');
+        response.end('<base href="/docs/"><a href="#intro">Intro</a><a href="guide?q=1">Guide</a>');
+      });
+      await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
+      try {
+        const routes = await discoverRoutes(`http://127.0.0.1:${fixture.address().port}`, {
+          browser,
+          maxRoutes: 2,
+        });
+        assert.deepEqual(routes, ['/', '/docs/guide']);
+      } finally {
+        fixture.close();
+      }
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.context().setOffline(true);
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      await page.goto(pathToFileURL(failHtmlPath).href, { waitUntil: 'load' });
+      const bodyText = await page.locator('body').innerText();
+      assert.equal(
+        pageErrors.length,
+        0,
+        `Unexpected page errors in report.html: ${pageErrors.join('; ')}`,
+      );
+      assert.ok(bodyText.includes('ui-review-kit report'), 'Missing report title in rendered HTML');
+      assert.ok(bodyText.includes('Policy failed'));
+      await page.getByRole('button', { name: 'Slider', exact: true }).click({ timeout: 3000 });
+      assert.equal(
+        await page
+          .locator('.slider-stage')
+          .evaluate((el) => el.ownerDocument.defaultView.getComputedStyle(el).touchAction),
+        'pan-y',
+      );
+      await page
+        .getByRole('button', { name: 'Side by side', exact: true })
+        .click({ timeout: 3000 });
+      const expand = page.getByRole('button', { name: 'Expand comparison to the full window' });
+      await expand.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('[role="dialog"]', { timeout: 3000 });
+      assert.equal(await page.locator('[role="dialog"] :focus').count(), 1);
+      for (let presses = 0; presses < 40; presses += 1) {
+        await page.keyboard.press('Tab');
+        assert.equal(
+          await page.locator('[role="dialog"] :focus').count(),
+          1,
+          'Focus left the expanded comparison dialog',
+        );
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 });
+      assert.equal(
+        await page.locator(':focus').getAttribute('aria-label'),
+        'Expand comparison to the full window',
+      );
+      assert.ok(bodyText.includes('FAIL'), 'Missing FAIL badge in rendered HTML');
+      assert.ok(bodyText.includes('/pricing'), 'Missing /pricing route in rendered HTML');
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.locator('.route-item').last().click();
+      await page.getByRole('tab', { name: /Issues/ }).click();
+      assert.equal(await page.locator('html').evaluate((el) => el.scrollWidth), 320);
+      assert.ok(await page.locator('.sidebar').evaluate((el) => el.clientHeight < 360));
+      await page.locator('.detail-header h2').evaluate((el) => el.prepend('/' + 'a'.repeat(120)));
+      assert.equal(await page.locator('html').evaluate((el) => el.scrollWidth), 320);
+      await page.keyboard.press('End');
+      assert.equal(
+        await page.getByRole('tab', { name: /Network/ }).getAttribute('aria-selected'),
+        'true',
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  part('passed comparison and an invalid URL', async () => {
+    const passOutDir = path.join(tempDir, 'base-vs-base');
+    const passRun = await runCli([
+      '--base',
+      baseUrl,
+      '--head',
+      baseUrl,
+      '--routes',
+      '/,/pricing',
+      '--out',
+      passOutDir,
+      '--no-open',
+    ]);
+
+    assert.equal(
+      passRun.status,
+      0,
+      `Expected exit code 0 for base vs base, got ${passRun.status}.\nstderr: ${passRun.stderr}`,
+    );
+    assert.ok(passRun.stdout.includes('ui-review-kit summary: PASS'));
+    const passReportJson = JSON.parse(readFileSync(path.join(passOutDir, 'report.json'), 'utf8'));
+    assert.equal(passReportJson.summary.status, 'pass');
+    assert.ok(existsSync(path.join(passOutDir, 'report.html')));
+
+    const invalidRun = await runCli(['--base', 'file:///etc/passwd', '--head', baseUrl]);
+    assert.equal(
+      invalidRun.status,
+      2,
+      `Expected exit code 2 for invalid URL, got ${invalidRun.status}`,
+    );
+  });
+
+  part('inspect', async () => {
+    const inspectPassOutDir = path.join(tempDir, 'inspect-pass');
+    const inspectPassRun = await runCli([
+      'inspect',
+      baseUrl,
+      '--routes',
+      '/',
+      '--viewports',
+      'desktop,1280x800',
+      '--concurrency',
+      '2',
+      '--out',
+      inspectPassOutDir,
+      '--json',
+    ]);
+    assert.equal(
+      inspectPassRun.status,
+      0,
+      `Expected exit code 0 for inspect pass, got ${inspectPassRun.status}.\nstderr: ${inspectPassRun.stderr}\nstdout: ${inspectPassRun.stdout}`,
+    );
+    assert.ok(!inspectPassRun.stdout.includes('data:image/png;base64'));
+    const inspectPassJson = JSON.parse(inspectPassRun.stdout);
+    assert.equal(inspectPassJson.ok, true);
+    assert.equal(inspectPassJson.exitCode, 0);
+    assert.equal(inspectPassJson.mode, 'inspect');
+    assert.equal(inspectPassJson.checks.length, 2);
+    assert.equal(inspectPassJson.checks[1].viewport, '1280x800');
+    for (const check of inspectPassJson.checks) {
+      assert.ok(
+        existsSync(check.screenshotPath),
+        `Missing inspect screenshot: ${check.screenshotPath}`,
+      );
+    }
+
+    const inspectFailOutDir = path.join(tempDir, 'inspect-fail');
+    const inspectFailRun = await runCli([
+      'inspect',
+      '--url',
+      headUrl,
+      '--routes',
+      '/pricing',
+      '--viewports',
+      'mobile',
+      '--out',
+      inspectFailOutDir,
+      '--json',
+    ]);
+    assert.equal(
+      inspectFailRun.status,
+      1,
+      `Expected exit code 1 for inspect head /pricing regressions, got ${inspectFailRun.status}.\nstderr: ${inspectFailRun.stderr}\nstdout: ${inspectFailRun.stdout}`,
+    );
+    const inspectFailJson = JSON.parse(inspectFailRun.stdout);
+    assert.equal(inspectFailJson.ok, false);
+    assert.equal(inspectFailJson.exitCode, 1);
+    assert.equal(inspectFailJson.mode, 'inspect');
+    assert.ok(inspectFailJson.summary.layoutIssues > 0);
+    assert.ok(inspectFailJson.summary.consoleErrors > 0);
+    assert.ok(inspectFailJson.summary.networkErrors > 0);
+    assert.ok(existsSync(inspectFailJson.checks[0].screenshotPath));
+  });
+
+  part('inspect with a crawl', async () => {
+    const inspectCrawlOutDir = path.join(tempDir, 'inspect-crawl');
+    const inspectCrawlRun = await runCli([
+      'inspect',
+      baseUrl,
+      '--crawl',
+      '--viewports',
+      'desktop',
+      '--out',
+      inspectCrawlOutDir,
+      '--json',
+    ]);
+    assert.equal(
+      inspectCrawlRun.status,
+      0,
+      `Expected exit code 0 for inspect --crawl on base, got ${inspectCrawlRun.status}.\nstderr: ${inspectCrawlRun.stderr}\nstdout: ${inspectCrawlRun.stdout}`,
+    );
+    const inspectCrawlJson = JSON.parse(inspectCrawlRun.stdout);
+    const crawledRoutes = inspectCrawlJson.checks.map((c) => c.route);
+    assert.ok(crawledRoutes.includes('/'), `Expected / in crawled routes: ${crawledRoutes}`);
+    assert.ok(
+      crawledRoutes.includes('/pricing'),
+      `Expected /pricing in crawled routes: ${crawledRoutes}`,
+    );
+
+    const inspectCrawlMaxOutDir = path.join(tempDir, 'inspect-crawl-max1');
+    const inspectCrawlMaxRun = await runCli([
+      'inspect',
+      baseUrl,
+      '--crawl',
+      '--max-routes',
+      '1',
+      '--viewports',
+      'desktop',
+      '--out',
+      inspectCrawlMaxOutDir,
+      '--json',
+    ]);
+    assert.equal(inspectCrawlMaxRun.status, 0);
+    const inspectCrawlMaxJson = JSON.parse(inspectCrawlMaxRun.stdout);
+    assert.equal(inspectCrawlMaxJson.checks.length, 1);
+  });
+
   await Promise.all(parts);
 });

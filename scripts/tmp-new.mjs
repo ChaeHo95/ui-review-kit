@@ -866,8 +866,7 @@ test('shows real reports without layout or console problems', { concurrency }, a
   };
 
   const parts = scenarios
-    .filter(({ name }) => !large || name === 'many-regressions')
+    .filter(({ name }) => name === 'normal')
     .map((scenario) => t.test(scenario.name, () => checkScenario(scenario)));
-  if (!large) parts.push(t.test('expected HTTP status', checkStatus));
   await Promise.all(parts);
 });

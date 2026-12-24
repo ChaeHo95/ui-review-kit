@@ -107,7 +107,7 @@ jobs:
       - name: Measure
         run: |
           run() {
-            node --test-name-pattern="/^shows real reports without layout or console problems normal$/" scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT $1 pass" || { echo "RESULT $1 FAIL"; grep -E "!==|did not match" /tmp/log.txt; }
+            timeout 90 node scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT $1 pass" || { echo "RESULT $1 FAIL"; grep -E "!==|did not match" /tmp/log.txt; }
           }
           for i in $(seq 20); do run "${{ matrix.version }} alone"; done
           node scripts/e2e-scenario.mjs > /dev/null 2>&1 &

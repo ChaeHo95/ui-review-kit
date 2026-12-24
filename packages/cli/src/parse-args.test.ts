@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CliUsageError, parseCliArgs, parseColorScheme } from './parse-args.js';
 
@@ -55,7 +58,6 @@ describe('parseCliArgs', () => {
       kind: 'run',
       baseUrl: 'http://127.0.0.1:4173/',
       headUrl: 'http://127.0.0.1:4174/',
-      routes: ['/'],
       viewports: [
         { name: 'desktop', width: 1440, height: 900 },
         { name: 'mobile', width: 375, height: 812 },
@@ -112,6 +114,37 @@ describe('parseCliArgs', () => {
       timeoutMs: 25000,
       json: true,
     });
+  });
+
+  it('leaves the page to the URL when no route is listed', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-routes-'));
+    try {
+      const io = { cwd: dir, isCI: true, isTTY: false };
+      const routesOf = (...args: string[]) =>
+        (parseCliArgs(args, io) as { routes?: string[] }).routes;
+      const page = ['inspect', 'http://localhost/pricing'];
+      expect(routesOf(...page)).toBeUndefined();
+      expect(routesOf('--base', 'http://h/pr-1/', '--head', 'http://h/pr-2/')).toBeUndefined();
+      writeFileSync(path.join(dir, 'ui-review-kit.config.json'), '{"routes":["/about"]}');
+      // An inspected page wins over the list in the file, and a list on the command line over both.
+      expect(routesOf(...page)).toBeUndefined();
+      expect(routesOf('inspect', 'http://localhost')).toEqual(['/about']);
+      expect(routesOf(...page, '--routes', '/team')).toEqual(['/team']);
+      expect(routesOf('--base', 'http://h/pr-1/', '--head', 'http://h/pr-2/')).toEqual(['/about']);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it('refuses a full address where a path belongs without repeating its password', () => {
+    const address = ['http://member', 'hidden-value@localhost/pricing'].join(':');
+    const rule = 'Use a path such as "/pricing", not a full address.';
+    expect(() => parseCliArgs(['inspect', 'http://localhost', '--routes', address])).toThrow(
+      new CliUsageError(`Flag "--routes": ${rule}`),
+    );
+    expect(() => parseCliArgs(['--ready-path', address])).toThrow(
+      new CliUsageError(`Flag "--ready-path": ${rule}`),
+    );
   });
 
   it('handles --help and --version', () => {

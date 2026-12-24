@@ -25,17 +25,18 @@ The collector stops after eight repeats, which take about three seconds. The che
 
 A check lists these warnings under `captureWarnings`:
 
-| Warning                                                   | Meaning                                                                                     |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `Inner scroll container ... holds Npx`                    | The content scrolls inside a container, and only the visible part is captured.              |
-| `Content changed between two captures ...`                | Something in that rectangle still moves. Mask it.                                           |
-| `The page changed size between two captures ...`          | The page is still loading or moving.                                                        |
-| `Scrolling stopped after 60 screens ...`                  | The page extends past the scroll limit. Check for missing content below it.                 |
-| `The page opened N native dialogs ...`                    | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.       |
-| `The page opened N new tabs or windows ...`               | Only the original page is captured. Check the new page with its own route.                  |
-| `Storage state has N expired cookies ...`                 | The saved sign-in state is stale for this site. Save it again if the page looks signed out. |
-| `An open dialog (...) extends Npx below the viewport ...` | A fixed dialog is cut off and cannot be scrolled. Check its lowest controls.                |
-| `Requests from the page returned HTTP 401 or 403 ...`     | The page may show a signed-out shell. Check the sign-in state and role.                     |
+| Warning                                                   | Meaning                                                                                                   |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Inner scroll container ... holds Npx`                    | The content scrolls inside a container, and only the visible part is captured.                            |
+| `Content changed between two captures ...`                | Something in that rectangle still moves. Mask it.                                                         |
+| `The page changed size between two captures ...`          | The page is still loading or moving.                                                                      |
+| `Scrolling stopped after 60 screens ...`                  | The page extends past the scroll limit. Check for missing content below it.                               |
+| `The page opened N native dialogs ...`                    | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.                     |
+| `The page opened N new tabs or windows ...`               | Only the original page is captured. Check the new page with its own route.                                |
+| `Storage state has N expired cookies ...`                 | The saved sign-in state is stale for this site. Save it again if the page looks signed out.               |
+| `An open dialog (...) extends Npx below the viewport ...` | A fixed dialog is cut off and cannot be scrolled. Check its lowest controls.                              |
+| `The main document returned HTTP 404 ...`                 | The address is wrong or the server failed. Both builds can show the same error page, so the check passes. |
+| `Requests from the page returned HTTP 401 or 403 ...`     | The page may show a signed-out shell. Check the sign-in state and role.                                   |
 
 A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
 
@@ -77,6 +78,6 @@ Console comparisons use normalized message fingerprints. New errors, uncaught pa
 
 The collector groups fetch and XHR responses by method and pathname. A status change from below 400 to 400 or above counts as a regression. JSON comparisons cover top-level object keys. They skip nested fields and top-level arrays. The collector waits up to three seconds per JSON body for those keys. It compares keys only when every response in the group on both sides yields a JSON object. An empty object has zero keys. If a body takes longer, the collector skips the key comparison for that group and still compares HTTP status codes.
 
-The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. It never follows a link whose path has a segment such as `logout`, `sign-out`, `delete`, `remove`, `destroy` or `unsubscribe`, so a signed-in crawl does not end its own session or change data. To check such a page, name it in `--routes`. List routes explicitly when a page requires a button click or form submission to reach it.
+The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. When you list routes, or when base and head have different paths, it stays below the path of the target. It never follows a link whose path has a segment such as `logout`, `sign-out`, `delete`, `remove`, `destroy` or `unsubscribe`, so a signed-in crawl does not end its own session or change data. To check such a page, name it in `--routes`. List routes explicitly when a page requires a button click or form submission to reach it.
 
 [Back to the guides](../README.md#guides)

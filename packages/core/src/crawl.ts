@@ -3,7 +3,9 @@ import {
   launchReviewBrowser,
   normalizeRoute,
   resolveRouteUrl,
+  routeInFolder,
   splitUrlCredentials,
+  targetFolder,
   validateTargetUrl,
 } from './collect.js';
 import { DEFAULT_TIMEOUT_MS } from './run-review.js';
@@ -145,6 +147,13 @@ export async function discoverRoutes(
   const maxRoutes = normalizeMaxRoutes(options.maxRoutes);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
+  const folder = targetFolder(validatedBaseUrl);
+  // The address decides whether two routes are the same page, not the way they are written.
+  const pageKey = (route: string) => {
+    const { pathname, search, hash } = new URL(resolveRouteUrl(validatedBaseUrl, route));
+    return normalizeCrawledPathname(pathname) + search + hash;
+  };
+
   const rawSeeds = options.seedRoutes && options.seedRoutes.length > 0 ? options.seedRoutes : ['/'];
   const discovered: string[] = [];
   const seen = new Set<string>();
@@ -152,7 +161,7 @@ export async function discoverRoutes(
 
   for (const rawSeed of rawSeeds) {
     const normalized = normalizeRoute(rawSeed);
-    const key = normalizeCrawledPathname(normalized);
+    const key = pageKey(normalized);
     if (!seen.has(key)) {
       seen.add(key);
       discovered.push(normalized);
@@ -221,10 +230,11 @@ export async function discoverRoutes(
 
         const foundRoutes = extractSameOriginRoutes(page.url(), rawHrefs, { baseOrigin });
         for (const found of foundRoutes) {
-          if (!seen.has(found)) {
+          const route = routeInFolder(found, folder);
+          if (route !== undefined && !seen.has(found)) {
             seen.add(found);
-            discovered.push(found);
-            queue.push(found);
+            discovered.push(route);
+            queue.push(route);
             if (discovered.length >= maxRoutes) {
               break;
             }

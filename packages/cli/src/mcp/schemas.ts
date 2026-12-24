@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 export const inspectUrlInputSchema = {
   url: z.string().min(1).describe('Target http:// or https:// URL to inspect.'),
-  routes: z.array(z.string().min(1)).optional().describe('Routes to check (default: ["/"]).'),
+  routes: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Paths to check below url, such as "/pricing" (default: the page that url names).'),
   colorScheme: z
     .enum(['light', 'dark'])
     .optional()
@@ -64,7 +67,12 @@ export const inspectUrlInputSchema = {
 export const compareUrlsInputSchema = {
   baseUrl: z.string().min(1).describe('Base environment http:// or https:// URL.'),
   headUrl: z.string().min(1).describe('Head environment http:// or https:// URL.'),
-  routes: z.array(z.string().min(1)).optional().describe('Routes to compare (default: ["/"]).'),
+  routes: z
+    .array(z.string().min(1))
+    .optional()
+    .describe(
+      'Paths to compare below each URL, such as "/pricing" (default: the page that the URLs name).',
+    ),
   colorScheme: z
     .enum(['light', 'dark'])
     .optional()

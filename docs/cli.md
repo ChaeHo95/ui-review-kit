@@ -44,6 +44,21 @@ Stop a development server that already runs in the project. Next.js 16 and Vite 
 
 The readiness check accepts HTTP 200 through 499. A 404 can therefore count as ready. Set `--ready-path /health` to choose another path. The default `--ready-timeout` is 30000 ms. Setup has a separate limit of four times that timeout or 120 seconds, whichever is longer.
 
+## Use a URL with a path
+
+Without `--routes`, a command checks the page that the URL names. `inspect http://127.0.0.1:3000/pricing` checks `/pricing` and ignores the `routes` of a config file.
+
+With `--routes`, the path of the URL comes before each route. This command compares `/pr-1/pricing` with `/pr-2/pricing` on one host:
+
+```bash
+pnpm dlx ui-review-kit@0.11.0 \
+  --base https://preview.example.com/pr-1/ \
+  --head https://preview.example.com/pr-2/ \
+  --routes /,/pricing --no-open
+```
+
+A route that already starts with the path is opened as it is. If your routes start at the root of the host, leave the path out of the URL.
+
 ## Configure repeat runs
 
 Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.11.0` to use it, or add `--routes /pricing --no-crawl` to check one route.
@@ -78,7 +93,7 @@ Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison.
 | `--base-ref`, `--serve-cmd`             | Compare a branch, tag or commit with the working tree.                                                                                                      |
 | `--base-setup-cmd`                      | Prepare the temporary checkout before startup.                                                                                                              |
 | `--ready-path`, `--ready-timeout`       | Poll `/` for up to 30000 ms by default.                                                                                                                     |
-| `--routes`                              | Comma-separated paths. The default is `/`.                                                                                                                  |
+| `--routes`                              | Comma-separated paths below the [path of the URL](#use-a-url-with-a-path). The default is the page that the URL names.                                      |
 | `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                              |
 | `--scroll-page`, `--no-scroll-page`     | Scroll each page to the bottom before the capture so content that loads on scroll is included. The default is off.                                          |
 | `--color-scheme`                        | Ask each page for its `light` or `dark` theme. The default is `light`. The `audit` and `scenario` commands accept it too.                                   |

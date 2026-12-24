@@ -99,6 +99,17 @@ function validateUrlField(value: unknown, field: 'base' | 'head', filePath: stri
   }
 }
 
+function validatePath(value: string, field: string, filePath: string): string {
+  try {
+    return normalizeRoute(value);
+  } catch (error) {
+    throw new ConfigError(
+      `Invalid config file "${filePath}": "${field}": ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function validateRoutesField(value: unknown, filePath: string): string[] {
   if (!Array.isArray(value)) {
     throw new ConfigError(
@@ -120,7 +131,7 @@ function validateRoutesField(value: unknown, filePath: string): string[] {
         `Invalid config file "${filePath}": "routes[${i}]" must be a non-empty string.`,
       );
     }
-    const route = normalizeRoute(item);
+    const route = validatePath(item, `routes[${i}]`, filePath);
     if (!seen.has(route)) {
       seen.add(route);
       normalized.push(route);
@@ -337,8 +348,10 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
     );
   }
   if (hasOwn(record, 'readyPath')) {
-    config.readyPath = normalizeRoute(
+    config.readyPath = validatePath(
       validateNonEmptyStringField(record.readyPath, 'readyPath', filePath),
+      'readyPath',
+      filePath,
     );
   }
   if (hasOwn(record, 'readyTimeout')) {

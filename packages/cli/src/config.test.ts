@@ -152,7 +152,7 @@ describe('config file loading and CLI merging', () => {
     );
     expect(parsed.kind).toBe('run');
     if (parsed.kind === 'run') {
-      expect(parsed.routes).toEqual(['/']);
+      expect(parsed.routes).toBeUndefined();
       expect(parsed.failOn).toBe('regressions');
       expect(parsed.outDir).toBe('.ui-review-kit');
     }
@@ -269,6 +269,10 @@ describe('config file loading and CLI merging', () => {
     expect(writeAndLoad('empty-routes.json', JSON.stringify({ routes: [] }))).toThrow(
       /"routes" must not be empty/,
     );
+    const address = JSON.stringify({ routes: ['/', 'http://member:hidden-value@localhost/x'] });
+    expect(writeAndLoad('address-route.json', address)).toThrow(
+      /"routes\[1\]": Use a path such as "\/pricing", not a full address\.$/,
+    );
     expect(writeAndLoad('bad-routes-type.json', JSON.stringify({ routes: '/pricing' }))).toThrow(
       /"routes" must be a non-empty array/,
     );
@@ -318,7 +322,6 @@ describe('config file loading and CLI merging', () => {
       kind: 'run',
       baseUrl: 'http://127.0.0.1:4173/',
       headUrl: 'http://127.0.0.1:4174/',
-      routes: ['/'],
       viewports: [
         { name: 'desktop', width: 1440, height: 900 },
         { name: 'mobile', width: 375, height: 812 },

@@ -2,7 +2,7 @@ import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
   collectPageSnapshot,
   launchReviewBrowser,
-  normalizeRoute,
+  planRoutes,
   resolveRouteUrl,
   splitUrlCredentials,
   validateTargetUrl,
@@ -65,9 +65,12 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   const savedState =
     options.storageState === undefined ? undefined : readStorageState(options.storageState);
 
-  const seedRoutes = (options.routes && options.routes.length > 0 ? options.routes : ['/']).map(
-    normalizeRoute,
+  const { routes: seedRoutes, siteOf } = planRoutes(
+    [validatedBaseUrl, validatedHeadUrl],
+    options.routes,
   );
+  const baseSite = siteOf(validatedBaseUrl);
+  const headSite = siteOf(validatedHeadUrl);
   const viewports: ViewportPreset[] =
     options.viewports && options.viewports.length > 0 ? options.viewports : DEFAULT_VIEWPORTS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -95,7 +98,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
 
   try {
     if (options.crawl) {
-      routes = await discoverRoutes(validatedHeadUrl, {
+      routes = await discoverRoutes(headSite, {
         browser,
         seedRoutes,
         onIncomplete: (route) => incomplete.add(route),
@@ -108,8 +111,13 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
 
     const tasks: ReviewTask[] = [];
     for (const route of routes) {
-      const routeBaseUrl = resolveRouteUrl(validatedBaseUrl, route);
-      const routeHeadUrl = resolveRouteUrl(validatedHeadUrl, route);
+      const routeBaseUrl = resolveRouteUrl(baseSite, route);
+      const routeHeadUrl = resolveRouteUrl(headSite, route);
+      // A page is only compared with itself on request. Otherwise the check could not fail.
+      if (routeBaseUrl === routeHeadUrl && validatedBaseUrl !== validatedHeadUrl)
+        throw new Error(
+          `Base and head open the same page for the route "${route}". The query and fragment of a target URL count only when no route is listed.`,
+        );
       for (const viewport of viewports) {
         tasks.push({ route, viewport, routeBaseUrl, routeHeadUrl });
       }

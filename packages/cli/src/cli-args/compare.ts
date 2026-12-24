@@ -2,7 +2,6 @@ import path from 'node:path';
 import {
   DEFAULT_TIMEOUT_MS,
   VIEWPORT_PRESETS,
-  normalizeRoute,
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
@@ -15,6 +14,7 @@ import {
   parseFailOn,
   parseHeaderEntry,
   parseMaskSelectors,
+  parsePath,
   parsePositiveInt,
   parseRoutes,
   parseViewports,
@@ -120,7 +120,7 @@ export function parseCompareArgs(
         if (value.trim().length === 0) {
           throw new CliUsageError('Flag "--ready-path" requires a non-empty HTTP path.');
         }
-        cliReadyPath = normalizeRoute(value);
+        cliReadyPath = parsePath(value, '--ready-path');
         break;
       }
       case '--ready-timeout':
@@ -362,11 +362,13 @@ export function parseCompareArgs(
     throw new CliUsageError('Missing required flag "--head <url>".');
   }
 
+  const routes = cliRoutes ?? loadedConfig?.config.routes;
+
   return {
     kind: 'run',
     baseUrl,
     headUrl,
-    routes: cliRoutes ?? loadedConfig?.config.routes ?? ['/'],
+    ...(routes !== undefined ? { routes } : {}),
     ...(crawl ? { crawl: true } : {}),
     ...(scrollPage ? { scrollPage: true } : {}),
     ...(colorScheme ? { colorScheme } : {}),

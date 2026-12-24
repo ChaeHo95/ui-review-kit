@@ -14,6 +14,26 @@ function rules(items: AuditReport['checks'][number]['accessibility']['violations
     .join('');
 }
 
+function counted(count: number, name: string) {
+  return `${count} ${name}${count === 1 ? '' : 's'}`;
+}
+
+/** The text of the command without --json: one line per viewport and the path of the report. */
+export function renderAuditSummary({ checks, reportHtmlPath }: AuditReport) {
+  const lines = checks.map(({ viewport, accessibility, design, warning }) =>
+    [
+      viewport.name,
+      [
+        counted(accessibility.violations.length, 'violation'),
+        counted(accessibility.incomplete.length, 'incomplete rule'),
+        counted(design.length, 'design observation'),
+      ].join(', '),
+      ...(warning ? [warning] : []),
+    ].join(' | '),
+  );
+  return [...lines, reportHtmlPath].join('\n');
+}
+
 export function renderAudit(report: AuditReport, stage: string) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Page review | UI Review Kit</title><style>

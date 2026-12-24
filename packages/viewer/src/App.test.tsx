@@ -1040,9 +1040,7 @@ describe('@ui-review-kit/viewer App', () => {
         status: 'pass',
       },
     });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      'All 1 checks passed.',
-    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('1 check passed.');
     expect(container.textContent).toContain('Policy passed');
     expect(buttonByText('Next issue')?.getAttribute('aria-disabled')).toBe('true');
   });

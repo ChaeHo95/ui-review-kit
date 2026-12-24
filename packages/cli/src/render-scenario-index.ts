@@ -31,7 +31,11 @@ function renderRole(result: ScenarioResult): string {
         ]
       : []),
     ...(warnings
-      ? [`${warnings} capture warning${warnings === 1 ? '' : 's'}. Read them in the report.`]
+      ? [
+          warnings === 1
+            ? '1 capture warning. Read it in the report.'
+            : `${warnings} capture warnings. Read them in the report.`,
+        ]
       : []),
   ];
   const mismatches = statusMismatches.map(

@@ -68,7 +68,14 @@ export function registerRunScenario(server: McpServer, context: McpToolContext):
           ok: outcome.exitCode === 0,
           exitCode: outcome.exitCode,
           out: outDir,
-          nextSteps: scenarioNextSteps(outcome.results),
+          nextSteps: [
+            ...scenarioNextSteps(outcome.results),
+            outcome.indexHtmlPath
+              ? 'Give the reviewer indexHtmlPath. It links the report of each role.'
+              : (outcome.indexWarning ?? ''),
+          ].filter(Boolean),
+          ...(outcome.indexHtmlPath ? { indexHtmlPath: outcome.indexHtmlPath } : {}),
+          ...(outcome.indexWarning ? { indexWarning: outcome.indexWarning } : {}),
           results: outcome.results.map((result) => ({
             ...result,
             out: path.join(outDir, result.role),

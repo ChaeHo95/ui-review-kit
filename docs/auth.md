@@ -65,6 +65,22 @@ Use `route` and `viewport` (`desktop` or `mobile`) for one screen. To cover more
 
 A plan accepts up to 20 unique routes and up to 10 viewports with unique names. Each role runs its steps from the start on every route and viewport, one check at a time, so the steps must fit all of them. Put a route that needs other steps in a separate plan. The role still has one folder and one report, with a check for each combination. If one check cannot run, the role exits with code 2 and saves no new report. Its `failure` object names the `route` and `viewport`.
 
+For an app that signs in with a header, map the header to an environment variable:
+
+```json
+{
+  "name": "member",
+  "headerEnv": { "Authorization": "MEMBER_AUTH" },
+  "steps": [{ "action": "visible", "selector": "#workspace" }]
+}
+```
+
+```bash
+MEMBER_AUTH="Bearer $TEST_TOKEN" pnpm exec urk scenario scenario.json --out .ui-review-kit/roles
+```
+
+The plan holds the name of the variable, never the value. A plain `headers` field is not accepted. If the variable is unset or empty, or its value is not a valid header, the role exits with code 2 before the browser starts, and the error gives the name of the variable. The value stays out of the reports, the output and the error text. The browser sends the header with every request of that role, including requests to other origins, so use a short-lived test token. A plan can name any variable that the process can read. Review a plan from someone else before you run it, and check `base`, `head` and `headerEnv`. For `run_scenario`, set the variable in the environment of the MCP server.
+
 | Step      | Fields              | What it does                                                                      |
 | --------- | ------------------- | --------------------------------------------------------------------------------- |
 | `visible` | `selector`          | Waits until the element is visible.                                               |
@@ -82,7 +98,7 @@ Keep real passwords out of a plan. A `fill` value is stored in the scenario file
 
 An agent with an MCP connection can call [`run_scenario`](agents.md#connect-an-mcp-client) with the path of the plan.
 
-The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
+The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. The page at `indexHtmlPath`, `index.html` in the output directory, lists the result, the warning count and the status mismatches of every role and links each report. It works offline. Share the whole directory, because the links are relative. If the directory already has an `index.html` from another tool, the command keeps that file and returns `indexWarning`. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
 ## Expect a refusal
 

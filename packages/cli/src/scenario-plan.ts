@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { validateHeaderName } from 'node:http';
 import { parseViewportSpec } from '@ui-review-kit/core';
 import { z } from 'zod';
 
@@ -31,6 +32,30 @@ const step = z.discriminatedUnion(
   ],
   { error: 'must be visible, hidden, click, hover, fill or press' },
 );
+const isHeaderName = (name: string) => {
+  try {
+    validateHeaderName(name);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// Maps a header to the variable that holds its value, so the plan never contains the value.
+const headerEnv = z
+  .record(z.string(), z.string())
+  .refine(
+    (map) =>
+      Object.entries(map).every(
+        ([name, variable]) => isHeaderName(name) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable),
+      ),
+    { error: 'must map HTTP header names to names of environment variables' },
+  )
+  .refine(
+    (map) => new Set(Object.keys(map).map((k) => k.toLowerCase())).size === Object.keys(map).length,
+    {
+      error: 'must have unique header names',
+    },
+  );
 const ROLE_NAME_RULE =
   'must be a lowercase name of up to 48 letters, digits, "-" or "_" that starts with a letter';
 const role = z.strictObject({
@@ -41,6 +66,7 @@ const role = z.strictObject({
       error: 'is a reserved file name on Windows',
     }),
   storageState: z.string().trim().min(1).optional(),
+  headerEnv: headerEnv.optional(),
   // The status after redirects, so a 3xx value can never match.
   expectedStatus: z
     .number()
@@ -114,9 +140,11 @@ const MAX_PROBLEMS = 3;
 const stepFields = new Set(['action', 'selector', 'value', 'key']);
 const FORMAT_HINT = 'The plan format is in docs/auth.md.';
 
-// Turns ['roles', 1, 'name'] into roles[1].name. Every string is a key of the schema.
+// Turns ['roles', 1, 'name'] into roles[1].name. A header name comes from the plan, so the path
+// stops at headerEnv. Every other string is a key of the schema.
 function fieldPath(segments: PropertyKey[]): string {
-  const text = segments
+  const headerAt = segments.indexOf('headerEnv');
+  const text = (headerAt < 0 ? segments : segments.slice(0, headerAt + 1))
     .map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`))
     .join('')
     .replace(/^\./, '');

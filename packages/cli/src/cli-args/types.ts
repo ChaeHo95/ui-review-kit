@@ -81,6 +81,8 @@ export type ParseArgsEnv = {
   isCI?: boolean;
   isTTY?: boolean;
   cwd?: string;
+  /** Environment variables for `headerEnv` in a scenario plan. The default is process.env. */
+  variables?: Record<string, string | undefined>;
 };
 
 export class CliUsageError extends Error {

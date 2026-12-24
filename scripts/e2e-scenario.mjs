@@ -57,6 +57,13 @@ test('applies role state and steps independently to both sides of a comparison',
           </script>`);
         return;
       }
+      if (_req.url === '/token') {
+        // The page never shows the header, so a leak could only come from the tool.
+        const id =
+          _req.headers.authorization === 'Bearer private-fixture-header' ? 'member' : 'guest';
+        res.end(`<!doctype html><main id="${id}">Token page</main>`);
+        return;
+      }
       if (_req.url === '/restricted' || _req.url === '/opened') {
         res.statusCode = _req.url === '/restricted' || color === 'red' ? 403 : 200;
         res.end('<!doctype html><main id="notice">Access notice</main>');
@@ -226,6 +233,46 @@ test('applies role state and steps independently to both sides of a comparison',
     assert.match(cut.error, /not valid JSON/);
     assert.doesNotMatch(cut.error, /private-fixture|cut\.json/);
     assert.match((await raw('absent.json')).error, /does not exist/);
+  }
+  if (!process.argv[2] || process.argv.includes('header-env')) {
+    process.env.E2E_MEMBER_TOKEN = 'Bearer private-fixture-header';
+    const visible = (id) => [{ action: 'visible', selector: '#' + id }];
+    const { results, indexHtmlPath } = await run(
+      [
+        { name: 'guest', steps: visible('guest') },
+        {
+          name: 'member',
+          headerEnv: { Authorization: 'E2E_MEMBER_TOKEN' },
+          steps: visible('member'),
+        },
+        {
+          name: 'unset',
+          headerEnv: { Authorization: 'E2E_UNSET_TOKEN' },
+          steps: visible('member'),
+        },
+      ],
+      2,
+      '/token',
+    );
+    assert.deepEqual(
+      results.map((result) => result.exitCode),
+      [0, 0, 2],
+    );
+    assert.match(results[2].error, /E2E_UNSET_TOKEN/);
+    assert.equal(existsSync(path.join(cwd, 'runs/unset')), false);
+    const index = readFileSync(indexHtmlPath, 'utf8');
+    for (const role of ['guest', 'member']) {
+      const link = `./${role}/report.html`;
+      assert.ok(index.includes(`href="${link}"`));
+      assert.ok(existsSync(path.join(path.dirname(indexHtmlPath), link)));
+    }
+    assert.ok(!index.includes('./unset/'));
+    for (const file of ['index.html', 'member/report.json', 'member/report.html'])
+      assert.doesNotMatch(readFileSync(path.join(cwd, 'runs', file), 'utf8'), /private-fixture/);
+    // A plain value in the plan stays invalid.
+    const plain = { name: 'plain', headers: { Authorization: 'private-fixture-header' } };
+    assert.match((await run([plain], 2, '/token')).error, /unknown field/);
+    delete process.env.E2E_MEMBER_TOKEN;
   }
   if (!process.argv[2] || process.argv.includes('expected-status')) {
     const steps = [{ action: 'visible', selector: '#notice' }];

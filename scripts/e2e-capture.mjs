@@ -11,11 +11,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const coreDir = path.join(repoRoot, 'packages/core');
 const {
+  captureRounds,
   discoverRoutes,
   collectPageSnapshot,
   compareScreenshots,
   launchReviewBrowser,
-  pairCaptures,
   runInspect,
   runReview,
 } = await import(pathToFileURL(path.join(coreDir, 'dist/index.js')).href);
@@ -90,6 +90,12 @@ const PAGES = {
     '<body style="margin:0;background:#fff"><h1 id="n" style="margin:0;height:60px">0</h1><div id="k" style="height:100px;background:#eee"></div>' +
     '<script>const n=document.getElementById("n"),k=document.getElementById("k"),start=performance.now();requestAnimationFrame(function tick(now){const part=Math.min(1,(now-start)/1500);n.textContent=Math.round(12345*part);if(part<1)requestAnimationFrame(tick);' +
     'else k.outerHTML=\'<div id="wide" style="width:1600px;height:300px;background:#036"></div><img loading="lazy" style="position:absolute;top:4000px;left:0" src="/red.png"><div class="ad" style="width:100px;height:50px;background:#0a0"></div>\'})</script></body>',
+  // Something moves in the first round of captures. Later the page logs an error, sends a request
+  // and loses its note.
+  '/late':
+    '<body style="margin:0"><h1>Shop</h1><div id="widget" style="height:120px;background:#eee"></div><p id="note" style="background:#036">Your cart is saved.</p>' +
+    '<script>addEventListener("load",()=>{setTimeout(()=>{widget.style.background="#fc0"},750);setTimeout(()=>{note.remove();console.error("Chat could not connect");fetch("/late-data")},3500)})</script></body>',
+  '/late-data': '{}',
   '/plain': '<body style="margin:0;background:#fff"></body>',
   // Use 256 distinct frames so two captures cannot land on the same alternating color.
   '/canvas':
@@ -170,6 +176,15 @@ function startServer(variant) {
         answerPartner = undefined;
         answer(text);
       };
+      return;
+    }
+
+    // One of the two servers needs four seconds longer for this page.
+    if (request.url === '/late?' + variant) {
+      setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(`<!doctype html><html>${PAGES['/late']}</html>`);
+      }, 4000);
       return;
     }
 
@@ -290,6 +305,23 @@ function pixelAt(buffer, x, y) {
   return { width: png.width, height: png.height, rgb: [...png.data.subarray(offset, offset + 3)] };
 }
 
+/** A browser that runs an action before each capture, as if the page had done it on its own. */
+const beforeCaptures = (browser, act) => ({
+  newContext: async (settings) => {
+    const context = await browser.newContext(settings);
+    context.on('page', (page) => {
+      const screenshot = page.screenshot.bind(page);
+      let count = 0;
+      page.screenshot = async (options) => {
+        count += 1;
+        await act(page, count);
+        return screenshot(options);
+      };
+    });
+    return context;
+  },
+});
+
 // The checks mostly wait for pages, so several parts run at the same time, the slowest first. Each
 // part has a browser of its own.
 const concurrency = availableParallelism() >= 8 ? 5 : 3;
@@ -320,6 +352,58 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
         error.message ===
         `Failed to capture ${origin}/busy: the page did not respond within 10000 ms.`,
     );
+  });
+
+  part('a pending font', async (browser) => {
+    // A font request that never completes fails within the navigation timeout and names the page.
+    const fontStart = Date.now();
+    await assert.rejects(collectPageSnapshot(browser, `${origin}/font`, viewport, 4000), (error) =>
+      error.message.startsWith(`Failed to capture ${origin}/font:`),
+    );
+    assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
+  });
+
+  part('both sides at once and faint color steps', async () => {
+    // Base and head load at the same time, so a clock on the page shows the same time on both.
+    // Steps can change data that both sides share, so they run on one side after the other.
+    for (const [options, expected] of [
+      [{}, 'together'],
+      [{ concurrency: 1 }, 'alone'],
+      [{ steps: [{ action: 'visible', selector: 'main' }] }, 'alone'],
+    ]) {
+      const { results } = await runReview({
+        baseUrl: origin,
+        headUrl: headOrigin,
+        routes: ['/pair'],
+        viewports: [viewport],
+        ...options,
+      });
+      assert.deepEqual(
+        [...results[0].newConsoleIssues, ...results[0].existingConsoleIssues].map(
+          (issue) => issue.message,
+        ),
+        [expected],
+        JSON.stringify(options),
+      );
+    }
+
+    // A design token that moves by one step changes no pixel enough to count on its own.
+    const tint = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/tint'],
+      viewports: [viewport],
+    });
+    const tinted = tint.results[0].screenshots;
+    assert.equal(tint.summary.visualChanges, 1);
+    assert.deepEqual(tinted.changeReasons, ['ratio', 'region']);
+    assert.deepEqual(tinted.colorChanges, [
+      { base: '#ffffff', head: '#fafafa', pixels: 1440 * 900 - 302 * 202 },
+      { base: '#2563eb', head: '#1d4ed8', pixels: 300 * 200 },
+      { base: '#e5e7eb', head: '#d1d5db', pixels: 302 * 202 - 300 * 200 },
+    ]);
+    assert.equal(tinted.diffPixels, 1440 * 900);
+    assert.match(tinted.summary, /Main color change: #ffffff to #fafafa \(1,234,996 px\)\./);
   });
 
   part('sign-in redirects', async (browser) => {
@@ -519,18 +603,9 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
 
   part('unread responses, a failed repeat capture and unreachable routes', async (browser) => {
     const coverage = await collectPageSnapshot(browser, origin + '/coverage', viewport, 8000);
-    const failedSecond = {
-      newContext: async (settings) => {
-        const context = await browser.newContext(settings);
-        context.on('page', (page) => {
-          const screenshot = page.screenshot.bind(page);
-          let calls = 0;
-          page.screenshot = (options) =>
-            ++calls === 2 ? Promise.reject(new Error('second failed')) : screenshot(options);
-        });
-        return context;
-      },
-    };
+    const failedSecond = beforeCaptures(browser, (_page, count) => {
+      if (count === 2) throw new Error('second failed');
+    });
     const partial = await collectPageSnapshot(failedSecond, origin + '/fixed', viewport, 8000);
     const incomplete = [];
     await discoverRoutes(origin, {
@@ -571,46 +646,70 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
     assert.deepEqual(pixelAt(settledShot, 700, 250).rgb, [0, 51, 102]);
     assert.deepEqual(pixelAt(settledShot, 100, 4100).rgb, [255, 0, 0]);
 
-    // Base changes after its first capture and head after its second one. Alone, head would stop
+    // Base changes before its second capture and head before its third one. Alone, head would stop
     // before its change. Together both sides go on until both are at rest.
-    const changesAfter = (count) => ({
-      newContext: async (settings) => {
-        const context = await browser.newContext(settings);
-        context.on('page', (page) => {
-          const screenshot = page.screenshot.bind(page);
-          let calls = 0;
-          page.screenshot = async (options) => {
-            const image = await screenshot(options);
-            calls += 1;
-            if (calls === count)
-              await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
-            return image;
-          };
-        });
-        return context;
-      },
-    });
-    const pair = pairCaptures();
-    const colorOf = async (count, options) => {
-      const snapshot = await collectPageSnapshot(
-        changesAfter(count),
-        `${origin}/plain`,
-        viewport,
-        15000,
-        options,
-      );
+    const colorOf = async (changesBefore, options) => {
+      const changing = beforeCaptures(browser, async (page, count) => {
+        if (count === changesBefore)
+          await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
+      });
+      const url = `${origin}/plain`;
+      const snapshot = await collectPageSnapshot(changing, url, viewport, 15000, options);
       assert.deepEqual(snapshot.captureWarnings, []);
       return pixelAt(snapshot.screenshot, 10, 10).rgb;
     };
-    assert.deepEqual(await colorOf(2, {}), [255, 255, 255]);
-    assert.deepEqual(
-      await Promise.all([1, 2].map((count) => colorOf(count, { eitherMoved: pair.eitherMoved }))),
-      [
-        [0, 51, 102],
-        [0, 51, 102],
-      ],
-    );
+    assert.deepEqual(await colorOf(3, {}), [255, 255, 255]);
+    const rounds = captureRounds(2);
+    assert.deepEqual(await Promise.all([2, 3].map((count) => colorOf(count, { rounds }))), [
+      [0, 51, 102],
+      [0, 51, 102],
+    ]);
   });
+
+  part('a page that never rests', async (browser) => {
+    // The repeats stop after three seconds, also when each capture takes long.
+    let captures = 0;
+    const slow = beforeCaptures(browser, async (page, count) => {
+      captures = count;
+      await page.evaluate(`document.body.style.background = 'rgb(0, 51, ${count})'`);
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
+    const restless = await collectPageSnapshot(slow, `${origin}/plain`, viewport, 15000);
+    assert.match(restless.captureWarnings.join(), /^Content changed between two captures/);
+    assert.equal(captures, 3);
+  });
+
+  part('a page that opens another document during the capture', async (browser) => {
+    // The findings have to belong to the document in the screenshot.
+    const moving = beforeCaptures(browser, async (page, count) => {
+      if (count === 1) await page.goto(`${origin}/broken`);
+    });
+    const moved = await collectPageSnapshot(moving, `${origin}/fixed`, viewport, 15000);
+    assert.equal(pixelAt(moved.screenshot, 0, 0).height, 900);
+    assert.deepEqual(
+      moved.layoutIssues.map((issue) => issue.type),
+      ['broken-image', 'broken-image'],
+    );
+    assert.match(moved.captureWarnings.join(' '), /different origin or path/);
+  });
+
+  // Nothing differs between the two builds, but one server answers four seconds later.
+  for (const late of ['base', 'head'])
+    part(`a ${late} server that answers late`, async () => {
+      const { summary, results } = await runReview({
+        baseUrl: `${origin}/late?${late}`,
+        headUrl: `${headOrigin}/late?${late}`,
+        viewports: [viewport],
+      });
+      const [check] = results;
+      assert.equal(summary.status, 'pass', JSON.stringify(summary));
+      assert.equal(check.screenshots.diffPixels, 0);
+      assert.deepEqual([check.newConsoleIssues, check.existingConsoleIssues], [[], []]);
+      assert.deepEqual([check.networkDiff.added, check.networkDiff.removed], [[], []]);
+      assert.equal(check.captureWarnings, undefined);
+      const image = Buffer.from(check.screenshots.headDataUrl.split(',')[1], 'base64');
+      assert.deepEqual(pixelAt(image, 10, 100).rgb, [255, 204, 0]);
+    });
 
   part('credentials in a target URL', async (browser) => {
     // Credentials in a target URL sign the browser in and stay out of every result and error.
@@ -653,49 +752,6 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
         return true;
       });
     }
-  });
-
-  part('both sides at once and faint color steps', async () => {
-    // Base and head load at the same time, so a clock on the page shows the same time on both.
-    // Steps can change data that both sides share, so they run on one side after the other.
-    for (const [options, expected] of [
-      [{}, 'together'],
-      [{ concurrency: 1 }, 'alone'],
-      [{ steps: [{ action: 'visible', selector: 'main' }] }, 'alone'],
-    ]) {
-      const { results } = await runReview({
-        baseUrl: origin,
-        headUrl: headOrigin,
-        routes: ['/pair'],
-        viewports: [viewport],
-        ...options,
-      });
-      assert.deepEqual(
-        [...results[0].newConsoleIssues, ...results[0].existingConsoleIssues].map(
-          (issue) => issue.message,
-        ),
-        [expected],
-        JSON.stringify(options),
-      );
-    }
-
-    // A design token that moves by one step changes no pixel enough to count on its own.
-    const tint = await runReview({
-      baseUrl: origin,
-      headUrl: headOrigin,
-      routes: ['/tint'],
-      viewports: [viewport],
-    });
-    const tinted = tint.results[0].screenshots;
-    assert.equal(tint.summary.visualChanges, 1);
-    assert.deepEqual(tinted.changeReasons, ['ratio', 'region']);
-    assert.deepEqual(tinted.colorChanges, [
-      { base: '#ffffff', head: '#fafafa', pixels: 1440 * 900 - 302 * 202 },
-      { base: '#2563eb', head: '#1d4ed8', pixels: 300 * 200 },
-      { base: '#e5e7eb', head: '#d1d5db', pixels: 302 * 202 - 300 * 200 },
-    ]);
-    assert.equal(tinted.diffPixels, 1440 * 900);
-    assert.match(tinted.summary, /Main color change: #ffffff to #fafafa \(1,234,996 px\)\./);
   });
 
   part('a paused video, color schemes and content that appears on scroll', async (browser) => {
@@ -928,15 +984,6 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       mask: ['#c'],
     });
     assert.deepEqual(maskedCanvas.captureWarnings, []);
-  });
-
-  part('a pending font', async (browser) => {
-    // A font request that never completes fails within the navigation timeout and names the page.
-    const fontStart = Date.now();
-    await assert.rejects(collectPageSnapshot(browser, `${origin}/font`, viewport, 4000), (error) =>
-      error.message.startsWith(`Failed to capture ${origin}/font:`),
-    );
-    assert.ok(Date.now() - fontStart < 15000, `font timeout took ${Date.now() - fontStart}ms`);
   });
 
   part('rendered text', async (browser) => {

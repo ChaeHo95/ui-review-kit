@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   check:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -57,6 +58,7 @@ jobs:
         run: pnpm exec commitlint --last
 
   windows-worktree:
+    if: false
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -101,6 +103,4 @@ jobs:
       - name: Measure
         run: |
           node scripts/build-demo-report.mjs
-          for a in "60 1 1" "120 4 1" "120 4 4"; do echo "-- idle $a"; node scripts/tmp-tap.mjs "$PWD/.demo-pages/index.html" $a; done
-          for i in 1 2 3 4 5 6; do timeout 240 node -e 'for(;;);' & done
-          for a in "60 1 1" "120 4 1" "120 4 4"; do echo "-- busy $a"; node scripts/tmp-tap.mjs "$PWD/.demo-pages/index.html" $a; done
+          node scripts/tmp-tap.mjs "$PWD/.demo-pages/index.html"

@@ -1,15 +1,42 @@
-// tap.mjs FILE ROUNDS PARALLEL THROTTLE: is a tap on a check late, or lost?
-import { createRequire } from 'node:module'; const { chromium } = createRequire(new URL('../packages/core/package.json', import.meta.url))('playwright');
-const [, , file, rounds = '40', parallel = '8', rate = '6'] = process.argv; const b = await chromium.launch(); let late = 0, lost = 0, n = 0; const delays = [];
-const one = async () => {
-  const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); const p = await c.newPage(); await p.goto('file://' + file); await p.waitForSelector('.stage-canvas'); const s = await c.newCDPSession(p); await s.send('Emulation.setCPUThrottlingRate', { rate: +rate });
-  await p.getByRole('button', { name: 'Slider', exact: true }).tap(); await p.locator('.slider-stage').scrollIntoViewIfNeeded(); const box = await p.locator('.slider-stage').boundingBox(); const y = box.y + 30; const t = (type, x) => s.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  await t('touchStart', box.x + box.width * 0.5); await t('touchMove', box.x + box.width * 0.3); await t('touchMove', box.x + box.width * 0.2); await t('touchEnd', 0);
-  await p.evaluate(() => { globalThis.log = []; for (const e of ['touchstart', 'touchend', 'touchcancel', 'click']) document.addEventListener(e, (ev) => globalThis.log.push(e + '@' + Math.round(performance.now()) + ':' + (ev.target.closest('.route-item')?.dataset.checkIndex ?? ev.target.className)), true); });
-  await p.locator('.route-item').nth(1).tap(); const at = Date.now(); n++;
-  if ((await p.locator('.check-position').textContent()) === '2 / 4') { await c.close(); return; }
-  late++; while (Date.now() - at < 4000 && (await p.locator('.check-position').textContent()) !== '2 / 4') await new Promise((r) => setTimeout(r, 10));
-  if ((await p.locator('.check-position').textContent()) === '2 / 4') delays.push(Date.now() - at); else { lost++; console.log('LOST', await p.evaluate(() => globalThis.log.join(' ')), await p.evaluate(() => scrollY)); }
-  await c.close();
-};
-let left = +rounds; await Promise.all(Array.from({ length: +parallel }, async () => { while (left-- > 0) await one(); })); console.log({ rounds: n, late, lost, delays: delays.sort((x, y) => x - y).slice(-8) }); await b.close();
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(new URL('../packages/core/package.json', import.meta.url))('playwright');
+const file = process.argv[2];
+const browser = await chromium.launch();
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function round({ delay = 0, hold = 0, drag = true, twice = false }) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto('file://' + file);
+  await page.waitForSelector('.stage-canvas');
+  const session = await context.newCDPSession(page);
+  await page.getByRole('button', { name: 'Slider', exact: true }).tap();
+  await page.locator('.slider-stage').scrollIntoViewIfNeeded();
+  const box = await page.locator('.slider-stage').boundingBox();
+  const y = box.y + 30;
+  const touch = (type, x) => session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  if (drag) {
+    await touch('touchStart', box.x + box.width * 0.5);
+    await touch('touchMove', box.x + box.width * 0.3);
+    await touch('touchMove', box.x + box.width * 0.2);
+    for (let i = 0; i < hold; i += 1) { await pause(20); await touch('touchMove', box.x + box.width * 0.2 + (i % 2)); }
+    await touch('touchEnd', 0);
+  }
+  const ended = Date.now();
+  await pause(delay);
+  await page.locator('.route-item').nth(1).tap();
+  const gap = Date.now() - ended;
+  if (twice) await page.locator('.route-item').nth(1).tap();
+  await pause(700);
+  const ok = (await page.locator('.check-position').textContent()) === '2 / 4';
+  await context.close();
+  return { ok, gap };
+}
+for (const [name, options] of Object.entries({
+  'no drag': { drag: false }, 'gap 0': {}, 'gap 50': { delay: 50 }, 'gap 100': { delay: 100 }, 'gap 200': { delay: 200 }, 'gap 300': { delay: 300 }, 'gap 500': { delay: 500 }, 'gap 1000': { delay: 1000 },
+  'drag stops before the end': { hold: 10 }, 'two taps': { twice: true },
+})) {
+  const results = [];
+  for (let i = 0; i < 6; i += 1) results.push(...(await Promise.all([round(options), round(options)])));
+  console.log(`RESULT ${name}: lost ${results.filter((r) => !r.ok).length} of ${results.length}, gap ${Math.min(...results.map((r) => r.gap))} to ${Math.max(...results.map((r) => r.gap))} ms`);
+}
+await browser.close();

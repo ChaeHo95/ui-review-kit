@@ -11,32 +11,41 @@ import { comparisonSchema } from './history.js';
 import { SAVED_IMAGE_TOOL } from './mcp/annotations.js';
 
 const prefix = 'data:image/png;base64,';
-const png = z
-  .string()
-  .startsWith(prefix + 'iVBORw0KGgo')
-  .transform((value) => value.slice(prefix.length));
-const snapshot = comparisonSchema.extend({
-  results: z.array(
-    z.object({
-      route: z
-        .string()
-        .regex(/^\/(?!\/)/)
-        .transform((value) => value.split(/[?#]/)[0]),
-      viewport: z.string().regex(/^[\w.-]+$/),
-      screenshots: z.object({
-        changed: z.boolean(),
-        baseDataUrl: png,
-        headDataUrl: png,
-        diffDataUrl: png,
+
+/** Reads the screenshots into memory. A report with large screenshots links files in `images/`. */
+function snapshotSchema(folder: string) {
+  const embedded = z
+    .string()
+    .startsWith(prefix)
+    .transform((value) => value.slice(prefix.length));
+  const linked = z
+    .string()
+    .regex(/^images\/[\w.-]+\.png$/)
+    .transform((value) => readFileSync(path.join(folder, value), 'base64'));
+  const png = z.union([embedded, linked]).pipe(z.string().startsWith('iVBORw0KGgo'));
+  return comparisonSchema.extend({
+    results: z.array(
+      z.object({
+        route: z
+          .string()
+          .regex(/^\/(?!\/)/)
+          .transform((value) => value.split(/[?#]/)[0]),
+        viewport: z.string().regex(/^[\w.-]+$/),
+        screenshots: z.object({
+          changed: z.boolean(),
+          baseDataUrl: png,
+          headDataUrl: png,
+          diffDataUrl: png,
+        }),
       }),
-    }),
-  ),
-});
+    ),
+  });
+}
 
 export function reportServer(filename: string, token: string, version: string) {
   if (!/^[\x21-\x7e]{32,256}$/.test(token)) throw Error('Invalid token');
   const auth = Buffer.from('Bearer ' + token);
-  const { summary, createdAt, results } = snapshot.parse(
+  const { summary, createdAt, results } = snapshotSchema(path.dirname(filename)).parse(
     JSON.parse(readFileSync(filename, 'utf8')),
   );
   const checks = results.map(({ route, viewport, screenshots }, index) => ({

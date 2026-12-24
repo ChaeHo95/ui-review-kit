@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
   mkdirSync,
   mkdtempSync,
   lstatSync,
+  openSync,
   renameSync,
   rmSync,
   readFileSync,
@@ -11,6 +13,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
+import { linkLargeImages, reportHtmlParts, reportJsonParts } from './render-html.js';
 
 export type CheckImagePaths = {
   base: string;
@@ -88,12 +91,27 @@ export const AUDIT_INDEX = 'audit-index.json';
 const COMPARE_IMAGE_SUFFIXES = ['-base.png', '-head.png', '-diff.png'];
 const INSPECT_IMAGE_SUFFIXES = ['-inspect.png'];
 
+type FileContent = string | Uint8Array | Iterable<string>;
+
+function writeContent(file: string, content: FileContent): void {
+  if (typeof content === 'string' || content instanceof Uint8Array) {
+    writeFileSync(file, content);
+    return;
+  }
+  const descriptor = openSync(file, 'w');
+  try {
+    for (const part of content) writeFileSync(descriptor, part);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 // Finish all writes before replacing the last complete set. Keep backups on the same volume.
 function saveEvidence(
   imagesDir: string,
   indexName: string,
   suffixes: string[],
-  stage: (save: (file: string, data: string | Uint8Array) => void) => void,
+  stage: (save: (file: string, content: FileContent) => void) => void,
 ) {
   const work = mkdtempSync(path.join(imagesDir, '.review-'));
   const files = new Map<string, string>();
@@ -101,9 +119,9 @@ function saveEvidence(
   const installed: string[] = [];
   let keep = false;
   try {
-    stage((file, data) => {
+    stage((file, content) => {
       const temp = path.join(work, 'new-' + files.size);
-      writeFileSync(temp, data);
+      writeContent(temp, content);
       files.set(file, temp);
     });
     const targets = new Set(files.keys());
@@ -170,7 +188,7 @@ function addPreviousImages(
 export function writeReportImages(
   report: ReviewReport,
   outDir: string,
-  html?: string,
+  page?: { templateHtml: string; failOn?: string },
 ): CheckImagePaths[] {
   const imagesDir = path.join(outDir, 'images');
   mkdirSync(imagesDir, { recursive: true });
@@ -197,9 +215,13 @@ export function writeReportImages(
       save(item.diff, decodePngDataUrl(result.screenshots.diffDataUrl));
     });
     save(path.join(imagesDir, 'compare.json'), JSON.stringify(index));
-    if (html !== undefined) {
-      save(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-      save(path.join(outDir, 'report.html'), html);
+    if (page !== undefined) {
+      const saved = linkLargeImages(report, paths);
+      save(path.join(outDir, 'report.json'), reportJsonParts(saved));
+      save(
+        path.join(outDir, 'report.html'),
+        reportHtmlParts(page.templateHtml, saved, page.failOn),
+      );
     }
   });
   return paths;

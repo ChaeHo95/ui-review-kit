@@ -205,6 +205,21 @@ describe('@ui-review-kit/viewer App', () => {
     expect(long).toContain('\u2026');
   });
 
+  it('restores the screenshot that base and head of an unchanged check share', () => {
+    const { headDataUrl, ...shared } = pricingResult.screenshots;
+    const results = [{ ...homeResult, screenshots: shared }, pricingResult, {}, null];
+    try {
+      window.__UI_REVIEW_KIT_REPORT__ = { ...SAMPLE_REPORT, results } as typeof SAMPLE_REPORT;
+      expect(
+        getInjectedReport()?.results.map((result) => result?.screenshots?.headDataUrl),
+      ).toEqual([shared.baseDataUrl, headDataUrl, undefined, undefined]);
+      window.__UI_REVIEW_KIT_REPORT__ = {} as typeof SAMPLE_REPORT;
+      expect(getInjectedReport()).toEqual({});
+    } finally {
+      delete window.__UI_REVIEW_KIT_REPORT__;
+    }
+  });
+
   it('renders an empty state without a payload and a clear message for a malformed payload', () => {
     expect(getInjectedReport()).toBeUndefined();
     render();

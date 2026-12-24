@@ -13,6 +13,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readEmbeddedReport } from './build-demo-report.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const coreDir = path.join(repoRoot, 'packages/core');
@@ -488,6 +489,33 @@ test('shows real reports without layout or console problems', { concurrency }, a
           ),
         );
         await assertLayout(viewerPage, `${label} slider`);
+
+        // A report with very large screenshots links its files in place of embedding them.
+        const linked = readEmbeddedReport(html);
+        for (const { viewport, screenshots } of linked.results) {
+          for (const kind of ['base', 'head', 'diff']) {
+            screenshots[`${kind}DataUrl`] = `images/grow-${viewport}-${kind}.png`;
+          }
+        }
+        const linkedFile = path.join(outDir, `linked-${size.width}.html`);
+        const [viewer] = html.split('<script>window.__UI_REVIEW_KIT_REPORT__=');
+        const rest = html.slice(html.indexOf(';</script>', viewer.length));
+        writeFileSync(
+          linkedFile,
+          `${viewer}<script>window.__UI_REVIEW_KIT_REPORT__=${JSON.stringify(linked)}${rest}`,
+        );
+        await viewerPage.goto(pathToFileURL(linkedFile).href);
+        await viewerPage.waitForFunction(
+          () => document.images.length > 1 && [...document.images].every((image) => image.complete),
+        );
+        assert.deepEqual(
+          await viewerPage.evaluate(() => [
+            ...new Set([...document.images].map((image) => image.naturalWidth)),
+          ]),
+          [shots.width],
+          `${label}: linked screenshots`,
+        );
+        await viewerPage.goBack();
       }
 
       if (scenario.name === 'many-regressions') {

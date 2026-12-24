@@ -86,6 +86,8 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 | `--json`                                   | One JSON object on stdout with check results or an error. Image paths replace embedded screenshot data. `nextSteps` lists what to do with the result. |
 | `--markdown-out .ui-review-kit/summary.md` | A comparison summary and a table of route checks for a pull request.                                                                                  |
 
+When the screenshots of a comparison add up to more than about 400 MB, `report.html` and `report.json` link to the files in `images/` in place of embedding them. The terminal and `nextSteps` say so. Share the whole output directory in that case.
+
 A script or an AI agent can read the `--json` object without opening any image. `nextSteps` says what to do first, and each check explains itself in `visual.summary`:
 
 ```json

@@ -14,6 +14,7 @@ export default tseslint.config(
       '.pnpm-store/**',
       '.ui-review-kit/**',
       '.demo-pages/**',
+      '.local/**',
       'playwright-report/**',
       'test-results/**',
     ],

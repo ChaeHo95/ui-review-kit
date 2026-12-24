@@ -21,6 +21,7 @@ import {
   StorageStateError,
   MissingChromiumError,
   validateTargetUrl,
+  type ViewportPreset,
 } from '@ui-review-kit/core';
 import type { AxeBuilder } from '@axe-core/playwright';
 import type { CliIo } from './index.js';
@@ -71,7 +72,7 @@ const hints = {
   capture: 'Check that the page responds and the screenshot directory is writable.',
   axe: 'Accessibility analysis failed. Verify the page is stable and retry.',
 };
-type Progress = { step: keyof typeof hints };
+export type AuditProgress = { step: keyof typeof hints };
 /** Says what is wrong with a saved sign-in state without naming the file. */
 export function storageStateAdvice(error: StorageStateError) {
   return `Storage state file ${error.problem}. Save the signed-in state again with Playwright storageState() and pass that file.`;
@@ -82,8 +83,6 @@ function readHeaders(entries: string[] | undefined): Record<string, string> | un
   const headers: Record<string, string> = {};
   for (const entry of entries) {
     const { name, value } = parseHeaderEntry(entry);
-    validateHeaderName(name);
-    validateHeaderValue(name, value);
     headers[name] = value;
   }
   return headers;
@@ -97,7 +96,19 @@ function verifyDestination(url: string, target: URL) {
     throw Error('Unexpected destination');
 }
 
-async function audit(argv: string[], cwd: string, progress: Progress) {
+export type AuditOptions = {
+  url: string;
+  /** Absolute path of the output directory. */
+  outDir: string;
+  viewports?: ViewportPreset[];
+  /** Absolute path of a saved sign-in state. */
+  storageState?: string;
+  headers?: Record<string, string>;
+  colorScheme?: 'light' | 'dark';
+  failOnAccessibility: boolean;
+};
+
+async function audit(argv: string[], cwd: string, progress: AuditProgress) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -124,17 +135,35 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
   const headers = readHeaders(values.header);
   progress.step = 'config';
   const colorScheme = cliColorScheme ?? readConfigColorScheme(cwd);
-  progress.step = 'url';
-  const target = new URL(validateTargetUrl(positionals[0], 'audit'));
-  if (target.username || target.password) throw Error('Invalid URL');
   progress.step = 'viewport';
-  const sizes =
-    values.viewports === undefined ? DEFAULT_VIEWPORTS : parseViewports(values.viewports);
-  progress.step = 'output';
-  const out = path.resolve(cwd, values.out);
-  const storageState = values['storage-state']
-    ? path.resolve(cwd, values['storage-state'])
-    : undefined;
+  const viewports = values.viewports === undefined ? undefined : parseViewports(values.viewports);
+  return performAudit(
+    {
+      url: positionals[0] as string,
+      outDir: path.resolve(cwd, values.out),
+      failOnAccessibility: values['fail-on'] === 'accessibility',
+      ...(viewports ? { viewports } : {}),
+      ...(values['storage-state']
+        ? { storageState: path.resolve(cwd, values['storage-state']) }
+        : {}),
+      ...(headers ? { headers } : {}),
+      ...(colorScheme ? { colorScheme } : {}),
+    },
+    progress,
+  );
+}
+
+/** Runs one audit for the CLI and for `audit_url`. `progress` says which step an error belongs to. */
+export async function performAudit(options: AuditOptions, progress: AuditProgress) {
+  const { outDir: out, storageState, headers, colorScheme, failOnAccessibility } = options;
+  progress.step = 'url';
+  const target = new URL(validateTargetUrl(options.url, 'audit'));
+  if (target.username || target.password) throw Error('Invalid URL');
+  progress.step = 'header';
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+  }
   // A damaged sign-in state must stop the audit before a browser starts.
   progress.step = 'state';
   const expired = expiredCookieWarning(
@@ -154,11 +183,11 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
   try {
     const report = await collectAudit(
       target,
-      sizes,
+      options.viewports ?? DEFAULT_VIEWPORTS,
       out,
       storageState,
       stage,
-      values['fail-on'] === 'accessibility',
+      failOnAccessibility,
       progress,
       colorScheme,
       expired,
@@ -172,12 +201,12 @@ async function audit(argv: string[], cwd: string, progress: Progress) {
 }
 async function collectAudit(
   target: URL,
-  sizes: ReturnType<typeof parseViewports>,
+  sizes: ViewportPreset[],
   out: string,
   storageState: string | undefined,
   stage: string,
   failOnAccessibility: boolean,
-  progress: Progress,
+  progress: AuditProgress,
   colorScheme?: 'light' | 'dark',
   expired?: string,
   headers?: Record<string, string>,
@@ -308,9 +337,15 @@ function publishAudit(report: AuditReport, stage: string) {
   return text;
 }
 
+export function auditErrorText(cause: unknown, progress: AuditProgress): string {
+  if (cause instanceof MissingChromiumError) return cause.message;
+  if (cause instanceof StorageStateError) return storageStateAdvice(cause);
+  return hints[progress.step];
+}
+
 export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
   const json = argv.includes('--json');
-  const progress: Progress = { step: 'options' };
+  const progress: AuditProgress = { step: 'options' };
   try {
     const { report, text } = await audit(argv, io.env?.cwd ?? process.cwd(), progress);
     io.stdout(
@@ -334,12 +369,7 @@ export async function runAudit(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
     );
     return report.exitCode;
   } catch (cause) {
-    const error =
-      cause instanceof MissingChromiumError
-        ? cause.message
-        : cause instanceof StorageStateError
-          ? storageStateAdvice(cause)
-          : hints[progress.step];
+    const error = auditErrorText(cause, progress);
     if (json) io.stdout(JSON.stringify({ exitCode: 2, error }));
     else io.stderr(error);
     return 2;

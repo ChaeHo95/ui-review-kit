@@ -13,6 +13,8 @@ Use a separate output folder for each run you want to keep. A completed audit re
 
 Run `pnpm exec urk audit --help` to check the options. Concurrent audits need separate `--out` directories. A second audit exits with code 2 if the first still owns the directory. If a process stops abruptly, use a fresh folder. Check for an active run and preserve any files you need before you remove a leftover `.audit-in-progress` directory.
 
+An agent with an MCP connection can call [`audit_url`](agents.md#connect-an-mcp-client) for the same review.
+
 ## Navigate the offline report
 
 Press Tab to focus a screenshot and Page Down to scroll through a long page. Focus a rule and press Enter to expand its affected elements. The rule guide opens online in a new tab. Screenshots, findings and the checklist work offline. Press Space on a checklist item to mark it for the current session.

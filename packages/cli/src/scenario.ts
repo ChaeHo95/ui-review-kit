@@ -103,42 +103,35 @@ function readFlags(argv: string[]): Map<string, string> | undefined {
   return flags;
 }
 
-export async function runScenario(
-  argv: string[],
+export type ScenarioResult = {
+  role: string;
+  exitCode: 0 | 1 | 2;
+  failure?: ScenarioStepError['failure'] & { hint: string };
+  statusMismatches?: StatusMismatch[];
+  error?: string;
+  review?: unknown;
+};
+
+/**
+ * Runs a plan for the CLI and for `run_scenario`. Both paths are absolute. Returns undefined when
+ * the plan cannot be read or does not match the format.
+ */
+export async function executeScenario(
+  options: { planPath: string; outDir: string; colorScheme?: 'light' | 'dark' },
   io: CliIo,
   execute: typeof runCli,
-): Promise<0 | 1 | 2> {
-  const cwd = io.env?.cwd ?? process.cwd();
-  const fail = (error: string) => {
-    io.stdout(JSON.stringify({ exitCode: 2, error }));
-    return 2 as const;
-  };
-  const invalid = () =>
-    fail('Use scenario FILE --out DIR with a valid scenario and unique role names.');
-  const flags = readFlags(argv);
-  const outDir = flags?.get('--out');
-  if (!argv[1] || !flags || !outDir?.trim()) return invalid();
-  let colorScheme: 'light' | 'dark' | undefined;
-  try {
-    const flag = flags.get('--color-scheme');
-    colorScheme = flag === undefined ? readConfigColorScheme(cwd) : parseColorScheme(flag);
-  } catch (error) {
-    if (error instanceof CliUsageError) return fail(error.message);
-    if (error instanceof ConfigError)
-      return fail('Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".');
-    throw error;
-  }
-  const file = path.resolve(cwd, argv[1]);
+): Promise<{ exitCode: 0 | 1 | 2; results: ScenarioResult[] } | undefined> {
+  const { planPath: file, outDir, colorScheme } = options;
   let plan;
   try {
     plan = scenario.parse(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
-    return invalid();
+    return undefined;
   }
-  const results = [];
+  const results: ScenarioResult[] = [];
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {
-    const out = path.resolve(cwd, outDir, role.name);
+    const out = path.join(outDir, role.name);
     let message = '';
     let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
@@ -250,6 +243,44 @@ export async function runScenario(
     if (code === 2) exitCode = 2;
     else if (code === 1 && exitCode === 0) exitCode = 1;
   }
-  io.stdout(JSON.stringify({ exitCode, results }));
-  return exitCode;
+  return { exitCode, results };
+}
+
+export async function runScenario(
+  argv: string[],
+  io: CliIo,
+  execute: typeof runCli,
+): Promise<0 | 1 | 2> {
+  const cwd = io.env?.cwd ?? process.cwd();
+  const fail = (error: string) => {
+    io.stdout(JSON.stringify({ exitCode: 2, error }));
+    return 2 as const;
+  };
+  const invalid = () =>
+    fail('Use scenario FILE --out DIR with a valid scenario and unique role names.');
+  const flags = readFlags(argv);
+  const outDir = flags?.get('--out');
+  if (!argv[1] || !flags || !outDir?.trim()) return invalid();
+  let colorScheme: 'light' | 'dark' | undefined;
+  try {
+    const flag = flags.get('--color-scheme');
+    colorScheme = flag === undefined ? readConfigColorScheme(cwd) : parseColorScheme(flag);
+  } catch (error) {
+    if (error instanceof CliUsageError) return fail(error.message);
+    if (error instanceof ConfigError)
+      return fail('Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".');
+    throw error;
+  }
+  const outcome = await executeScenario(
+    {
+      planPath: path.resolve(cwd, argv[1]),
+      outDir: path.resolve(cwd, outDir),
+      ...(colorScheme ? { colorScheme } : {}),
+    },
+    io,
+    execute,
+  );
+  if (!outcome) return invalid();
+  io.stdout(JSON.stringify(outcome));
+  return outcome.exitCode;
 }

@@ -23,6 +23,8 @@ For [report history](https://github.com/chaeho95/ui-review-kit/blob/main/docs/re
 
 Run `pnpm exec urk audit http://localhost:3000 --out review --json` for each approved page state. Add `--color-scheme dark` to audit the dark theme. For a signed-in page, add `--storage-state FILE` or `--header "Name:Value"`. Give each concurrent audit or scheme a separate `--out` directory. On exit 2, follow the `error` hint and skip previously saved files. Check each viewport for a `warning` about pending content or an image that failed to load. Read `checks`, inspect each screenshot and separate confirmed violations from incomplete rules and design observations. Follow the [manual review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) and report any untested states. Never infer conformance or assign a design score from automated results.
 
+With an MCP connection, call `audit_url` with `url`, `viewports`, `out` and the same sign-in inputs.
+
 ## Choose a check
 
 | Available inputs     | MCP tool          | Required input                                                                          |
@@ -126,7 +128,7 @@ For MCP, read `code`, `message` and `hint` in the first error text block. Retry 
 
 Use the [scenario command](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md#compare-roles-and-interactions) with an approved test plan for role-specific interactions. The [role review steps](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#review-sign-in-and-role-specific-screens) describe the full procedure.
 
-Run `pnpm exec urk scenario plan.json --out DIR`. A plan has one `route` or a `routes` list, one `viewport` (`desktop` or `mobile`) or a `viewports` list, and up to 20 roles. Each role repeats its steps on every route and viewport. A role has a unique lowercase `name`, an optional `storageState` path relative to the plan, an optional `expectedStatus` such as 403 and up to 20 ordered `steps`:
+Run `pnpm exec urk scenario plan.json --out DIR`, or call the MCP tool `run_scenario` with `plan` and `out`. A plan has one `route` or a `routes` list, one `viewport` (`desktop` or `mobile`) or a `viewports` list, and up to 20 roles. Each role repeats its steps on every route and viewport. A role has a unique lowercase `name`, an optional `storageState` path relative to the plan, an optional `expectedStatus` such as 403 and up to 20 ordered `steps`:
 
 ```json
 {

@@ -270,3 +270,58 @@ export const getVisualDiffInputSchema = {
       'Use the absolute out returned by the check, especially when compare_git_ref uses cwd. Defaults to ".ui-review-kit".',
     ),
 };
+
+export const auditUrlInputSchema = {
+  url: z
+    .string()
+    .min(1)
+    .describe('Final http:// or https:// URL of the page, without credentials.'),
+  viewports: z
+    .array(z.string().min(1))
+    .optional()
+    .describe(
+      'Viewport presets (desktop, mobile) or custom WxH / name:WxH values. Both presets run by default.',
+    ),
+  failOn: z
+    .enum(['none', 'accessibility'])
+    .optional()
+    .describe('Set ok=false for any confirmed accessibility violation (default: "none").'),
+  colorScheme: z
+    .enum(['light', 'dark'])
+    .optional()
+    .describe('Color scheme the page is asked to render through prefers-color-scheme.'),
+  storageState: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Path to a Playwright storageState JSON file for authenticated pages.'),
+  headers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Extra HTTP headers sent on every request (never returned in outputs).'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Output directory for audit.html, audit.json, and images (default: ".ui-review-kit").',
+    ),
+};
+
+export const runScenarioInputSchema = {
+  plan: z
+    .string()
+    .min(1)
+    .describe(
+      'Path to a scenario plan JSON file with base, head, routes, viewports and roles. State paths inside the plan are relative to it.',
+    ),
+  colorScheme: z
+    .enum(['light', 'dark'])
+    .optional()
+    .describe('Color scheme every role renders through prefers-color-scheme (default: light).'),
+  out: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Output directory. Each role gets a folder in it (default: ".ui-review-kit").'),
+};

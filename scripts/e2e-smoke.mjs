@@ -517,6 +517,8 @@ try {
       'compare_urls',
       'compare_git_ref',
       'get_visual_diff',
+      'audit_url',
+      'run_scenario',
     ]);
 
     const mcpInspectOut = path.join(tempDir, 'mcp-inspect');
@@ -622,7 +624,7 @@ try {
     const failure = JSON.parse(oversized.content[0].text);
     assert.equal(failure.code, 'RUNTIME_ERROR');
     assert.match(failure.hint, /region/);
-    assert.equal((await mcpClient.listTools()).tools.length, 4);
+    assert.equal((await mcpClient.listTools()).tools.length, 6);
 
     // The same connection serves an image that fits after the oversized one.
     const smallPng = PNG.sync.write(new PNG({ width: 8, height: 8 }));
@@ -665,6 +667,58 @@ try {
         await client.close();
       }
     }
+    const mcpAuditOut = path.join(tempDir, 'mcp-audit');
+    const auditRes = await mcpClient.callTool({
+      name: 'audit_url',
+      arguments: { url: baseUrl + '/pricing', viewports: ['mobile'], out: mcpAuditOut },
+    });
+    assert.ok(!auditRes.isError, JSON.stringify(auditRes));
+    const audit = JSON.parse(auditRes.content[0].text);
+    assert.equal(audit.ok, true);
+    assert.equal(audit.checks.length, 1);
+    assert.ok(audit.checks[0].accessibility.passed > 0);
+    assert.ok(audit.nextSteps.length);
+    for (const file of [audit.reportHtmlPath, audit.reportJsonPath, audit.checks[0].screenshotPath])
+      assert.ok(existsSync(file), file);
+    const auditDown = await mcpClient.callTool({
+      name: 'audit_url',
+      arguments: { url: `http://127.0.0.1:${await getFreePort()}`, out: mcpAuditOut },
+    });
+    assert.equal(auditDown.isError, true);
+    assert.equal(JSON.parse(auditDown.content[0].text).code, 'NAVIGATION_FAILED');
+
+    const planPath = path.join(tempDir, 'mcp-plan.json');
+    const visible = [{ action: 'visible', selector: 'main' }];
+    writeFileSync(
+      planPath,
+      JSON.stringify({
+        base: baseUrl,
+        head: baseUrl,
+        routes: ['/', '/pricing'],
+        viewport: 'mobile',
+        roles: [
+          { name: 'guest', expectedStatus: 200, steps: visible },
+          { name: 'broken', steps: [{ action: 'click', selector: '[' }] },
+        ],
+      }),
+    );
+    const scenarioRes = await mcpClient.callTool({
+      name: 'run_scenario',
+      arguments: { plan: planPath, out: path.join(tempDir, 'mcp-roles') },
+    });
+    assert.ok(!scenarioRes.isError, JSON.stringify(scenarioRes));
+    const scenario = JSON.parse(scenarioRes.content[0].text);
+    assert.equal(scenario.exitCode, 2);
+    const [guest, broken] = scenario.results;
+    assert.equal(guest.exitCode, 0, JSON.stringify(guest));
+    assert.equal(guest.review.checks.length, 2);
+    assert.equal(broken.failure.reason, 'STEP_FAILED');
+    const roleImage = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: { out: guest.out, route: '/pricing', viewport: 'mobile', kind: 'head' },
+    });
+    assert.equal(roleImage.content[0].type, 'image');
+
     const mcpTraversalRes = await mcpClient.callTool({
       name: 'get_visual_diff',
       arguments: {
@@ -716,7 +770,7 @@ try {
   }
 
   console.log(
-    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1, crawl), mcp(stdio 4 tools+compare_git_ref+image+errors), standalone report.html verified.',
+    'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1, crawl), mcp(stdio 6 tools+compare_git_ref+image+errors), standalone report.html verified.',
   );
 } finally {
   baseServer.child.kill('SIGTERM');

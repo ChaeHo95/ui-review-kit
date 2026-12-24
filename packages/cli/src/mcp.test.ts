@@ -210,12 +210,13 @@ describe('CLI mcp subcommand parsing and help', () => {
     expect(help).toContain('ui-review-kit inspect <url> [options]');
     expect(help).toContain('ui-review-kit mcp');
     expect(help).toContain('--no-crawl');
-    expect(help).toContain('inspect_url, compare_urls, compare_git_ref, get_visual_diff');
+    for (const name of ['compare_git_ref, get_visual_diff', 'audit_url, run_scenario'])
+      expect(help).toContain(name);
   });
 });
 
 describe('MCP server tools', () => {
-  it('lists inspect_url, compare_urls, compare_git_ref, and get_visual_diff with expected input schemas', async () => {
+  it('lists every tool with its hints and expected input schema', async () => {
     const { client, close } = await connectTestMcp({});
     try {
       expect(client.getServerVersion()?.version).toBe(CLI_VERSION);
@@ -226,6 +227,8 @@ describe('MCP server tools', () => {
         'compare_urls',
         'compare_git_ref',
         'get_visual_diff',
+        'audit_url',
+        'run_scenario',
       ]);
 
       expect(client.getInstructions()).toMatch(/nextSteps.*captureWarnings/);
@@ -254,8 +257,34 @@ describe('MCP server tools', () => {
             idempotentHint: true,
             openWorldHint: false,
           },
+          audit_url: urlCheckHints,
+          // Clicks and types in the target app, so it can change application data.
+          run_scenario: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true,
+          },
         },
       );
+      const auditTool = result.tools.find((t) => t.name === 'audit_url');
+      expect(auditTool?.inputSchema.required).toEqual(['url']);
+      expect(Object.keys(auditTool?.inputSchema.properties ?? {}).sort()).toEqual([
+        'colorScheme',
+        'failOn',
+        'headers',
+        'out',
+        'storageState',
+        'url',
+        'viewports',
+      ]);
+      const scenarioTool = result.tools.find((t) => t.name === 'run_scenario');
+      expect(scenarioTool?.inputSchema.required).toEqual(['plan']);
+      expect(Object.keys(scenarioTool?.inputSchema.properties ?? {}).sort()).toEqual([
+        'colorScheme',
+        'out',
+        'plan',
+      ]);
       const inspectTool = result.tools.find((t) => t.name === 'inspect_url');
       expect(inspectTool?.inputSchema.required).toEqual(['url']);
       expect(inspectTool?.inputSchema.properties).toMatchObject({
@@ -303,6 +332,99 @@ describe('MCP server tools', () => {
 
       const visualTool = result.tools.find((t) => t.name === 'get_visual_diff');
       expect(visualTool?.inputSchema.required).toEqual(['route', 'viewport', 'kind']);
+    } finally {
+      await close();
+    }
+  });
+
+  it('runs a scenario plan and returns one result and output folder per role', async () => {
+    const cwd = createTempDir();
+    const plan = {
+      base: 'http://127.0.0.1:4173',
+      head: 'http://127.0.0.1:4174',
+      route: '/pricing',
+      viewport: 'mobile',
+      roles: [{ name: 'guest' }, { name: 'member', expectedStatus: 403 }],
+    };
+    writeFileSync(path.join(cwd, 'plan.json'), JSON.stringify(plan));
+    // The tool takes options from the call only, so this file must have no effect.
+    writeFileSync(path.join(cwd, 'ui-review-kit.config.json'), '{"colorScheme":"dark"}');
+    const quiet = makeReviewReport();
+    const runReviewFn = vi.fn(async (options: { expectedStatus?: number }) => ({
+      ...quiet,
+      summary: {
+        totalChecks: 1,
+        visualChanges: 0,
+        newConsoleErrors: 0,
+        newLayoutIssues: 0,
+        networkRegressions: 0,
+        status: 'pass' as const,
+      },
+      results: quiet.results.map((result) => ({
+        ...result,
+        ...(options.expectedStatus
+          ? { documentStatus: { expected: options.expectedStatus, base: 403, head: 200 } }
+          : {}),
+      })),
+    }));
+    const { client, close } = await connectTestMcp({
+      cwd,
+      templatePath: writeViewerTemplate(cwd),
+      runReviewFn,
+    });
+    try {
+      const call = (args: Record<string, unknown>) =>
+        client.callTool({ name: 'run_scenario', arguments: args }) as Promise<{
+          isError?: boolean;
+          content: Array<{ text: string }>;
+        }>;
+      const response = await call({ plan: 'plan.json', out: 'roles' });
+      expect(response.isError).toBeFalsy();
+      const payload = JSON.parse(response.content[0]?.text ?? '');
+      expect(payload).toMatchObject({ ok: false, exitCode: 1, out: path.join(cwd, 'roles') });
+      expect(payload.nextSteps.join(' ')).toContain('member');
+      expect(payload.results).toMatchObject([
+        { role: 'guest', exitCode: 0, out: path.join(cwd, 'roles/guest') },
+        {
+          role: 'member',
+          exitCode: 1,
+          statusMismatches: [{ side: 'head', expected: 403, actual: 200 }],
+        },
+      ]);
+      expect(existsSync(path.join(cwd, 'roles/member/report.html'))).toBe(true);
+      expect(runReviewFn.mock.calls[0]?.[0]).not.toHaveProperty('colorScheme');
+
+      writeFileSync(path.join(cwd, 'bad.json'), '{"roles":[]}');
+      for (const file of ['bad.json', 'missing.json']) {
+        const invalid = await call({ plan: file });
+        expect(invalid.isError).toBe(true);
+        expect(JSON.parse(invalid.content[0]?.text ?? '')).toMatchObject({
+          code: 'INVALID_ARGS',
+          hint: expect.stringContaining('plan'),
+        });
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    [{ url: 'file:///etc/hosts' }, 'INVALID_ARGS'],
+    [{ url: 'http://user:private-fixture@127.0.0.1:9' }, 'INVALID_ARGS'],
+    [{ url: 'http://127.0.0.1:9', viewports: ['wide'] }, 'INVALID_ARGS'],
+    [{ url: 'http://127.0.0.1:9', headers: { 'Bad Name': 'private-fixture' } }, 'INVALID_ARGS'],
+    [{ url: 'http://127.0.0.1:9', storageState: 'missing.json' }, 'INVALID_ARGS'],
+  ])('rejects an invalid audit_url call before a browser starts: %j', async (args, code) => {
+    const { client, close } = await connectTestMcp({ cwd: createTempDir() });
+    try {
+      const response = (await client.callTool({ name: 'audit_url', arguments: args })) as {
+        isError?: boolean;
+        content: Array<{ text: string }>;
+      };
+      expect(response.isError).toBe(true);
+      const text = response.content[0]?.text ?? '';
+      expect(JSON.parse(text)).toMatchObject({ code });
+      expect(text).not.toMatch(/private-fixture|--[a-z]/);
     } finally {
       await close();
     }
@@ -746,7 +868,7 @@ describe('MCP server tools', () => {
 
       // Server remains alive after errors.
       const toolsAfterError = await client.listTools();
-      expect(toolsAfterError.tools).toHaveLength(4);
+      expect(toolsAfterError.tools).toHaveLength(6);
     } finally {
       await close();
     }

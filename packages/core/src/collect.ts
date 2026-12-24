@@ -444,7 +444,11 @@ async function measurePage(page: Page, masks: Mask[]): Promise<PageState> {
     for (const img of images) {
       if (img.complete && img.naturalWidth === 0) {
         const selector = buildSelector(img);
-        const raw = img.getAttribute('src') || img.src || '(empty src)';
+        const written = img.getAttribute('src') || img.src || '(empty src)';
+        // The address of the page itself differs between base and head.
+        const raw = written.startsWith(`${location.origin}/`)
+          ? written.slice(location.origin.length)
+          : written;
         // A query or fragment often holds a signature or a cache key that changes on every
         // load. With it, the same broken image would count as new on each comparison.
         const src =

@@ -39,6 +39,10 @@ const PAGES = {
     '<body><img id="signed" width="10" height="10"><img id="inline" width="10" height="10">' +
     '<script>signed.src="/missing.png?signature="+Math.random()+"#part";' +
     'inline.src="data:image/png;base64,"+"A".repeat(400)</script></body>',
+  // Pages often build addresses from the host of the request, which differs for base and head.
+  '/own-address':
+    '<body><img id="own" width="10" height="10"><img id="other" width="10" height="10"><script>own.src=location.origin+"/missing.png";' +
+    'other.src="http://127.0.0.1:9/missing.png";new WebSocket("ws://"+location.host+"/socket?id="+Math.random())</script></body>',
   '/dialogs':
     '<body><h1>Dialogs</h1><script>alert("notice");document.title=String(confirm("continue?"))</script></body>',
   '/opens':
@@ -741,6 +745,21 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       ['Broken image: /missing.png', 'Broken image: data:image/png;base64'],
     );
     assert.equal(broken.summary.newLayoutIssues, 0);
+    // The two builds run on two ports, which alone must not make a finding new.
+    const own = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/own-address'],
+      viewports: [viewport],
+    });
+    const [ownCheck] = own.results;
+    assert.deepEqual(ownCheck.newLayoutIssues, []);
+    assert.deepEqual(
+      ownCheck.existingLayoutIssues.map((issue) => issue.detail),
+      ['Broken image: /missing.png', 'Broken image: http://127.0.0.1:9/missing.png'],
+    );
+    assert.deepEqual(ownCheck.newConsoleIssues, []);
+    assert.ok(ownCheck.existingConsoleIssues.some((issue) => issue.message.includes("'ws://")));
 
     // Native dialogs are dismissed and reported, so a confirm that was answered Cancel is visible.
     const dialogs = await collectPageSnapshot(browser, `${origin}/dialogs`, viewport, 15000);

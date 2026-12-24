@@ -27,8 +27,10 @@ export function normalizeConsoleFingerprint(
   source: ConsoleIssue['source'],
   message: string,
 ): string {
+  // Base and head often run on two ports of one machine, so their addresses do not count.
   const normalized = message
-    .replace(/https?:\/\/[^/\s)'"]+/gi, '')
+    .replace(/(?:https?|wss?):\/\/[^/\s)'"]+/gi, '')
+    .replace(/(?:\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)|\[::1?\]):\d+/gi, '')
     .replace(/\?[^\s)'"]+/g, '')
     .replace(/:\d+:\d+/g, '')
     .replace(/\s+/g, ' ')

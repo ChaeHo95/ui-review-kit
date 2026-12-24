@@ -126,6 +126,32 @@ describe('console classification and fingerprinting', () => {
     expect(baseFp).toBe(headFp);
   });
 
+  it.each([
+    [
+      'a failed WebSocket',
+      (port: number) =>
+        `WebSocket connection to 'ws://127.0.0.1:${port}/_next/hmr?id=${port}a' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE`,
+    ],
+    [
+      'a local address without a scheme',
+      (port: number) =>
+        `[vite] failed to connect to websocket. (browser) localhost:${port}/ <--[HTTP]--> 127.0.0.1:${port}/ (server) [::1]:${port}`,
+    ],
+  ])('matches %s of two servers that differ in their port', (_name, message) => {
+    expect(normalizeConsoleFingerprint('console', message(4101))).toBe(
+      normalizeConsoleFingerprint('console', message(4102)),
+    );
+  });
+
+  it('keeps the path of a failed WebSocket and other numbers apart', () => {
+    const socket = (path: string) =>
+      normalizeConsoleFingerprint('console', `WebSocket connection to 'ws://h:1${path}' failed`);
+    expect(socket('/chat')).not.toBe(socket('/feed'));
+    expect(normalizeConsoleFingerprint('console', 'Retry:4101')).not.toBe(
+      normalizeConsoleFingerprint('console', 'Retry:4102'),
+    );
+  });
+
   it('separates new console issues from pre-existing base noise', () => {
     const baseIssues = [
       {

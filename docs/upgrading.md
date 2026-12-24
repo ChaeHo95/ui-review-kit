@@ -10,6 +10,8 @@ A comparison loads the base and head page of a check at the same time, which tak
 
 A page that still changes after its first capture is captured again until two captures in a row match, for up to about three seconds. Reports show such a page in its [final state](checks.md#screenshots), where they used to show the first capture with a warning. Pages that count up a number or fill a placeholder can therefore look different from an older report, and a page that never comes to rest takes longer. A mask over the moving part avoids the extra time.
 
+A failed WebSocket or a broken image whose address contains the port of the server now matches between base and head. Earlier versions counted it as a new error, so an unchanged Next.js project could fail with `--base-ref`.
+
 Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 
 A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.

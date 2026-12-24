@@ -236,6 +236,25 @@ jobs:
             assert.ok(summary.includes("Status: PASS (1 check)"));
           '
 
+      # The install step fails here, so the step that writes the outputs does not run.
+      - name: Run composite action with a CLI version that does not exist
+        id: action-missing
+        uses: ./
+        continue-on-error: true
+        with:
+          base-url: http://127.0.0.1:4173
+          head-url: http://127.0.0.1:4173
+          version: 0.0.0-missing
+          comment: 'false'
+          upload-artifact: 'false'
+
+      - name: Verify composite action outputs without a CLI
+        env:
+          RESULT: ${{ steps.action-missing.outcome }} ${{ steps.action-missing.outputs.status }} ${{ steps.action-missing.outputs.exit-code }}
+        run: |
+          echo "$RESULT"
+          test "$RESULT" = 'failure error 2'
+
       - name: Stop demo-app servers and clean action outputs
         if: always()
         run: |

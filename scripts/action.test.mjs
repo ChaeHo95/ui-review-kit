@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -120,20 +128,73 @@ test('leaves the policy and the crawl to the config file unless an input is set'
   }
 });
 
-test('installs the browser that belongs to the version of the CLI', bash, (t) => {
+/** Writes a package that has the files of `playwright` and prints its name with its arguments. */
+function fakePlaywright(folder, name) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, 'package.json'), '{"bin":{"playwright":"start.js"}}');
+  writeFileSync(
+    path.join(folder, 'start.js'),
+    `console.log('${name}', ...process.argv.slice(2)); process.exit(Number(process.env.FAKE_EXIT));`,
+  );
+}
+
+test('installs the browser of the Playwright that the CLI uses', bash, (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'action browser '));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = fakeCommand(dir, 'npx', 0);
   const install =
     process.platform === 'linux' ? 'install --with-deps chromium' : 'install chromium';
-  for (const inputs of [{ URK_VERSION: '1.2.3' }, { URK_VERSION: '1.2.3', CLI_PATH: 'cli.js' }]) {
-    const result = runStep('- name: Install Playwright Chromium', { ...env, ...inputs }, dir);
-    assert.equal(result.status, 0, result.stderr);
+  // npx runs a command with the folder of the package on the PATH. The package is in the project
+  // when that has the same version, and in a cache otherwise.
+  const npx = `#!/bin/sh
+    [ "$1 $2 $3" = "--yes --package ui-review-kit@1.2.3" ] || exit 9
+    shift 3; PATH="$MODULES/.bin:$PATH" exec "$@"\n`;
+  writeFileSync(path.join(dir, 'npx'), npx, { mode: 0o755 });
+  const layouts = {
+    // npm puts the packages next to each other, or the one of the CLI inside of it.
+    flat: { cli: 'ui-review-kit', own: 'playwright' },
+    nested: { cli: 'ui-review-kit', own: 'ui-review-kit/node_modules/playwright', other: true },
+    // pnpm links the direct packages of the project only, so there is no command to run.
+    linked: { cli: '.pnpm/a/node_modules/ui-review-kit', own: '.pnpm/a/node_modules/playwright' },
+    linkedOther: {
+      cli: '.pnpm/a/node_modules/ui-review-kit',
+      own: '.pnpm/a/node_modules/playwright',
+      other: true,
+    },
+  };
+  for (const [name, { cli, own, other }] of Object.entries(layouts)) {
+    const modules = path.join(dir, name, 'node_modules');
+    mkdirSync(path.join(modules, '.bin'), { recursive: true });
+    mkdirSync(path.join(modules, cli), { recursive: true });
+    writeFileSync(path.join(modules, cli, 'package.json'), '{}');
+    if (cli !== 'ui-review-kit') symlinkSync(cli, path.join(modules, 'ui-review-kit'));
+    if (other) fakePlaywright(path.join(modules, 'playwright'), 'other');
+    fakePlaywright(path.join(modules, own), 'own');
+    for (const exit of [0, 3]) {
+      const result = runStep(
+        '- name: Install Playwright Chromium',
+        {
+          PATH: dir + path.delimiter + process.env.PATH,
+          MODULES: modules,
+          FAKE_EXIT: String(exit),
+          URK_VERSION: '1.2.3',
+        },
+        dir,
+      );
+      assert.equal(result.stdout.trim(), `own ${install}`, name + result.stderr);
+      assert.equal(result.status, exit, name);
+    }
   }
-  assert.deepEqual(readFileSync(env.CALLS, 'utf8').trim().split('\n'), [
-    '--yes --package ui-review-kit@1.2.3 playwright ' + install,
-    '--yes playwright ' + install,
-  ]);
+
+  const env = fakeCommand(dir, 'npx', 0);
+  const local = runStep('- name: Install Playwright Chromium', { ...env, CLI_PATH: 'c.js' }, dir);
+  assert.equal(local.status, 0, local.stderr);
+  assert.equal(readFileSync(env.CALLS, 'utf8').trim(), '--yes playwright ' + install);
+});
+
+test('has outputs when a step before the run fails', () => {
+  const outputs = action.split('\noutputs:')[1].split('\nruns:')[0];
+  assert.match(outputs, /steps\.run-review\.outputs\.status \|\| 'error' \}\}/);
+  assert.match(outputs, /steps\.run-review\.outputs\.exit-code \|\| '2' \}\}/);
 });
 
 test('uploads the files that the run reported', () => {

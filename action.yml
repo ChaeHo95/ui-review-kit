@@ -90,10 +90,10 @@ inputs:
 outputs:
   status:
     description: Overall review status (pass, warn, fail, or error).
-    value: ${{ steps.run-review.outputs.status }}
+    value: ${{ steps.run-review.outputs.status || 'error' }}
   exit-code:
     description: Original exit code returned by ui-review-kit (0, 1, or 2).
-    value: ${{ steps.run-review.outputs.exit-code }}
+    value: ${{ steps.run-review.outputs.exit-code || '2' }}
   report-html:
     description: Path to the generated report.html file.
     value: ${{ steps.run-review.outputs.report-html }}
@@ -115,16 +115,31 @@ runs:
         CLI_PATH: ${{ inputs.cli-path }}
       run: |
         set -euo pipefail
-        # The project can have another Playwright version, which installs another browser build.
-        PLAYWRIGHT=(npx --yes --package "ui-review-kit@${URK_VERSION}" playwright)
-        if [ -n "$CLI_PATH" ]; then
-          PLAYWRIGHT=(npx --yes playwright)
-        fi
+        INSTALL=(install chromium)
         if [ "$(uname -s)" = "Linux" ]; then
-          "${PLAYWRIGHT[@]}" install --with-deps chromium
-        else
-          "${PLAYWRIGHT[@]}" install chromium
+          INSTALL=(install --with-deps chromium)
         fi
+        if [ -n "$CLI_PATH" ]; then
+          npx --yes playwright "${INSTALL[@]}"
+          exit
+        fi
+        # Every Playwright version needs its own browser build, and the project can have another
+        # version than the CLI. npx puts the folder of the CLI command on the PATH, in the project
+        # or in its cache, and the CLI package next to it leads to its Playwright.
+        npx --yes --package "ui-review-kit@${URK_VERSION}" node -e '
+          const { spawnSync } = require("node:child_process");
+          const { existsSync, realpathSync } = require("node:fs");
+          const { createRequire } = require("node:module");
+          const path = require("node:path");
+          const cli = process.env.PATH.split(path.delimiter)
+            .map((folder) => path.join(folder, "..", "ui-review-kit", "package.json"))
+            .find((file) => existsSync(file));
+          const load = createRequire(realpathSync(cli));
+          const file = load.resolve("playwright/package.json");
+          const command = path.join(path.dirname(file), load(file).bin.playwright);
+          const args = [command, ...process.argv.slice(1)];
+          process.exit(spawnSync(process.execPath, args, { stdio: "inherit" }).status ?? 1);
+        ' "${INSTALL[@]}"
 
     - name: Run ui-review-kit
       id: run-review

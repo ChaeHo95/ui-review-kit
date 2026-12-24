@@ -903,6 +903,20 @@ describe('MCP server tools', () => {
       expect(traversalPayload.code).toBe('INVALID_ARGS');
       expect(traversalPayload.hint.length).toBeGreaterThan(0);
 
+      const fullAddress = await client.callTool({
+        name: 'get_visual_diff',
+        arguments: {
+          route: 'http://127.0.0.1:4173/',
+          viewport: 'desktop',
+          kind: 'inspect',
+          out: 'out',
+        },
+      });
+      expect(JSON.parse((fullAddress.content as Array<{ text: string }>)[0]!.text)).toMatchObject({
+        code: 'INVALID_ARGS',
+        message: '"route": Use a path such as "/pricing", not a full address.',
+      });
+
       const traversalViewport = await client.callTool({
         name: 'get_visual_diff',
         arguments: { route: '/', viewport: '../secret', kind: 'inspect', out: 'out' },

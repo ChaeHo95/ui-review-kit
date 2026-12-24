@@ -177,9 +177,12 @@ export function normalizeRoute(route: string): string {
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 }
 
-/** The path of a target without its last slash, such as "/pr-1" for a preview in that folder. */
+/** The end of a path that names the file of a page, such as "/index.html". */
+const PAGE_FILE = /\/[^/]+\.(?:x?html?|php|aspx?|jsp)$/i;
+
+/** The folder that the routes of a target are in, such as "/pr-1" for "/pr-1/index.html". */
 export function targetFolder(targetUrl: string): string {
-  return new URL(targetUrl).pathname.replace(/\/+$/, '');
+  return new URL(targetUrl).pathname.replace(PAGE_FILE, '').replace(/\/+$/, '');
 }
 
 function isInFolder(pathname: string, folder: string): boolean {

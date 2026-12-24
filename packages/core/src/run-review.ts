@@ -117,7 +117,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
       // A page is only compared with itself on request. Otherwise the check could not fail.
       if (routeBaseUrl === routeHeadUrl && validatedBaseUrl !== validatedHeadUrl)
         throw new Error(
-          `Base and head open the same page for the route "${route}". The query and fragment of a target URL count only when no route is listed.`,
+          `Base and head open the same page for the route "${route}". A route keeps only the host and the path of a target URL, so both targets need a different host, port or path.`,
         );
       for (const viewport of viewports) {
         tasks.push({ route, viewport, routeBaseUrl, routeHeadUrl });

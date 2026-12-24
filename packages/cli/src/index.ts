@@ -328,6 +328,10 @@ async function runCommand(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
     return 0;
   }
 
+  if ('notice' in parsed && parsed.notice) {
+    io.stderr(parsed.notice);
+  }
+
   const cwd = io.env?.cwd ?? process.cwd();
 
   if (parsed.kind === 'mcp') {

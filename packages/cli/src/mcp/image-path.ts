@@ -8,7 +8,6 @@ import {
   statSync,
 } from 'node:fs';
 import path from 'node:path';
-import { normalizeRoute } from '@ui-review-kit/core';
 import { z } from 'zod';
 import { CliUsageError } from '../cli-args/types.js';
 import {
@@ -17,6 +16,7 @@ import {
   buildHashedCheckImageSlug,
   buildPrimaryCheckImageSlug,
 } from '../write-images.js';
+import { parseMcpPath } from './inputs.js';
 
 export type StoredImageKind = 'inspect' | 'audit' | 'base' | 'head' | 'diff';
 
@@ -105,7 +105,7 @@ export function resolveVisualDiffImagePath(options: {
     );
   }
 
-  const normalizedRoute = normalizeRoute(route);
+  const normalizedRoute = parseMcpPath(route, 'route');
   const imagesDir = path.resolve(cwd, outDir, 'images');
 
   if (!existsSync(imagesDir)) {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   MissingChromiumError,
+  parseViewportSpec,
   runReview,
   ScenarioStepError,
   StorageStateError,
@@ -34,22 +35,60 @@ const role = z.strictObject({
     .regex(/^[a-z][a-z0-9_-]{0,47}$/)
     .refine((value) => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(value)),
   storageState: z.string().trim().min(1).optional(),
+  // The status after redirects, so a 3xx value can never match.
+  expectedStatus: z
+    .number()
+    .int()
+    .refine((value) => (value >= 200 && value < 300) || (value >= 400 && value < 600))
+    .optional(),
   steps: z.array(step).max(20).default([]),
 });
-const scenario = z.strictObject({
+const route = z.string().regex(/^\/(?!\/)[^,\\\s]*$/);
+const unique = (list: string[]) => new Set(list).size === list.length;
+const viewportName = (value: string) => {
+  try {
+    return parseViewportSpec(value).name;
+  } catch {
+    return undefined;
+  }
+};
+const scenarioFields = z.strictObject({
   base: url,
   head: url,
-  route: z
-    .string()
-    .regex(/^\/(?!\/)[^,\\\s]*$/)
-    .default('/'),
-  viewport: z.enum(['desktop', 'mobile']).default('desktop'),
+  route: route.optional(),
+  routes: z.array(route).min(1).max(20).refine(unique).optional(),
+  viewport: z.enum(['desktop', 'mobile']).optional(),
+  // Two sizes with one name would share an image file, so the names must differ.
+  viewports: z
+    .array(z.string())
+    .min(1)
+    .max(10)
+    .refine((list) => {
+      const names = list.map(viewportName);
+      return names.every((name) => name !== undefined) && unique(names as string[]);
+    })
+    .optional(),
   roles: z
     .array(role)
     .min(1)
     .max(20)
-    .refine((list) => new Set(list.map((r) => r.name)).size === list.length),
+    .refine((list) => unique(list.map((r) => r.name))),
 });
+const scenario = scenarioFields
+  .refine((plan) => !(plan.route && plan.routes) && !(plan.viewport && plan.viewports))
+  .transform(({ route, routes, viewport, viewports, ...plan }) => ({
+    ...plan,
+    routes: routes ?? [route ?? '/'],
+    viewports: viewports ?? [viewport ?? 'desktop'],
+  }));
+
+type StatusMismatch = {
+  route: string;
+  viewport: string;
+  side: 'base' | 'head';
+  expected: number;
+  actual: number | null;
+};
 
 // Reads the flag pairs after `scenario FILE`. Each flag may appear once.
 function readFlags(argv: string[]): Map<string, string> | undefined {
@@ -103,7 +142,8 @@ export async function runScenario(
     let message = '';
     let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
-    const code = await execute(
+    const statusMismatches: StatusMismatch[] = [];
+    const reviewCode = await execute(
       [
         '--no-config',
         '--base',
@@ -111,9 +151,12 @@ export async function runScenario(
         '--head',
         plan.head,
         '--routes',
-        plan.route,
+        plan.routes.join(','),
         '--viewports',
-        plan.viewport,
+        plan.viewports.join(','),
+        // Steps can change data that another check of the same account reads.
+        '--concurrency',
+        '1',
         '--fail-on',
         'visual',
         '--no-open',
@@ -133,7 +176,20 @@ export async function runScenario(
         stderr: () => {},
         runReviewFn: async (options) => {
           try {
-            const report = await (io.runReviewFn ?? runReview)({ ...options, steps: role.steps });
+            const report = await (io.runReviewFn ?? runReview)({
+              ...options,
+              steps: role.steps,
+              ...(role.expectedStatus !== undefined ? { expectedStatus: role.expectedStatus } : {}),
+            });
+            for (const { route, viewport, documentStatus } of report.results) {
+              if (!documentStatus) continue;
+              const { expected } = documentStatus;
+              for (const side of ['base', 'head'] as const) {
+                const actual = documentStatus[side];
+                if (actual !== expected)
+                  statusMismatches.push({ route, viewport, side, expected, actual });
+              }
+            }
             // The screen is confirmed when a visible step follows the last step that acts.
             const isState = (item: (typeof role.steps)[number]) =>
               item.action === 'visible' || item.action === 'hidden';
@@ -161,6 +217,8 @@ export async function runScenario(
         },
       },
     );
+    // An unexpected status fails the role even when both builds look the same.
+    const code = reviewCode === 0 && statusMismatches.length > 0 ? 1 : reviewCode;
     results.push({
       role: role.name,
       ...(code === 2 && failure
@@ -179,7 +237,15 @@ export async function runScenario(
           }
         : {}),
       exitCode: code,
-      ...(code === 2 ? { error: roleError } : { review: JSON.parse(message) }),
+      ...(code !== 2 && statusMismatches.length > 0 ? { statusMismatches } : {}),
+      ...(code === 2
+        ? { error: roleError }
+        : {
+            review: {
+              ...JSON.parse(message),
+              ...(statusMismatches.length > 0 ? { ok: false, exitCode: 1 } : {}),
+            },
+          }),
     });
     if (code === 2) exitCode = 2;
     else if (code === 1 && exitCode === 0) exitCode = 1;

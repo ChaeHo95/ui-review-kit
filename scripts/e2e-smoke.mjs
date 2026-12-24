@@ -688,6 +688,17 @@ try {
     assert.ok(audit.nextSteps.length);
     for (const file of [audit.reportHtmlPath, audit.reportJsonPath, audit.checks[0].screenshotPath])
       assert.ok(existsSync(file), file);
+    assert.match(audit.nextSteps.join(' '), /get_visual_diff with kind "audit"/);
+    const auditImage = await mcpClient.callTool({
+      name: 'get_visual_diff',
+      arguments: { out: audit.out, route: '/pricing', viewport: 'mobile', kind: 'audit' },
+    });
+    assert.ok(!auditImage.isError, JSON.stringify(auditImage.content.at(-1)));
+    assert.ok(
+      Buffer.from(auditImage.content[0].data, 'base64').equals(
+        readFileSync(audit.checks[0].screenshotPath),
+      ),
+    );
     const auditDown = await mcpClient.callTool({
       name: 'audit_url',
       arguments: { url: unreachableUrl, out: mcpAuditOut },

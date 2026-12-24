@@ -58,12 +58,11 @@ export function registerRunScenario(server: McpServer, context: McpToolContext):
           },
           runCli,
         );
-        if (outcome === undefined)
+        if (!outcome.ok)
           return toMcpFailure({
             code: 'INVALID_ARGS',
-            message:
-              'The scenario plan is missing, is not valid JSON or does not match the format.',
-            hint: 'Check the plan path, its fields and that role names are unique. The format is in docs/auth.md.',
+            message: outcome.failure.message,
+            hint: outcome.failure.hint,
           });
         const payload = {
           ok: outcome.exitCode === 0,

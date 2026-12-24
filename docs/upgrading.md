@@ -8,6 +8,10 @@ A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `
 
 The stdio MCP server has two new tools, so a client now lists six. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
 
+A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](auth.md#compare-roles-and-interactions). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.
+
+`get_visual_diff` accepts `kind: "audit"` and returns a screenshot of `audit_url` or the `audit` command. It needs `images/audit-index.json`, which an audit from this version writes, so run an older audit again.
+
 ## Upgrade to 0.10.3
 
 Run `pnpm add -D ui-review-kit@0.10.3` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. This patch keeps every contract of 0.10.2: the exit codes, report schema `0.1`, all MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.

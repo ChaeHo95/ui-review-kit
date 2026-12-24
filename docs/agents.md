@@ -194,16 +194,16 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
 }
 ```
 
-| Tool              | When to call it                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| `inspect_url`     | Check one `url` and read the screenshot paths.                                                     |
-| `compare_urls`    | Compare `baseUrl` with `headUrl` and save both reports.                                            |
-| `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                  |
-| `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check. |
-| `audit_url`       | Check accessibility and design on one `url`. Open the returned `screenshotPath` files directly.    |
-| `run_scenario`    | Compare roles after ordered steps from a saved `plan` file.                                        |
+| Tool              | When to call it                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `inspect_url`     | Check one `url` and read the screenshot paths.                                                         |
+| `compare_urls`    | Compare `baseUrl` with `headUrl` and save both reports.                                                |
+| `compare_git_ref` | Run `serveCmd` in two checkouts. The default `baseRef` is `main`.                                      |
+| `get_visual_diff` | Fetch one saved PNG as an image block. Use the same `out`, `route` and viewport name as the check.     |
+| `audit_url`       | Check accessibility and design on one `url`. See a capture with `get_visual_diff` and `kind: "audit"`. |
+| `run_scenario`    | Compare roles after ordered steps from a saved `plan` file.                                            |
 
-For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay` and `inspect`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels, a box around each region and an amber wash over a size change on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
+For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/pricing","viewport":"mobile","kind":"diff","out":".ui-review-kit"}`. The other image kinds are `base`, `head`, `overlay`, `inspect` and `audit`. For `audit`, set `route` to the path and query of the audited `url`, for example `/pricing?plan=pro`. The `diff` image is a transparent mask, so prefer `overlay` to see where the change is: it draws the changed pixels, a box around each region and an amber wash over a size change on a faded head screenshot. Add `"region":0` to crop any comparison image to one changed region at full resolution, or `"region":"size"` to crop to the area that only one screenshot covers after the page grew or shrank. The response metadata lists the regions and that area. For `tablet:768x1024`, request `tablet`. The check tools return JSON text without embedded screenshots. Keep the JSON indexes in the images directory with the PNGs. Each index maps the latest run of its kind to its image files.
 
 `audit_url` takes one final `url` and follows the [page review guide](audit.md). `failOn: "accessibility"` sets `ok` to false for a confirmed violation. `run_scenario` takes the path of a [scenario plan](auth.md#compare-roles-and-interactions) and returns one entry per role. Use the `out` of that role with `get_visual_diff`. An exit code of 2 in the result means that at least one role was not verified, while the other roles keep their evidence. Neither tool reads `ui-review-kit.config.json`.
 

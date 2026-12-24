@@ -12,12 +12,13 @@ import { normalizeRoute } from '@ui-review-kit/core';
 import { z } from 'zod';
 import { CliUsageError } from '../cli-args/types.js';
 import {
+  AUDIT_INDEX,
   imageKey,
   buildHashedCheckImageSlug,
   buildPrimaryCheckImageSlug,
 } from '../write-images.js';
 
-export type StoredImageKind = 'inspect' | 'base' | 'head' | 'diff';
+export type StoredImageKind = 'inspect' | 'audit' | 'base' | 'head' | 'diff';
 
 const VALID_VIEWPORT_SLUG = /^[a-zA-Z0-9_-]+$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -92,22 +93,30 @@ export function resolveVisualDiffImagePath(options: {
 
   if (!existsSync(imagesDir)) {
     throw new CliUsageError(
-      `Images directory not found at "${imagesDir}". Run inspect_url or compare_urls first.`,
+      `Images directory not found at "${imagesDir}". Run ${kind === 'audit' ? 'audit_url' : 'inspect_url or compare_urls'} first.`,
     );
   }
 
   const realImagesDir = realpathSync(imagesDir);
   const primarySlug = buildPrimaryCheckImageSlug(normalizedRoute, trimmedViewport);
   const hashedSlug = buildHashedCheckImageSlug(normalizedRoute, trimmedViewport);
-  const indexPath = path.join(realImagesDir, kind === 'inspect' ? 'inspect.json' : 'compare.json');
+  const indexName =
+    kind === 'audit' ? AUDIT_INDEX : kind === 'inspect' ? 'inspect.json' : 'compare.json';
+  const indexPath = path.join(realImagesDir, indexName);
   const indexed = existsSync(indexPath);
   const slug = indexed
     ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(indexPath, 'utf8')))[
         imageKey(normalizedRoute, trimmedViewport)
       ]
     : undefined;
+  // The names of audit screenshots are numbers, so only the index can link one to a route.
+  if (kind === 'audit' && !indexed) {
+    throw new CliUsageError(
+      `No audit screenshot index in "${imagesDir}". Run audit_url again with this out directory.`,
+    );
+  }
   const candidateNames = slug
-    ? [slug + '-' + kind + '.png']
+    ? [kind === 'audit' ? `${slug}.png` : `${slug}-${kind}.png`]
     : [`${hashedSlug}-${kind}.png`, `${primarySlug}-${kind}.png`];
 
   for (const fileName of candidateNames) {

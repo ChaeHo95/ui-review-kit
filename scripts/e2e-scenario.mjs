@@ -203,7 +203,29 @@ test('applies role state and steps independently to both sides of a comparison',
       { viewports: ['wide'] },
       { viewports: ['tablet:768x1024', 'tablet:800x900'] },
     ])
-      assert.match((await run([guest], 2, invalid)).error, /valid scenario/);
+      assert.match((await run([guest], 2, invalid)).error, /does not match the format/);
+  }
+  if (!process.argv[2] || process.argv.includes('plan-errors')) {
+    const secret = [{ action: 'fill', selector: '#a', value: 'private-fixture', extra: 1 }];
+    const { error } = await run([guest, { name: 'member', expectedStatus: 302, steps: secret }], 2);
+    assert.match(
+      error,
+      /roles\[1\]\.expectedStatus: .*roles\[1\]\.steps\[0\]: has an unknown field/,
+    );
+    const raw = async (name) =>
+      JSON.parse(
+        (
+          await promisify(execFile)(process.execPath, [cli, 'scenario', name, '--out', 'runs'], {
+            cwd,
+          }).catch((e) => e)
+        ).stdout,
+      );
+    writeFileSync(path.join(cwd, 'cut.json'), '{\n  "value": private-fixture');
+    const cut = await raw('cut.json');
+    assert.equal(cut.exitCode, 2);
+    assert.match(cut.error, /not valid JSON/);
+    assert.doesNotMatch(cut.error, /private-fixture|cut\.json/);
+    assert.match((await raw('absent.json')).error, /does not exist/);
   }
   if (!process.argv[2] || process.argv.includes('expected-status')) {
     const steps = [{ action: 'visible', selector: '#notice' }];

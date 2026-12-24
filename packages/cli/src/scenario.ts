@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { z } from 'zod';
 import {
   MissingChromiumError,
-  parseViewportSpec,
   runReview,
   ScenarioStepError,
   StorageStateError,
@@ -12,76 +9,9 @@ import { storageStateAdvice } from './audit.js';
 import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
 import { CliUsageError, parseColorScheme } from './parse-args.js';
+import { loadScenarioPlan, type ScenarioPlan, type ScenarioPlanFailure } from './scenario-plan.js';
 
-const url = z.url({ protocol: /^https?$/ }).refine((value) => {
-  const u = new URL(value);
-  return !u.username && !u.password;
-});
-const selector = z.string().trim().min(1).max(512);
-// `visible` and `hidden` assert a state. The other steps act on the page before capture.
-const step = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.enum(['click', 'visible', 'hidden', 'hover']), selector }),
-  z.strictObject({ action: z.literal('fill'), selector, value: z.string().max(512) }),
-  z.strictObject({
-    action: z.literal('press'),
-    // A key name such as Escape, Tab or Enter, with optional modifiers such as Shift+Tab.
-    key: z.string().regex(/^(?:(?:Shift|Control|Alt|Meta)\+)*[A-Za-z0-9]{1,16}$/),
-    selector: selector.optional(),
-  }),
-]);
-const role = z.strictObject({
-  name: z
-    .string()
-    .regex(/^[a-z][a-z0-9_-]{0,47}$/)
-    .refine((value) => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(value)),
-  storageState: z.string().trim().min(1).optional(),
-  // The status after redirects, so a 3xx value can never match.
-  expectedStatus: z
-    .number()
-    .int()
-    .refine((value) => (value >= 200 && value < 300) || (value >= 400 && value < 600))
-    .optional(),
-  steps: z.array(step).max(20).default([]),
-});
-const route = z.string().regex(/^\/(?!\/)[^,\\\s]*$/);
-const unique = (list: string[]) => new Set(list).size === list.length;
-const viewportName = (value: string) => {
-  try {
-    return parseViewportSpec(value).name;
-  } catch {
-    return undefined;
-  }
-};
-const scenarioFields = z.strictObject({
-  base: url,
-  head: url,
-  route: route.optional(),
-  routes: z.array(route).min(1).max(20).refine(unique).optional(),
-  viewport: z.enum(['desktop', 'mobile']).optional(),
-  // Two sizes with one name would share an image file, so the names must differ.
-  viewports: z
-    .array(z.string())
-    .min(1)
-    .max(10)
-    .refine((list) => {
-      const names = list.map(viewportName);
-      return names.every((name) => name !== undefined) && unique(names as string[]);
-    })
-    .optional(),
-  roles: z
-    .array(role)
-    .min(1)
-    .max(20)
-    .refine((list) => unique(list.map((r) => r.name))),
-});
-const scenario = scenarioFields
-  .refine((plan) => !(plan.route && plan.routes) && !(plan.viewport && plan.viewports))
-  .transform(({ route, routes, viewport, viewports, ...plan }) => ({
-    ...plan,
-    routes: routes ?? [route ?? '/'],
-    viewports: viewports ?? [viewport ?? 'desktop'],
-  }));
-
+type ScenarioStep = ScenarioPlan['roles'][number]['steps'][number];
 type StatusMismatch = {
   route: string;
   viewport: string;
@@ -112,22 +42,20 @@ export type ScenarioResult = {
   review?: unknown;
 };
 
-/**
- * Runs a plan for the CLI and for `run_scenario`. Both paths are absolute. Returns undefined when
- * the plan cannot be read or does not match the format.
- */
+export type ScenarioOutcome =
+  | { ok: true; exitCode: 0 | 1 | 2; results: ScenarioResult[] }
+  | { ok: false; failure: ScenarioPlanFailure };
+
+/** Runs a plan for the CLI and for `run_scenario`. Both paths are absolute. */
 export async function executeScenario(
   options: { planPath: string; outDir: string; colorScheme?: 'light' | 'dark' },
   io: CliIo,
   execute: typeof runCli,
-): Promise<{ exitCode: 0 | 1 | 2; results: ScenarioResult[] } | undefined> {
+): Promise<ScenarioOutcome> {
   const { planPath: file, outDir, colorScheme } = options;
-  let plan;
-  try {
-    plan = scenario.parse(JSON.parse(readFileSync(file, 'utf8')));
-  } catch {
-    return undefined;
-  }
+  const loaded = loadScenarioPlan(file);
+  if (!loaded.ok) return loaded;
+  const { plan } = loaded;
   const results: ScenarioResult[] = [];
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {
@@ -184,13 +112,10 @@ export async function executeScenario(
               }
             }
             // The screen is confirmed when a visible step follows the last step that acts.
-            const isState = (item: (typeof role.steps)[number]) =>
+            const isState = (item: ScenarioStep) =>
               item.action === 'visible' || item.action === 'hidden';
             let lastAction = role.steps.length - 1;
-            while (
-              lastAction >= 0 &&
-              isState(role.steps[lastAction] as (typeof role.steps)[number])
-            )
+            while (lastAction >= 0 && isState(role.steps[lastAction] as ScenarioStep))
               lastAction -= 1;
             if (!role.steps.slice(lastAction + 1).some((item) => item.action === 'visible')) {
               for (const result of report.results) {
@@ -243,7 +168,7 @@ export async function executeScenario(
     if (code === 2) exitCode = 2;
     else if (code === 1 && exitCode === 0) exitCode = 1;
   }
-  return { exitCode, results };
+  return { ok: true, exitCode, results };
 }
 
 export async function runScenario(
@@ -256,11 +181,10 @@ export async function runScenario(
     io.stdout(JSON.stringify({ exitCode: 2, error }));
     return 2 as const;
   };
-  const invalid = () =>
-    fail('Use scenario FILE --out DIR with a valid scenario and unique role names.');
   const flags = readFlags(argv);
   const outDir = flags?.get('--out');
-  if (!argv[1] || !flags || !outDir?.trim()) return invalid();
+  if (!argv[1] || !flags || !outDir?.trim())
+    return fail('Use scenario FILE --out DIR, with --color-scheme light or dark if you need it.');
   let colorScheme: 'light' | 'dark' | undefined;
   try {
     const flag = flags.get('--color-scheme');
@@ -280,7 +204,8 @@ export async function runScenario(
     io,
     execute,
   );
-  if (!outcome) return invalid();
-  io.stdout(JSON.stringify(outcome));
-  return outcome.exitCode;
+  if (!outcome.ok) return fail(`${outcome.failure.message} ${outcome.failure.hint}`);
+  const { exitCode, results } = outcome;
+  io.stdout(JSON.stringify({ exitCode, results }));
+  return exitCode;
 }

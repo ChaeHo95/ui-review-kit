@@ -50,7 +50,7 @@ The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when 
 
 ### Faint color changes
 
-A page background from `#ffffff` to `#f3f4f6` or a border that moves by one step of a palette changes many pixels by too little for the threshold. The comparison counts such a change when at least 100 pixels turn from the same color into the same other color, each next to another pixel of that change. A photo that was saved again and text that moved by part of a pixel do not qualify, because their differences spread over many colors. The two colors must differ by more than `0.01` on the scale that Pixelmatch uses, and by at least three of 255 levels in one channel, so rounding does not count.
+A page background from `#ffffff` to `#f3f4f6` or a border that moves by one step of a palette changes many pixels by too little for the threshold. The comparison counts such a change when at least 100 pixels turn from the same color into the same other color, each next to another pixel of that change. A photo that was saved again does not qualify. Some of its color pairs repeat as well, but most of the differences around them do not. The two colors must differ by more than `0.01` on the scale that Pixelmatch uses, and by at least three of 255 levels in one channel, so rounding does not count. The soft edges of a recolored letter and the parts of a gradient where no color repeats count together with the area next to them.
 
 `visual.colorChanges` lists up to five of these changes for weak and strong colors alike, largest first:
 
@@ -58,7 +58,7 @@ A page background from `#ffffff` to `#f3f4f6` or a border that moves by one step
 [{ "base": "#2563eb", "head": "#1d4ed8", "pixels": 27982 }]
 ```
 
-Search the styles for the `head` color to find the edit. Content that only moved is not listed, because its colors swap in both directions. When pixels differ but none of them counts, `visual.summary` says so and gives their number.
+Search the styles for the `head` color to find the edit. Content that only moved is not listed, because its colors swap in both directions or go on next to the change. Where moved content is the largest change, the list names recolored areas such as a button, and leaves out lines and text, because the edges of moved letters look the same. When pixels differ but none of them counts, `visual.summary` says so and gives their number.
 
 A small change can still stay below the limits, such as an icon of 16 pixels or the radius of a corner. Lower `--visual-min-region-pixels` to catch smaller regions. A value of 0 turns the region rule and this rule off.
 

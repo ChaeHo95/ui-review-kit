@@ -95,7 +95,7 @@ export function formatHelp(): string {
     '  --mask <selectors>       Comma-separated CSS selectors to mask during screenshot capture',
     '  --storage-state <path>   Path to Playwright storageState JSON file for authenticated pages',
     '  --header <Name:Value>    Extra HTTP header sent on every request (repeatable)',
-    '  --concurrency <n>        Max concurrent route/viewport checks (default: 2)',
+    '  --concurrency <n>        Max concurrent route/viewport checks (default: 2). A comparison\n                           loads base and head together. Use 1 for one page at a time.',
     '  --visual-min-region-pixels <n>  Pixels at which one dense changed region or one repeated\n                           faint color change counts as a visual change (default: 100,\n                           0 = diff ratio only; compare only)',
     '  --open                   Open report.html in the default browser',
     '  --no-open                Do not open report.html automatically',

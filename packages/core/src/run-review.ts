@@ -45,6 +45,7 @@ export type RunReviewOptions = {
   colorScheme?: 'light' | 'dark';
   storageState?: string;
   headers?: Record<string, string>;
+  /** Checks that run at once. Each loads base and head together, except when this is 1. */
   concurrency?: number;
   crawl?: boolean;
   maxRoutes?: number;
@@ -72,6 +73,9 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
   const visualMinRegionPixels = options.visualMinRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
+  // Both sides load together, so content that depends on the time is in the same state. Steps can
+  // change data that both sides share, and a concurrency of 1 asks for one page at a time.
+  const oneSideAtATime = concurrency === 1 || Boolean(options.steps?.length);
 
   const collectOptions: CollectPageOptions = {
     ...(options.steps?.length ? { steps: options.steps } : {}),
@@ -111,24 +115,21 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     }
 
     results = await mapWithConcurrency(tasks, concurrency, async (task) => {
-      const baseSnapshot = await collectPageSnapshot(
-        browser,
-        task.routeBaseUrl,
-        task.viewport,
-        timeoutMs,
-        collectOptions.steps
-          ? { ...collectOptions, side: 'base', route: task.route }
-          : collectOptions,
-      );
-      const headSnapshot = await collectPageSnapshot(
-        browser,
-        task.routeHeadUrl,
-        task.viewport,
-        timeoutMs,
-        collectOptions.steps
-          ? { ...collectOptions, side: 'head', route: task.route }
-          : collectOptions,
-      );
+      const collectSide = (side: 'base' | 'head', url: string) =>
+        collectPageSnapshot(
+          browser,
+          url,
+          task.viewport,
+          timeoutMs,
+          collectOptions.steps ? { ...collectOptions, side, route: task.route } : collectOptions,
+        );
+      const base = collectSide('base', task.routeBaseUrl);
+      if (oneSideAtATime) await base;
+      const head = collectSide('head', task.routeHeadUrl);
+      // Both sides end before an error is reported, and an error of the base side comes first.
+      await Promise.allSettled([base, head]);
+      const baseSnapshot = await base;
+      const headSnapshot = await head;
 
       // A mask that exists on only one side still hides that area on both sides of the diff.
       const screenshots = compareScreenshots(baseSnapshot.screenshot, headSnapshot.screenshot, {

@@ -119,7 +119,9 @@ export const compareUrlsInputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('Maximum concurrent route/viewport checks (default: 2).'),
+    .describe(
+      'Maximum concurrent route/viewport checks (default: 2). Each check loads base and head together. Use 1 to load one page at a time.',
+    ),
   visualMinRegionPixels: z
     .number()
     .int()
@@ -222,7 +224,9 @@ export const compareGitRefInputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('Maximum concurrent route/viewport checks (default: 2).'),
+    .describe(
+      'Maximum concurrent route/viewport checks (default: 2). Each check loads base and head together. Use 1 to load one page at a time.',
+    ),
   visualMinRegionPixels: z
     .number()
     .int()

@@ -82,7 +82,7 @@ Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison.
 | `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                                 |
 | `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                               |
 | `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`. The `audit` command accepts it too.              |
-| `--concurrency`                         | Run up to two route and viewport checks at once by default. Reduce this to 1 for large pages.                                                               |
+| `--concurrency`                         | Run up to two route and viewport checks at once by default. A comparison loads base and head together. Use 1 to load one page at a time.                    |
 | `--visual-min-region-pixels`            | Set the size at which one dense changed region or one faint color change counts. The default is 100. Use 0 to count by `diffRatio` alone. Comparisons only. |
 | `--timeout`                             | Allow 15000 ms per navigation and per screenshot by default.                                                                                                |
 | `--out`, `--markdown-out`               | Set the output directory and optional Markdown file. The default directory is `.ui-review-kit`.                                                             |

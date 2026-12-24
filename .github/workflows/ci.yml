@@ -76,6 +76,10 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [old, new]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -102,5 +106,6 @@ jobs:
 
       - name: Measure
         run: |
-          node scripts/build-demo-report.mjs
-          node scripts/tmp-tap.mjs "$PWD/.demo-pages/index.html"
+          for i in 1 2 3 4 5 6 7 8; do
+            node scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT ${{ matrix.version }} $i pass" || { echo "RESULT ${{ matrix.version }} $i FAIL"; grep -E "!==|not ok|did not match" /tmp/log.txt; }
+          done

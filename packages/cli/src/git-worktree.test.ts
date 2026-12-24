@@ -4,17 +4,21 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerStartError, withGitWorktreeServers } from './git-worktree.js';
 import { classifyCliError } from './json-output.js';
 
 const tempDirs: string[] = [];
+const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 
 function gitEnv(): NodeJS.ProcessEnv {
   const { GIT_DIR: _dir, GIT_INDEX_FILE: _index, ...env } = process.env;
@@ -81,6 +85,7 @@ function countWorktrees(repoDir: string): number {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -144,28 +149,23 @@ describe('git worktree local auto-compare runner', () => {
 
     // Git exports both variables to a pre-push or pre-commit hook of a linked worktree.
     const gitDir = runGit(['rev-parse', '--absolute-git-dir'], linked);
-    process.env.GIT_DIR = gitDir;
-    process.env.GIT_INDEX_FILE = path.join(gitDir, 'index');
-    try {
-      const pages = await withGitWorktreeServers(
-        {
-          cwd: path.join(linked, 'app'),
-          baseRef: 'main',
-          baseSetupCmd: 'git rm -q --cached server.mjs',
-          serveCmd: `"${process.execPath}" server.mjs {port}`,
-          readyTimeoutMs: 10000,
-        },
-        ({ baseUrl, headUrl }) =>
-          Promise.all([baseUrl, headUrl].map(async (url) => (await fetch(`${url}/`)).text())),
-      );
-      expect(pages).toEqual(['<h1>App Base</h1>', '<h1>App Head</h1>']);
-      // The setup command changed the index of the temporary worktree, not the one of the project.
-      expect(runGit(['status', '--porcelain'], linked)).toBe('M app/index.html');
-      expect(countWorktrees(repoDir)).toBe(2);
-    } finally {
-      delete process.env.GIT_DIR;
-      delete process.env.GIT_INDEX_FILE;
-    }
+    vi.stubEnv('GIT_DIR', gitDir);
+    vi.stubEnv('GIT_INDEX_FILE', path.join(gitDir, 'index'));
+    const pages = await withGitWorktreeServers(
+      {
+        cwd: path.join(linked, 'app'),
+        baseRef: 'main',
+        baseSetupCmd: 'git rm -q --cached server.mjs',
+        serveCmd: `"${process.execPath}" server.mjs {port}`,
+        readyTimeoutMs: 10000,
+      },
+      ({ baseUrl, headUrl }) =>
+        Promise.all([baseUrl, headUrl].map(async (url) => (await fetch(`${url}/`)).text())),
+    );
+    expect(pages).toEqual(['<h1>App Base</h1>', '<h1>App Head</h1>']);
+    // The setup command changed the index of the temporary worktree, not the one of the project.
+    expect(runGit(['status', '--porcelain'], linked)).toBe('M app/index.html');
+    expect(countWorktrees(repoDir)).toBe(2);
   });
 
   it('cleans up servers and worktree even when the comparison callback throws', async () => {
@@ -206,7 +206,10 @@ describe('git worktree local auto-compare runner', () => {
     runGit(['add', subdir], root);
     runGit(['commit', '-m', 'add package'], root);
     runGit(['checkout', '--detach', 'HEAD'], root);
-    for (const dir of [root, cwd]) mkdirSync(path.join(dir, 'node_modules'));
+    for (const dir of [root, cwd]) {
+      mkdirSync(path.join(dir, 'node_modules/dep'), { recursive: true });
+      writeFileSync(path.join(dir, 'node_modules/dep/index.js'), 'installed');
+    }
     writeFileSync(path.join(cwd, 'index.html'), 'package head');
     await withGitWorktreeServers(
       {
@@ -217,21 +220,91 @@ describe('git worktree local auto-compare runner', () => {
       },
       async ({ worktreeDir, baseUrl, headUrl }) => {
         for (const relative of ['node_modules', path.join(subdir, 'node_modules')]) {
-          expect(realpathSync.native(path.join(worktreeDir, relative))).toBe(
-            realpathSync.native(path.join(root, relative)),
+          expect(readFileSync(path.join(worktreeDir, relative, 'dep/index.js'), 'utf8')).toBe(
+            'installed',
           );
+          // What the base server adds to its folder must not reach the project.
+          mkdirSync(path.join(worktreeDir, relative, '.vite'));
         }
         expect(await (await fetch(baseUrl)).text()).toBe('package base');
         expect(await (await fetch(headUrl)).text()).toBe('package head');
       },
     );
     expect(countWorktrees(root)).toBe(1);
-    expect(existsSync(path.join(cwd, 'node_modules'))).toBe(true);
+    for (const dir of [root, cwd]) {
+      expect(readdirSync(path.join(dir, 'node_modules'))).toEqual(['dep']);
+      expect(existsSync(path.join(dir, 'node_modules/dep/index.js'))).toBe(true);
+    }
+  }, 20000);
+
+  it('serves the base version of a workspace package and names one without a build', async () => {
+    const root = createTempGitRepo();
+    const pack = (name: string, entry: string) => {
+      const dir = path.join(root, 'packages', name);
+      mkdirSync(path.join(dir, 'dist'), { recursive: true });
+      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ exports: entry }));
+      writeFileSync(path.join(dir, entry), `export default '${name} base'`);
+      mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+      symlinkSync(dir, path.join(root, 'node_modules/@acme', name), linkType);
+      return dir;
+    };
+    writeFileSync(path.join(root, '.gitignore'), 'node_modules\ndist\n');
+    const ui = pack('ui', './index.js');
+    const icons = pack('icons', './dist/index.js');
+    pack('unchanged', './dist/index.js');
+    writeFileSync(path.join(icons, 'source.ts'), 'base');
+    writeFileSync(
+      path.join(root, 'app.mjs'),
+      [
+        "import ui from '@acme/ui';",
+        "import icons from '@acme/icons';",
+        "import { createServer } from 'node:http';",
+        'const pnpm = process.env.pnpm_config_verify_deps_before_run;',
+        'createServer((req, res) => res.end(JSON.stringify([ui, icons, pnpm]))).listen(process.env.PORT);',
+      ].join('\n'),
+    );
+    runGit(['add', '.'], root);
+    runGit(['commit', '-m', 'packages'], root);
+    writeFileSync(path.join(ui, 'index.js'), "export default 'ui head'");
+    writeFileSync(path.join(icons, 'dist/index.js'), "export default 'icons head'");
+    writeFileSync(path.join(icons, 'new.ts'), 'untracked change');
+    vi.stubEnv('pnpm_config_verify_deps_before_run', undefined);
+
+    const pages = await withGitWorktreeServers(
+      { cwd: root, baseRef: 'HEAD', serveCmd: 'node app.mjs', readyTimeoutMs: 10000 },
+      async ({ baseUrl, headUrl, warnings }) => {
+        expect(warnings).toEqual([
+          'The base checkout has no build of packages/icons, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.',
+        ]);
+        return Promise.all([baseUrl, headUrl].map(async (url) => (await fetch(url)).json()));
+      },
+    );
+
+    // pnpm 11 and later would reinstall the packages of the project through the links of base.
+    expect(pages).toEqual([
+      ['ui base', 'icons head', 'false'],
+      ['ui head', 'icons head', null],
+    ]);
+  }, 20000);
+
+  it('does not run the checkout hooks of the project in the base worktree', async () => {
+    const root = createTempGitRepo();
+    writeFileSync(path.join(root, '.git/hooks/post-checkout'), '#!/bin/sh\nexit 3\n', {
+      mode: 0o755,
+    });
+    await withGitWorktreeServers(
+      { cwd: root, baseRef: 'main', serveCmd: 'node server.mjs', readyTimeoutMs: 10000 },
+      async ({ baseUrl }) => {
+        expect(await (await fetch(baseUrl)).text()).toContain('Base Version');
+      },
+    );
+    expect(countWorktrees(root)).toBe(1);
   }, 20000);
 
   it('removes the worktree and signal listeners after setup fails', async () => {
     const cwd = createTempGitRepo();
-    const listeners = () => [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];
+    const listeners = () =>
+      ['SIGINT', 'SIGTERM', 'SIGHUP', 'exit'].map((event) => process.listenerCount(event));
     const before = listeners();
     await expect(
       withGitWorktreeServers(
@@ -311,7 +384,28 @@ describe('git worktree local auto-compare runner', () => {
     expect(classifiedCrash.error.message).toContain('Cannot find module missing-dep');
     expect(classifiedCrash.error.hint).toContain('--base-setup-cmd');
     expect(countWorktrees(repoDir)).toBe(1);
-  });
+
+    // A development server can start and then answer every request with an error.
+    mkdirSync(path.join(repoDir, 'node_modules'));
+    const failing = [
+      "const base=!require('node:fs').readFileSync('index.html','utf8').includes('Head');",
+      "require('node:http').createServer((q,s)=>{s.statusCode=base?500:200;s.end()}).listen(process.env.PORT)",
+    ].join('');
+    const timeout = withGitWorktreeServers(
+      {
+        cwd: repoDir,
+        baseRef: 'main',
+        serveCmd: `"${process.execPath}" -e "${failing}"`,
+        readyTimeoutMs: 1500,
+      },
+      async () => undefined,
+    ).catch((error: unknown) => classifyCliError(error).error);
+    expect(await timeout).toMatchObject({
+      message: expect.stringContaining('The last answer was HTTP 500.'),
+      hint: expect.stringContaining('--base-setup-cmd'),
+    });
+    expect(countWorktrees(repoDir)).toBe(1);
+  }, 20000);
 });
 
 it('rejects a port conflict after the first readiness probe while the other server starts', async () => {

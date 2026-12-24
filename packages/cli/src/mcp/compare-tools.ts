@@ -10,7 +10,11 @@ import {
 } from '@ui-review-kit/core';
 import { CliUsageError } from '../cli-args/types.js';
 import type { FailOnMode } from '../config.js';
-import { DEFAULT_READY_PATH, DEFAULT_READY_TIMEOUT_MS } from '../git-worktree.js';
+import {
+  addCaptureWarnings,
+  DEFAULT_READY_PATH,
+  DEFAULT_READY_TIMEOUT_MS,
+} from '../git-worktree.js';
 import { buildAgentJsonSummary } from '../json-output.js';
 import { loadViewerTemplate, renderReportHtml } from '../render-html.js';
 import { writeReportImages } from '../write-images.js';
@@ -188,8 +192,8 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
             readyPath,
             readyTimeoutMs,
           },
-          ({ baseUrl, headUrl }) =>
-            executeReview({
+          async ({ baseUrl, headUrl, warnings }) => {
+            const review = await executeReview({
               baseUrl,
               headUrl,
               timeoutMs: args.timeout ?? DEFAULT_TIMEOUT_MS,
@@ -206,7 +210,9 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
               ...(mask !== undefined ? { mask } : {}),
               ...(storageState !== undefined ? { storageState } : {}),
               ...(headers !== undefined ? { headers } : {}),
-            }),
+            });
+            return addCaptureWarnings(review, warnings);
+          },
         );
 
         mkdirSync(outDir, { recursive: true });

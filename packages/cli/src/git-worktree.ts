@@ -1,14 +1,16 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeRoute, resolveRouteUrl } from '@ui-review-kit/core';
+import { normalizeRoute, resolveRouteUrl, type ReviewReport } from '@ui-review-kit/core';
+import { installPackages, type InstalledPackages } from './base-packages.js';
 
 export const DEFAULT_READY_PATH = '/';
 export const DEFAULT_READY_TIMEOUT_MS = 30000;
 
 const MAX_LOG_TAIL_CHARS = 3000;
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const DEPENDENCY_ERROR_PATTERN =
   /Cannot find module|ERR_MODULE_NOT_FOUND|Cannot find package|command not found|not recognized as an internal or external command|MODULE_NOT_FOUND/i;
 
@@ -37,6 +39,8 @@ export type RunningWorktreeServers = {
   baseRef: string;
   baseCommit: string;
   worktreeDir: string;
+  /** What the reader of the report has to know about the base checkout. */
+  warnings?: string[];
 };
 
 function appendTail(current: string, chunk: string): string {
@@ -194,13 +198,14 @@ function startServerProcess(
   serveCmd: string,
   cwd: string,
   port: number,
+  env: NodeJS.ProcessEnv = {},
 ): ManagedServer {
   const expandedCmd = serveCmd.replaceAll('{port}', String(port));
   const child = spawn(expandedCmd, {
     cwd,
     shell: true,
     detached: process.platform !== 'win32',
-    env: { ...childEnvironment(), PORT: String(port) },
+    env: { ...childEnvironment(), ...env, PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -230,6 +235,20 @@ function startServerProcess(
     getStderrTail: () => stderrTail.trim() || stdoutTail.trim(),
     getExitInfo: () => ({ exited, code: exitCode, signal: exitSignal }),
   };
+}
+
+/** Stops a process and its children without waiting, for a process that is about to end. */
+function killProcessTreeNow(child: ChildProcess): void {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // The process group has already ended.
+  }
 }
 
 export async function killProcessTree(child: ChildProcess): Promise<void> {
@@ -316,14 +335,14 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
   }
 }
 
-function assertServerRunning(managed: ManagedServer, usedSymlinkedNodeModules: boolean): void {
+function assertServerRunning(managed: ManagedServer, sharesPackages: boolean): void {
   const exitInfo = managed.getExitInfo();
   if (exitInfo.exited) {
     const tail = managed.getStderrTail();
     const depMismatch = DEPENDENCY_ERROR_PATTERN.test(tail);
     const hint = tail.includes('EADDRINUSE')
       ? 'The server port is already in use. Make sure the server uses PORT or {port} and retry.'
-      : managed.label === 'base' && (depMismatch || usedSymlinkedNodeModules)
+      : managed.label === 'base' && (depMismatch || sharesPackages)
         ? 'The base worktree may have different dependencies. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
         : 'Check --serve-cmd and ensure it binds to 127.0.0.1 using PORT or {port}.';
     const detail = tail ? ` Last output:\n${tail}` : '';
@@ -338,13 +357,14 @@ async function waitForServerReady(
   managed: ManagedServer,
   readyPath: string,
   timeoutMs: number,
-  usedSymlinkedNodeModules: boolean,
+  sharesPackages: boolean,
 ): Promise<void> {
   const readyUrl = resolveRouteUrl(managed.url, readyPath);
   const deadline = Date.now() + timeoutMs;
+  let lastStatus: number | undefined;
 
   while (Date.now() < deadline) {
-    assertServerRunning(managed, usedSymlinkedNodeModules);
+    assertServerRunning(managed, sharesPackages);
 
     const remaining = Math.max(100, deadline - Date.now());
     try {
@@ -355,6 +375,7 @@ async function waitForServerReady(
       if (response.status >= 200 && response.status < 500) {
         return;
       }
+      lastStatus = response.status;
     } catch {
       // Server not listening yet.
     }
@@ -364,34 +385,56 @@ async function waitForServerReady(
 
   const tail = managed.getStderrTail();
   const detail = tail ? ` Last output:\n${tail}` : '';
+  const answer = lastStatus === undefined ? '' : ` The last answer was HTTP ${lastStatus}.`;
   const hint =
-    managed.label === 'base' && DEPENDENCY_ERROR_PATTERN.test(tail)
+    managed.label === 'base' &&
+    (DEPENDENCY_ERROR_PATTERN.test(tail) || (sharesPackages && lastStatus !== undefined))
       ? 'Dependency mismatch detected in the base worktree. Pass --base-setup-cmd (for example "pnpm install --prefer-offline") and retry.'
       : `Verify that --serve-cmd listens on PORT or {port} and responds at "${readyPath}" within ${timeoutMs}ms, or increase --ready-timeout.`;
   throw new ServerStartError(
-    `Timed out after ${timeoutMs}ms waiting for ${managed.label} server at ${readyUrl}.${detail}`,
+    `Timed out after ${timeoutMs}ms waiting for ${managed.label} server at ${readyUrl}.${answer}${detail}`,
     hint,
   );
 }
 
-function trySymlinkNodeModules(sourceDir: string, targetDir: string): boolean {
-  const sourceModules = path.join(sourceDir, 'node_modules');
-  const targetModules = path.join(targetDir, 'node_modules');
-  if (!existsSync(sourceModules) || existsSync(targetModules)) {
-    return false;
-  }
-
+/** Gives the base worktree the packages that are installed in the project. */
+function installFromProject(
+  repoRoot: string,
+  worktreeDir: string,
+  relativeSubdir: string,
+): InstalledPackages {
+  const manifests = runGitCommand(['ls-files', '-z', '--', ':(glob)**/package.json'], worktreeDir);
+  const packageDirs = manifests.stdout.split('\0').map((file) => path.posix.dirname(file));
   try {
-    symlinkSync(sourceModules, targetModules, process.platform === 'win32' ? 'junction' : 'dir');
-    return true;
+    return installPackages(repoRoot, worktreeDir, ['', relativeSubdir, ...packageDirs]);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new ServerStartError(
-      `Failed to symlink node_modules into temporary base worktree: ${detail}`,
+      `Failed to link node_modules into the temporary base worktree: ${detail}`,
       'Pass --base-setup-cmd (for example "pnpm install --prefer-offline") to install dependencies in the temporary worktree.',
       { cause: error },
     );
   }
+}
+
+/** Keeps the folders with a difference between the base commit and the working tree. */
+function changedFolders(folders: string[], baseCommit: string, repoRoot: string): string[] {
+  if (folders.length === 0) return [];
+  const list = (...args: string[]) =>
+    runGitCommand(['--literal-pathspecs', ...args, '--', ...folders], repoRoot).stdout.split('\0');
+  const files = [
+    ...list('diff', '--name-only', '-z', baseCommit),
+    ...list('ls-files', '--others', '--exclude-standard', '-z'),
+  ];
+  return folders.filter((folder) => files.some((file) => file.startsWith(folder + '/')));
+}
+
+/** Adds what is known about the base checkout to the warnings of every check. */
+export function addCaptureWarnings(report: ReviewReport, warnings: string[] = []): ReviewReport {
+  if (warnings.length > 0)
+    for (const result of report.results)
+      result.captureWarnings = [...warnings, ...(result.captureWarnings ?? [])];
+  return report;
 }
 
 export async function withGitWorktreeServers<T>(
@@ -451,11 +494,25 @@ export async function withGitWorktreeServers<T>(
 
   const tempParentDir = mkdtempSync(path.join(os.tmpdir(), 'ui-review-kit-worktree-'));
   const worktreeDir = path.join(tempParentDir, 'base');
-  let worktreeCreated = false;
+  let worktreeAdded = false;
+  let packages: InstalledPackages = { linked: [], unbuilt: [] };
   let setupChild: ChildProcess | undefined;
   let baseServer: ManagedServer | undefined;
   let headServer: ManagedServer | undefined;
   let cleanupPromise: Promise<void> | undefined;
+  let removed = false;
+
+  const removeWorktree = (): void => {
+    if (removed) return;
+    removed = true;
+    // The links go first, so that nothing below can follow one of them into the project.
+    for (const folder of packages.linked) rmSync(folder, { recursive: true, force: true });
+    if (worktreeAdded) {
+      runGitCommand(['worktree', 'remove', '--force', worktreeDir], repoRoot);
+      runGitCommand(['worktree', 'prune'], repoRoot);
+    }
+    rmSync(tempParentDir, { recursive: true, force: true });
+  };
 
   const cleanup = (): Promise<void> => {
     if (cleanupPromise) {
@@ -468,27 +525,32 @@ export async function withGitWorktreeServers<T>(
         headServer ? killProcessTree(headServer.child) : Promise.resolve(),
       ]);
 
-      if (worktreeCreated) {
-        runGitCommand(['worktree', 'remove', '--force', worktreeDir], repoRoot);
-        runGitCommand(['worktree', 'prune'], repoRoot);
-      }
-      rmSync(tempParentDir, { recursive: true, force: true });
+      removeWorktree();
     })();
     return cleanupPromise;
   };
 
   const onSignal = (signal: NodeJS.Signals): void => {
     void cleanup().finally(() => {
-      process.exit(signal === 'SIGINT' ? 130 : 143);
+      process.exit(128 + os.constants.signals[signal]);
     });
   };
+  // Playwright also listens for these signals and can end the process while the cleanup waits.
+  const onExit = (): void => {
+    if (removed) return;
+    for (const child of [setupChild, baseServer?.child, headServer?.child])
+      if (child) killProcessTreeNow(child);
+    removeWorktree();
+  };
 
-  process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
+  for (const signal of STOP_SIGNALS) process.once(signal, onSignal);
+  process.once('exit', onExit);
 
   try {
+    // A checkout hook of the project can need packages that the new worktree does not have yet.
+    worktreeAdded = true;
     const addResult = runGitCommand(
-      ['worktree', 'add', '--detach', worktreeDir, baseCommit],
+      ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', worktreeDir, baseCommit],
       repoRoot,
     );
     if (addResult.status !== 0) {
@@ -497,7 +559,6 @@ export async function withGitWorktreeServers<T>(
         'Check git worktree status ("git worktree list") and ensure the repository is healthy.',
       );
     }
-    worktreeCreated = true;
 
     const baseWorkDir = path.join(worktreeDir, relativeSubdir);
 
@@ -508,7 +569,7 @@ export async function withGitWorktreeServers<T>(
       );
     }
 
-    let usedSymlinkedNodeModules = false;
+    const warnings: string[] = [];
     if (options.baseSetupCmd !== undefined && options.baseSetupCmd.trim().length > 0) {
       const setupResult = await runShellCommand(
         options.baseSetupCmd,
@@ -527,24 +588,30 @@ export async function withGitWorktreeServers<T>(
         );
       }
     } else {
-      usedSymlinkedNodeModules = trySymlinkNodeModules(repoRoot, worktreeDir);
-      if (baseWorkDir !== worktreeDir) {
-        const linkedSubdir = trySymlinkNodeModules(realCwd, baseWorkDir);
-        usedSymlinkedNodeModules = usedSymlinkedNodeModules || linkedSubdir;
-      }
+      packages = installFromProject(repoRoot, worktreeDir, relativeSubdir);
+      const unbuilt = changedFolders(packages.unbuilt, baseCommit, repoRoot);
+      if (unbuilt.length > 0)
+        warnings.push(
+          `The base checkout has no build of ${unbuilt.join(', ')}, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.`,
+        );
     }
+    const linkedPackages = packages.linked.length > 0;
 
     const [basePort, headPort] = await allocatePortPair();
-    baseServer = startServerProcess('base', serveCmd, baseWorkDir, basePort);
+    // From version 11, pnpm compares the installed packages with the manifest before it runs a
+    // script. In base it would install the older ones through the links into the project.
+    baseServer = startServerProcess('base', serveCmd, baseWorkDir, basePort, {
+      ...(linkedPackages ? { pnpm_config_verify_deps_before_run: 'false' } : {}),
+    });
     headServer = startServerProcess('head', serveCmd, realCwd, headPort);
 
     await Promise.all([
-      waitForServerReady(baseServer, readyPath, readyTimeoutMs, usedSymlinkedNodeModules),
+      waitForServerReady(baseServer, readyPath, readyTimeoutMs, linkedPackages),
       waitForServerReady(headServer, readyPath, readyTimeoutMs, false),
     ]);
 
     // The first server may have exited while its peer was still starting.
-    assertServerRunning(baseServer, usedSymlinkedNodeModules);
+    assertServerRunning(baseServer, linkedPackages);
     assertServerRunning(headServer, false);
     return await callback({
       baseUrl: baseServer.url,
@@ -552,10 +619,11 @@ export async function withGitWorktreeServers<T>(
       baseRef,
       baseCommit,
       worktreeDir,
+      warnings,
     });
   } finally {
-    process.removeListener('SIGINT', onSignal);
-    process.removeListener('SIGTERM', onSignal);
+    for (const signal of STOP_SIGNALS) process.removeListener(signal, onSignal);
     await cleanup();
+    process.removeListener('exit', onExit);
   }
 }

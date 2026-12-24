@@ -20,7 +20,7 @@ import {
   type ReviewReport,
   type ReviewSummary,
 } from '@ui-review-kit/core';
-import { withGitWorktreeServers } from './git-worktree.js';
+import { addCaptureWarnings, withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
 import {
@@ -392,6 +392,7 @@ export async function runCli(
     baseUrl: string,
     headUrl: string,
     compareArgs: ParsedRunArgs | ParsedGitRefArgs,
+    warnings?: string[],
   ): Promise<0 | 1> => {
     const templateHtml = loadViewerTemplate(io.templatePath);
     const executeReview = io.runReviewFn ?? runReview;
@@ -413,6 +414,7 @@ export async function runCli(
       ...(compareArgs.storageState !== undefined ? { storageState: compareArgs.storageState } : {}),
       ...(compareArgs.headers !== undefined ? { headers: compareArgs.headers } : {}),
     });
+    addCaptureWarnings(report, warnings);
 
     const outDir = path.resolve(cwd, compareArgs.outDir);
     mkdirSync(outDir, { recursive: true });
@@ -483,7 +485,7 @@ export async function runCli(
           readyPath: parsed.readyPath,
           readyTimeoutMs: parsed.readyTimeoutMs,
         },
-        ({ baseUrl, headUrl }) => runCompareWithUrls(baseUrl, headUrl, parsed),
+        ({ baseUrl, headUrl, warnings }) => runCompareWithUrls(baseUrl, headUrl, parsed, warnings),
       );
     }
 

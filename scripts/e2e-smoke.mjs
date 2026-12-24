@@ -1,13 +1,14 @@
 import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   writeFileSync,
   mkdirSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   readFileSync,
   rmSync,
@@ -524,6 +525,76 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
             assert.equal(error.code, 'ESRCH');
           }
         }
+      }
+    }
+  });
+
+  part('interrupted comparison', async () => {
+    if (process.platform === 'win32') return;
+    const cwd = path.join(tempDir, 'interrupted');
+    mkdirSync(cwd);
+    const git = (...args) => {
+      const r = spawnSync(
+        'git',
+        ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...args],
+        {
+          cwd,
+          encoding: 'utf8',
+        },
+      );
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    git('init', '-q');
+    // The server ignores the polite signal and leaves the browser waiting for the page.
+    writeFileSync(
+      path.join(cwd, 'server.cjs'),
+      `process.on('SIGTERM', () => {});
+      require('node:http').createServer((request, response) => {
+        if (!/Chrome/.test(request.headers['user-agent'])) return response.end('ready');
+        require('node:fs').writeFileSync(process.env.MARKERS + '/' + process.pid, process.cwd());
+      }).listen(process.env.PORT, '127.0.0.1');`,
+    );
+    git('add', '.');
+    git('commit', '-qm', 'server');
+    for (const [signal, code] of [
+      ['SIGINT', 130],
+      ['SIGHUP', 129],
+    ]) {
+      const markers = path.join(tempDir, 'markers-' + signal);
+      mkdirSync(markers);
+      const cli = spawn(
+        process.execPath,
+        [cliBinPath, '--base-ref', 'HEAD', '--serve-cmd', 'node server.cjs', '--no-open'],
+        { cwd, env: { ...process.env, MARKERS: markers }, stdio: 'ignore' },
+      );
+      const exited = new Promise((resolve) => cli.once('exit', resolve));
+      // A server names its folder in a file with its process id. The file is empty for a moment.
+      const folderOf = (pid) => readFileSync(path.join(markers, String(pid)), 'utf8');
+      const deadline = Date.now() + 20000;
+      while (
+        readdirSync(markers).filter(folderOf).length < 2 &&
+        Date.now() < deadline &&
+        cli.exitCode === null
+      )
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const servers = readdirSync(markers).map(Number);
+      const folders = servers.map(folderOf);
+      try {
+        assert.equal(servers.length, 2, 'The browser did not reach both servers');
+        cli.kill(signal);
+        assert.equal(await exited, code);
+        for (const pid of servers) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+        assert.deepEqual(folders.filter(existsSync), [realpathSync(cwd)]);
+        assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1);
+      } finally {
+        cli.kill('SIGKILL');
+        for (const pid of servers)
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch (error) {
+            assert.equal(error.code, 'ESRCH');
+          }
       }
     }
   });

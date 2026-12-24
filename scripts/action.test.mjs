@@ -46,6 +46,104 @@ test(
   },
 );
 
+const bash = { skip: process.platform === 'win32' };
+
+/** Runs the script of one step with every input empty, except for those that are given. */
+function runStep(name, env, cwd) {
+  const script = action.split(name)[1].split('run: |')[1].split('    - name:')[0];
+  const inputs = Array.from(action.matchAll(/^ {8}([A-Z_]+): /gm), (match) => [match[1], '']);
+  return spawnSync('bash', ['-c', script], {
+    cwd,
+    env: { ...process.env, ...Object.fromEntries(inputs), ...env },
+    encoding: 'utf8',
+  });
+}
+
+/** Puts a command in front of the PATH that lists its arguments, one line per call. */
+function fakeCommand(dir, name, exitCode) {
+  const file = path.join(dir, name);
+  writeFileSync(file, `#!/bin/sh\necho "$*" >> "$CALLS"\nexit ${exitCode}\n`, { mode: 0o755 });
+  return { CALLS: path.join(dir, 'calls'), PATH: dir + path.delimiter + process.env.PATH };
+}
+
+test('reports an error when the CLI cannot start and ignores an older report', bash, (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'action start '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const file of ['report.json', 'report.html', 'summary.md'])
+    writeFileSync(path.join(dir, file), '{"summary":{"status":"fail"}}');
+  const output = path.join(dir, 'outputs');
+  // npx ends with 1 when the registry does not answer, and node when the file is missing.
+  for (const env of [
+    { ...fakeCommand(dir, 'npx', 1), URK_VERSION: '99.0.0' },
+    { CLI_PATH: path.join(dir, 'missing.js') },
+  ]) {
+    rmSync(output, { force: true });
+    const result = runStep('id: run-review', { ...env, OUT_DIR: dir, GITHUB_OUTPUT: output }, dir);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n'), [
+      'status=error',
+      'exit-code=2',
+      'report-html=',
+      'report-json=',
+      'summary-markdown=',
+      'has-artifacts=false',
+    ]);
+  }
+});
+
+test('leaves the policy and the crawl to the config file unless an input is set', bash, (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'action policy '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const input of ['fail-on', 'crawl'])
+    assert.match(
+      action,
+      new RegExp(`^  ${input}:\\n.*\\n    required: false\\n    default: ''$`, 'm'),
+    );
+  const env = fakeCommand(dir, 'npx', 0);
+  for (const [inputs, expected] of [
+    [{}, ''],
+    [{ FAIL_ON: 'visual', CRAWL: 'true' }, ' --crawl --fail-on visual'],
+    [{ CRAWL: 'false' }, ' --no-crawl'],
+  ]) {
+    rmSync(env.CALLS, { force: true });
+    const files = { OUT_DIR: 'out', GITHUB_OUTPUT: path.join(dir, 'outputs') };
+    const result = runStep(
+      'id: run-review',
+      { ...env, ...files, ...inputs, URK_VERSION: '1.2.3' },
+      dir,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(env.CALLS, 'utf8').trim().split('\n'), [
+      '--yes ui-review-kit@1.2.3 --version',
+      '--yes ui-review-kit@1.2.3 --no-open --out out --markdown-out out/summary.md' + expected,
+    ]);
+  }
+});
+
+test('installs the browser that belongs to the version of the CLI', bash, (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'action browser '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = fakeCommand(dir, 'npx', 0);
+  const install =
+    process.platform === 'linux' ? 'install --with-deps chromium' : 'install chromium';
+  for (const inputs of [{ URK_VERSION: '1.2.3' }, { URK_VERSION: '1.2.3', CLI_PATH: 'cli.js' }]) {
+    const result = runStep('- name: Install Playwright Chromium', { ...env, ...inputs }, dir);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.deepEqual(readFileSync(env.CALLS, 'utf8').trim().split('\n'), [
+    '--yes --package ui-review-kit@1.2.3 playwright ' + install,
+    '--yes playwright ' + install,
+  ]);
+});
+
+test('uploads the files that the run reported', () => {
+  const upload = action.split('uses: actions/upload-artifact')[1].split('    - name:')[0];
+  // An empty "out" input would lead to the root of the file system.
+  assert.doesNotMatch(upload, /inputs\.out/);
+  for (const output of ['report-html', 'report-json', 'summary-markdown', 'image-paths'])
+    assert.ok(upload.includes('${{ steps.run-review.outputs.' + output + ' }}'), output);
+});
+
 const marker = '<!-- ui-review-kit-comment -->';
 async function postSummary(summary, issues, comments = [], warning = assert.fail) {
   const script = action.split('script: |')[1].split('    - name:')[0];

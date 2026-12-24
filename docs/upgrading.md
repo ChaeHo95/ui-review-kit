@@ -24,6 +24,8 @@ The path of a target URL [now counts](cli.md#use-a-url-with-a-path). Earlier ver
 
 Errors about wrong arguments and config files no longer repeat the value. Earlier versions could print a header value, a password in a URL or the content of a sign-in state, for example when a header was passed without quotes. If that happened in a CI log, replace the secret. A header with an invalid name or a control character in its value now ends with exit 2. The browser sent such a request before, and a Node.js server answered it with an empty HTTP 400 page.
 
+The action now follows `failOn` and `crawl` of a config file when the inputs `fail-on` and `crawl` are not set. It used to pass `--fail-on regressions` in every run, so a job with `"failOn": "visual"` in the file can now fail on visual changes. If the package cannot be downloaded, the action reports exit code 2 instead of 1. It installs the browser with the Playwright version of the CLI, where it used to take the version of your project.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

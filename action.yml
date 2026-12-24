@@ -19,9 +19,9 @@ inputs:
     required: false
     default: ''
   crawl:
-    description: Whether to automatically discover same-origin routes starting from routes.
+    description: Whether to automatically discover same-origin routes starting from routes (true or false). Empty uses the config file.
     required: false
-    default: 'false'
+    default: ''
   max-routes:
     description: Maximum number of routes to check when crawl is enabled.
     required: false
@@ -35,9 +35,9 @@ inputs:
     required: false
     default: ''
   fail-on:
-    description: Exit 1 policy (none, regressions, or visual).
+    description: Exit 1 policy (none, regressions, or visual). Empty uses the config file, or regressions without one.
     required: false
-    default: regressions
+    default: ''
   out:
     description: Output directory for report.html, report.json, summary.md, and images.
     required: false
@@ -110,12 +110,20 @@ runs:
     - name: Install Playwright Chromium
       if: ${{ inputs.install-browsers == 'true' }}
       shell: bash
+      env:
+        URK_VERSION: ${{ inputs.version }}
+        CLI_PATH: ${{ inputs.cli-path }}
       run: |
         set -euo pipefail
+        # The project can have another Playwright version, which installs another browser build.
+        PLAYWRIGHT=(npx --yes --package "ui-review-kit@${URK_VERSION}" playwright)
+        if [ -n "$CLI_PATH" ]; then
+          PLAYWRIGHT=(npx --yes playwright)
+        fi
         if [ "$(uname -s)" = "Linux" ]; then
-          npx --yes playwright install --with-deps chromium
+          "${PLAYWRIGHT[@]}" install --with-deps chromium
         else
-          npx --yes playwright install chromium
+          "${PLAYWRIGHT[@]}" install chromium
         fi
 
     - name: Run ui-review-kit
@@ -160,6 +168,8 @@ runs:
         fi
         if [ "$CRAWL" = "true" ]; then
           ARGS+=(--crawl)
+        elif [ "$CRAWL" = "false" ]; then
+          ARGS+=(--no-crawl)
         fi
         if [ -n "$MAX_ROUTES" ]; then
           ARGS+=(--max-routes "$MAX_ROUTES")
@@ -186,14 +196,17 @@ runs:
           ARGS+=(--concurrency "$CONCURRENCY")
         fi
 
-        set +e
+        CLI=(npx --yes "ui-review-kit@${URK_VERSION}")
         if [ -n "$CLI_PATH" ]; then
-          node "$CLI_PATH" "${ARGS[@]}"
-        else
-          npx --yes "ui-review-kit@${URK_VERSION}" "${ARGS[@]}"
+          CLI=(node "$CLI_PATH")
         fi
-        EXIT_CODE=$?
-        set -e
+
+        # npx and node also exit with 1 when the CLI cannot start, which is not a failed review.
+        EXIT_CODE=2
+        if "${CLI[@]}" --version; then
+          EXIT_CODE=0
+          "${CLI[@]}" "${ARGS[@]}" || EXIT_CODE=$?
+        fi
 
         # Failed runs can leave reports from a previous invocation in the output directory.
         if [ "$EXIT_CODE" -gt 1 ]; then
@@ -275,9 +288,9 @@ runs:
       with:
         name: ${{ inputs.artifact-name }}
         path: |
-          ${{ inputs.out }}/report.html
-          ${{ inputs.out }}/report.json
-          ${{ inputs.out }}/summary.md
+          ${{ steps.run-review.outputs.report-html }}
+          ${{ steps.run-review.outputs.report-json }}
+          ${{ steps.run-review.outputs.summary-markdown }}
           ${{ steps.run-review.outputs.image-paths }}
         if-no-files-found: ignore
 

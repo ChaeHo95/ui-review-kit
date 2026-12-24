@@ -4,7 +4,7 @@
 
 The `audit` command accepts [`--header "Name:Value"`](audit.md#choose-a-page-state) for a page that needs a token or a preview header. Repeat the flag for more headers. The value stays out of the reports, the output and the error text. Audits without the flag behave as before.
 
-A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `viewports` lists in place of `route` and `viewport`, and a role accepts [`expectedStatus`](auth.md#expect-a-refusal). Existing plans, output folders and exit codes stay the same. A `failure` object also names its `route` and `viewport`. In `report.json`, a check of a role with an expected status has a new optional `documentStatus` field.
+A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `viewports` lists in place of `route` and `viewport`, and a role accepts [`expectedStatus`](auth.md#expect-a-refusal). Existing plans, output folders and exit codes stay the same. A `failure` object also names its `route` and `viewport`. In `report.json`, a check of a role with an expected status has a new optional `documentStatus` field. The HTML report marks a check with an unexpected status as failed. Reports without the field look as before.
 
 The stdio MCP server has two new tools, so a client now lists six. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
 

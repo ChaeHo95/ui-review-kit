@@ -6,6 +6,8 @@ export type ThemeChoice = 'system' | 'light' | 'dark';
 
 type TopBarProps = {
   report: ReviewReport;
+  status: ReviewReport['summary']['status'];
+  statusMismatches: number;
   policy: string;
   policyLabel: string;
   counts: Record<SidebarFilter, number>;
@@ -23,6 +25,8 @@ const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
 
 export function TopBar({
   report,
+  status,
+  statusMismatches,
   policy,
   policyLabel,
   counts,
@@ -87,9 +91,12 @@ export function TopBar({
           </svg>
           ui-review-kit report
         </h1>
-        <span className={`status-badge status-badge--${summary.status}`}>
-          {summary.status.toUpperCase()}
-        </span>
+        <span className={`status-badge status-badge--${status}`}>{status.toUpperCase()}</span>
+        {statusMismatches > 0 && (
+          <span className="status-badge status-badge--fail">
+            {statusMismatches} status {statusMismatches === 1 ? 'mismatch' : 'mismatches'}
+          </span>
+        )}
         <span className="policy-result">
           {policyLabel} ({policy})
         </span>

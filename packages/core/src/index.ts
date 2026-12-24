@@ -76,6 +76,7 @@ export {
 export const SCHEMA_VERSION = '0.1' as const;
 
 export { inspectDesign, waitForAuditPage, type DesignObservation } from './page-audit.js';
+export { closeContext, endWithin } from './time-limit.js';
 
 export { ScenarioStepError } from './collect.js';
 export type { ScenarioStep } from './collect.js';

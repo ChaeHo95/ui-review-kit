@@ -11,7 +11,9 @@ import {
 } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
+  closeContext,
   DEFAULT_VIEWPORTS,
+  endWithin,
   hashRouteWarning,
   inspectDesign,
   waitForAuditPage,
@@ -31,6 +33,9 @@ import { parseHeaderEntry } from './cli-args/validators.js';
 import { parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit } from './render-audit.js';
 import { AUDIT_INDEX, imageKey } from './write-images.js';
+
+/** The analysis of a page with 60,000 elements takes more than a minute. */
+const AXE_LIMIT_MS = 300_000;
 
 type AxeResult = Awaited<ReturnType<AxeBuilder['analyze']>>;
 function findings(items: AxeResult['violations']) {
@@ -240,14 +245,16 @@ async function collectAudit(
         progress.step = 'capture';
         const design = await inspectDesign(page);
         const screenshotPath = path.join(out, 'images', 'audit-' + (checks.length + 1) + '.png');
-        await page.screenshot({
+        // The timeout of Playwright does not bound every moment of a capture.
+        const captured = page.screenshot({
           path: path.join(stage, path.basename(screenshotPath)),
           fullPage: true,
           animations: 'disabled',
           timeout: 15000,
         });
+        await endWithin(captured, 20000);
         progress.step = 'axe';
-        const result = await new AxeBuilder({ page }).analyze();
+        const result = await endWithin(new AxeBuilder({ page }).analyze(), AXE_LIMIT_MS);
         progress.step = 'destination';
         verifyDestination(page.url(), target);
         const warning = [expired, loadingWarning, hashRouteWarning(target, new URL(page.url()))]
@@ -267,7 +274,7 @@ async function collectAudit(
           },
         });
       } finally {
-        await context.close();
+        await closeContext(context);
       }
     }
   } finally {

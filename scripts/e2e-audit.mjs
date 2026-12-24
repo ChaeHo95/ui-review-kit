@@ -61,6 +61,12 @@ test(name, { concurrency }, async (t) => {
       return;
     }
     if (req.url === '/hang') return;
+    if (req.url === '/busy') {
+      res.end(
+        '<!doctype html><html lang="en"><title>Busy</title><main><h1>Busy</h1></main><script>setTimeout(()=>{const request=new XMLHttpRequest();request.open("GET","/hang",false);request.send()},300)</script></html>',
+      );
+      return;
+    }
     if (['/late', '/move', '/pending'].includes(req.url)) {
       const script =
         req.url === '/move'
@@ -140,6 +146,13 @@ test(name, { concurrency }, async (t) => {
     const short = await invoke('/hidden-copy', ['--viewports', 'mobile'], 0);
     assert.deepEqual(short.checks[0].design, []);
   });
+  if (current)
+    part('unresponsive', async ({ cwd, invoke }) => {
+      // A script that never yields ends the audit with an error in place of holding it for good.
+      const busy = await invoke('/busy', ['--viewports', 'desktop'], 2);
+      assert.match(busy.error, /Check that the page responds/);
+      assert.deepEqual(readdirSync(path.join(cwd, 'review')), []);
+    });
   part('exclusive', async ({ cwd, invoke }) => {
     const started = once(server, 'held', { signal: AbortSignal.timeout(15000) });
     const first = invoke('/hold', ['--viewports', 'desktop'], 0);

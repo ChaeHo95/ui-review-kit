@@ -9,6 +9,7 @@ import {
   validateTargetUrl,
 } from './collect.js';
 import { DEFAULT_TIMEOUT_MS } from './run-review.js';
+import { answerWithin, closeContext } from './time-limit.js';
 
 export const DEFAULT_MAX_ROUTES = 10;
 
@@ -185,7 +186,13 @@ export async function discoverRoutes(
     });
 
     try {
-      const page = await context.newPage();
+      let page = await context.newPage();
+      /** Goes on in a new page. A script that never yields would also hold the next address. */
+      const giveUp = async (route: string) => {
+        options.onIncomplete?.(route);
+        void page.close().catch(() => undefined);
+        page = await context.newPage();
+      };
 
       while (queue.length > 0 && discovered.length < maxRoutes) {
         const currentRoute = queue.shift();
@@ -202,7 +209,7 @@ export async function discoverRoutes(
             const message = error instanceof Error ? error.message : String(error);
             throw new Error(`Failed to navigate to ${targetUrl}: ${message}`, { cause: error });
           }
-          options.onIncomplete?.(currentRoute);
+          await giveUp(currentRoute);
           continue;
         }
 
@@ -210,8 +217,8 @@ export async function discoverRoutes(
           .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 2000) })
           .catch(() => undefined);
 
-        const rawHrefs = await page
-          .evaluate(() =>
+        const rawHrefs = await answerWithin(
+          page.evaluate(() =>
             Array.from(
               new Set(
                 Array.from(document.querySelectorAll('a[href]')).map((anchor) => {
@@ -222,11 +229,13 @@ export async function discoverRoutes(
                 }),
               ),
             ),
-          )
-          .catch(() => {
-            options.onIncomplete?.(currentRoute);
-            return [];
-          });
+          ),
+          timeoutMs,
+        );
+        if (!rawHrefs) {
+          await giveUp(currentRoute);
+          continue;
+        }
 
         const foundRoutes = extractSameOriginRoutes(page.url(), rawHrefs, { baseOrigin });
         for (const found of foundRoutes) {
@@ -242,7 +251,7 @@ export async function discoverRoutes(
         }
       }
     } finally {
-      await context.close();
+      await closeContext(context);
     }
   } finally {
     if (ownsBrowser) {

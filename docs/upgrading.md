@@ -12,6 +12,8 @@ A page that still changes after its first capture is captured again until two ca
 
 Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 
+A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

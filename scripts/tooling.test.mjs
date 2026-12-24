@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { ESLint } from 'eslint';
@@ -166,13 +167,36 @@ test('Husky hooks run lint-staged, commitlint and the workspace check', () => {
     ['pre-push', 'pnpm run check'],
   ]) {
     const file = path.join('.husky', hook);
-    assert.equal(read(file).trim(), command, file);
+    assert.equal(lines(file).at(-1), command, file);
     if (process.platform !== 'win32') {
       assert.ok(statSync(file).mode & 0o111, file + ' must be executable');
     }
   }
   assert.equal(JSON.parse(read('package.json')).scripts.prepare, 'node scripts/prepare.mjs');
 });
+
+test(
+  'the pre-push hook does not hand its repository to the tests',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'urk-hook-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(path.join(root, 'pnpm'), '#!/bin/sh\necho "$@"\nenv\n', { mode: 0o755 });
+    const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { encoding: 'utf8' });
+    const result = spawnSync('sh', ['.husky/pre-push'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: root + path.delimiter + process.env.PATH,
+        GIT_DIR: gitDir.trim(),
+        GIT_INDEX_FILE: 'index',
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^run check\n/);
+    assert.doesNotMatch(result.stdout, /^GIT_(DIR|INDEX_FILE)=/m);
+  },
+);
 
 test('the prepare script skips hook setup in CI, with HUSKY=0 and in production', () => {
   const hooksPath = () =>

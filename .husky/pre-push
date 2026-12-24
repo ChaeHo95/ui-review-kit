@@ -1,1 +1,3 @@
+# Git names this repository in the environment of a hook. The tests create repositories of their own.
+unset $(git rev-parse --local-env-vars)
 pnpm run check

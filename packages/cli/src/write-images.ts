@@ -82,6 +82,9 @@ export function imageKey(route: string, viewport: string) {
     .digest('hex');
 }
 
+/** Links each audit screenshot in `images/` to a route and viewport. */
+export const AUDIT_INDEX = 'audit-index.json';
+
 const COMPARE_IMAGE_SUFFIXES = ['-base.png', '-head.png', '-diff.png'];
 const INSPECT_IMAGE_SUFFIXES = ['-inspect.png'];
 

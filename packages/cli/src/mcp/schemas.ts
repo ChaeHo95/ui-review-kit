@@ -246,15 +246,20 @@ export const compareGitRefInputSchema = {
 };
 
 export const getVisualDiffInputSchema = {
-  route: z.string().min(1).describe('Checked route path (for example "/" or "/pricing").'),
+  route: z
+    .string()
+    .min(1)
+    .describe(
+      'Checked route path (for example "/" or "/pricing"). For an audit, the path and query of the audited url.',
+    ),
   viewport: z
     .string()
     .min(1)
     .describe('Viewport name used in the check (for example "desktop", "mobile", or "tablet").'),
   kind: z
-    .enum(['inspect', 'base', 'head', 'diff', 'overlay'])
+    .enum(['inspect', 'audit', 'base', 'head', 'diff', 'overlay'])
     .describe(
-      'Image variant to return: inspect, base, head, diff (transparent mask), or overlay (mask and region outlines drawn over a faded grayscale head screenshot; best for locating a change).',
+      'Image variant to return: inspect, audit (the screenshot of audit_url), base, head, diff (transparent mask), or overlay (mask and region outlines drawn over a faded grayscale head screenshot; best for locating a change).',
     ),
   region: z
     .union([z.number().int().min(0), z.literal('size')])

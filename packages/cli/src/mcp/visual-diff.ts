@@ -29,7 +29,7 @@ export function registerGetVisualDiff(server: McpServer, context: McpToolContext
     {
       title: 'Get visual diff image',
       description:
-        'Load a saved PNG screenshot (inspect, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
+        'Load a saved PNG screenshot (inspect, audit, base, head, diff, or a composed overlay) from <out>/images/ for a specific route and viewport so a multimodal agent can inspect the rendered UI directly. Use kind "overlay" to see where pixels changed, "region" with an index to zoom into one changed area at 1:1, and "region": "size" to zoom into the area a page gained or lost.',
       annotations: SAVED_IMAGE_TOOL,
       inputSchema: getVisualDiffInputSchema,
     },
@@ -44,8 +44,11 @@ export function registerGetVisualDiff(server: McpServer, context: McpToolContext
             kind,
           });
 
-        if (args.kind === 'inspect' && args.region !== undefined) {
-          throw new CliUsageError('"region" is only available for compare images, not "inspect".');
+        const single = args.kind === 'inspect' || args.kind === 'audit';
+        if (single && args.region !== undefined) {
+          throw new CliUsageError(
+            `"region" is only available for compare images, not "${args.kind}".`,
+          );
         }
 
         const resolved = stored(args.kind === 'overlay' ? 'diff' : args.kind);
@@ -154,10 +157,9 @@ export function registerGetVisualDiff(server: McpServer, context: McpToolContext
                 ' bytes and exceeds the stdio limit of ' +
                 deps.maxImageFrameBytes +
                 ' bytes.',
-              hint:
-                args.kind === 'inspect'
-                  ? 'Open the saved inspection PNG locally.'
-                  : 'Request a smaller region from visual.regions or open the saved report locally.',
+              hint: single
+                ? `Open the saved ${args.kind === 'audit' ? 'audit' : 'inspection'} PNG locally.`
+                : 'Request a smaller region from visual.regions or open the saved report locally.',
             };
             return {
               isError: true,

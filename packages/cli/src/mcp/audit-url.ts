@@ -62,7 +62,7 @@ function auditNextSteps({ checks, reportHtmlPath }: AuditReport): string[] {
       ? [`Fix accessibility.violations, then audit again in a new out: ${violated}.`]
       : []),
     ...(incomplete ? [`Review accessibility.incomplete in the browser: ${incomplete}.`] : []),
-    'Open each screenshotPath and treat design entries as prompts, not as failures.',
+    'To see a screenshot, call get_visual_diff with kind "audit", this out, the viewport name and route set to the path and query of url. Treat design entries as prompts, not as failures.',
     `Report manualChecks as untested until a person completes them in ${reportHtmlPath}.`,
   ];
 }

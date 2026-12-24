@@ -76,6 +76,8 @@ A plan accepts up to 20 unique routes and up to 10 viewports with unique names. 
 
 To check a dialog, open it with `click`, confirm it with `visible`, then capture it open. To check that it closes, add `press` with `Escape` and a `hidden` step for the dialog. Use `hidden` for a control that a role must not see, such as an administrator button on a member screen. A step that waits for an element covered by an overlay stops with `TIMEOUT`. Close the overlay with an earlier step.
 
+A plan that cannot run stops with exit code 2 before a browser starts. The `error` says whether the file is missing, is not valid JSON, with the line when the parser reports one, or breaks a rule. A broken rule names the field, for example `roles[1].expectedStatus: must be from 200 to 299 or 400 to 599`. The text lists up to three fields and repeats no value from the plan.
+
 Keep real passwords out of a plan. A `fill` value is stored in the scenario file as plain text.
 
 An agent with an MCP connection can call [`run_scenario`](agents.md#connect-an-mcp-client) with the path of the plan.

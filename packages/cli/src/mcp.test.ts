@@ -18,7 +18,7 @@ import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLI_VERSION, formatHelp } from './index.js';
 import { ServerStartError } from './git-worktree.js';
-import { buildPrimaryCheckImageSlug, writeInspectImages } from './write-images.js';
+import { buildPrimaryCheckImageSlug, imageKey, writeInspectImages } from './write-images.js';
 import { resolveVisualDiffImagePath, createMcpServer, type McpServerDeps } from './mcp-server.js';
 import { CliUsageError, parseCliArgs } from './parse-args.js';
 import { toMcpErrorResult } from './mcp/errors.js';
@@ -395,13 +395,62 @@ describe('MCP server tools', () => {
       expect(runReviewFn.mock.calls[0]?.[0]).not.toHaveProperty('colorScheme');
 
       writeFileSync(path.join(cwd, 'bad.json'), '{"roles":[]}');
-      for (const file of ['bad.json', 'missing.json']) {
+      writeFileSync(path.join(cwd, 'cut.json'), '{"roles":');
+      for (const [file, message] of [
+        ['bad.json', 'base: '],
+        ['cut.json', 'not valid JSON'],
+        ['missing.json', 'does not exist'],
+      ]) {
         const invalid = await call({ plan: file });
         expect(invalid.isError).toBe(true);
         expect(JSON.parse(invalid.content[0]?.text ?? '')).toMatchObject({
           code: 'INVALID_ARGS',
+          message: expect.stringContaining(message as string),
           hint: expect.stringContaining('plan'),
         });
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('serves an audit screenshot from its index and nothing outside the folder', async () => {
+    const cwd = createTempDir();
+    const images = path.join(cwd, 'out/images');
+    mkdirSync(images, { recursive: true });
+    const png = makePngBuffer();
+    writeFileSync(path.join(images, 'audit-1.png'), png);
+    writeFileSync(path.join(cwd, 'out/secret.png'), png);
+    symlinkSync(path.join(cwd, 'out/secret.png'), path.join(images, 'linked.png'));
+    const index = path.join(images, 'audit-index.json');
+    const { client, close } = await connectTestMcp({ cwd });
+    const call = async (args: Record<string, unknown>) => {
+      const response = (await client.callTool({
+        name: 'get_visual_diff',
+        arguments: { route: '/pricing', viewport: 'mobile', kind: 'audit', out: 'out', ...args },
+      })) as { isError?: boolean; content: Array<{ text?: string; data?: string }> };
+      return { ...response, payload: JSON.parse(response.content.at(-1)?.text ?? '') };
+    };
+    try {
+      // An audit without an index comes from an earlier version.
+      const old = await call({});
+      expect(old.payload).toMatchObject({ code: 'INVALID_ARGS' });
+      expect(old.payload.message).toContain('audit_url');
+
+      const key = imageKey('/pricing', 'mobile');
+      writeFileSync(index, JSON.stringify({ [key]: 'audit-1' }));
+      const found = await call({});
+      expect(found.isError).toBeFalsy();
+      expect(found.content[0]?.data).toBe(png.toString('base64'));
+      expect(found.payload).toMatchObject({ kind: 'audit', route: '/pricing', viewport: 'mobile' });
+
+      for (const args of [{ route: '/other' }, { viewport: 'desktop' }, { region: 0 }])
+        expect((await call(args)).isError, JSON.stringify(args)).toBe(true);
+      for (const slug of ['../secret', 'linked', '/etc/hosts', '..']) {
+        writeFileSync(index, JSON.stringify({ [key]: slug }));
+        const refused = await call({});
+        expect(refused.isError, slug).toBe(true);
+        expect(refused.payload.code).toBe('INVALID_ARGS');
       }
     } finally {
       await close();

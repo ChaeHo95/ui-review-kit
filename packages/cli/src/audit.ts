@@ -20,6 +20,7 @@ import {
   readStorageState,
   StorageStateError,
   MissingChromiumError,
+  normalizeRoute,
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
@@ -29,6 +30,7 @@ import { readConfigColorScheme } from './config.js';
 import { parseHeaderEntry } from './cli-args/validators.js';
 import { parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit } from './render-audit.js';
+import { AUDIT_INDEX, imageKey } from './write-images.js';
 
 type AxeResult = Awaited<ReturnType<AxeBuilder['analyze']>>;
 function findings(items: AxeResult['violations']) {
@@ -194,7 +196,7 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
       headers,
     );
     progress.step = 'output';
-    return { report, text: publishAudit(report, stage) };
+    return { report, text: publishAudit(report, stage, target) };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -303,13 +305,22 @@ function previousImages(report: AuditReport) {
   return extra;
 }
 
-function publishAudit(report: AuditReport, stage: string) {
+function publishAudit(report: AuditReport, stage: string, target: URL) {
   const out = path.dirname(report.reportJsonPath);
+  const indexPath = path.join(out, 'images', AUDIT_INDEX);
+  const route = normalizeRoute(target.pathname + target.search);
+  // The key is a hash, so the index does not repeat a query string.
+  const index = report.checks.map((check) => [
+    imageKey(route, check.viewport.name),
+    path.basename(check.screenshotPath, '.png'),
+  ]);
+  writeFileSync(path.join(stage, AUDIT_INDEX), JSON.stringify(Object.fromEntries(index)));
   const text = JSON.stringify(report);
   writeFileSync(path.join(stage, 'audit.html'), renderAudit(report, stage));
   writeFileSync(path.join(stage, 'audit.json'), text);
   const files = [
     ...report.checks.map((c) => c.screenshotPath),
+    indexPath,
     report.reportHtmlPath,
     report.reportJsonPath,
   ];

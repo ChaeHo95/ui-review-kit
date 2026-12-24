@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { announce } from '../announce';
 
 async function writeClipboard(text: string): Promise<boolean> {
   try {
@@ -36,6 +37,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   const handleClick = () => {
     void writeClipboard(value).then((copied) => {
       setState(copied ? 'copied' : 'failed');
+      announce(copied ? `Copied ${label}` : 'Copy failed');
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setState('idle'), 1600);
     });
@@ -49,9 +51,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
       title={`Copy ${label}`}
       onClick={handleClick}
     >
-      <span aria-live="polite">
-        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}
-      </span>
+      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}
     </button>
   );
 }

@@ -64,7 +64,7 @@ When the two screenshots differ in size, the report marks the area that only one
 | `/`, `S`         | Search routes, hide the check list        |
 | `?`              | List every shortcut                       |
 
-With focus on a detail tab or inside its panel, press `1` to `5` to select and focus a tab. Use the arrow keys on the tab strip to move between tabs. On narrow screens, the counts sit below the labels. In the Network tab, read the status codes from top to bottom when the arrow points down.
+With focus on a detail tab or inside its panel, press `1` to `5` to select and focus a tab. Use the arrow keys on the tab strip to move between tabs. A screen reader announces the check or tab that a shortcut or a button brings up. On narrow screens, the counts sit below the labels. In the Network tab, read the status codes from top to bottom when the arrow points down.
 
 The shortcut list has a switch that turns single-key shortcuts off. Letter shortcuts also work while a Korean or other non-Latin input method is active. Select a summary count such as `Layout issues` to list only the checks that have that kind of issue. The report follows the system color theme and has a manual toggle. The URL hash keeps the selected check and tab, so a copied address opens the same check. The report also works on a phone-sized screen with touch input.
 

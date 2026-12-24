@@ -367,6 +367,40 @@ async function checkForcedColors(page) {
   }
 }
 
+// WCAG 4.1.3: a screen reader hears about a change away from the focus, and the focus stays on a
+// button that reaches its last step.
+async function checkAnnouncements(page) {
+  const spoken = page.locator('.announcement[role="status"]');
+  const next = page.getByRole('button', { name: 'Next check' });
+  const position = page.locator('.check-position');
+  const total = Number((await position.textContent()).split('/')[1]);
+  assert.ok(total > 1);
+  assert.equal(await spoken.textContent(), '');
+  await next.focus();
+  for (let check = 2; check <= total; check += 1) {
+    await page.keyboard.press('Enter');
+    const route = await page.locator('.detail-header h2').textContent();
+    await expectText(spoken, new RegExp(`^${route}, [\\w ]+, (pass|warn|fail)$`));
+    assert.equal(await position.textContent(), `${check} / ${total}`);
+  }
+  assert.equal(await next.getAttribute('aria-disabled'), 'true');
+  assert.equal(await next.evaluate((button) => button === document.activeElement), true);
+  await page.keyboard.press('4');
+  await expectText(spoken, /^Console tab$/);
+  await page.getByRole('button', { name: 'Copy base URL' }).click();
+  await expectText(spoken, /^(Copied base URL|Copy failed)$/);
+}
+
+async function expectText(locator, pattern) {
+  const deadline = Date.now() + 5000;
+  let text = await locator.textContent();
+  while (!pattern.test(text) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    text = await locator.textContent();
+  }
+  assert.match(text, pattern);
+}
+
 // WCAG 1.4.12: a reader can widen the spacing of the text without losing any of it.
 async function checkTextSpacing(page) {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -741,6 +775,10 @@ test('shows real reports without layout or console problems', { concurrency }, a
       await checkNarrowTabs(narrow);
       await checkTextSpacing(narrow);
       await narrow.close();
+      const listener = await browser.newPage({ offline: true, viewport: WINDOW_SIZES[0] });
+      await listener.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
+      await checkAnnouncements(listener);
+      await listener.close();
       const contrast = await browser.newPage({ offline: true, viewport: WINDOW_SIZES[0] });
       await contrast.goto(pathToFileURL(path.join(outDir, 'report.html')).href);
       await checkForcedColors(contrast);

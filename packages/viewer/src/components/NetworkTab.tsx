@@ -44,6 +44,8 @@ export function NetworkDiffTables({
   networkDiff: RouteDiffResult['networkDiff'];
   compact?: boolean;
 }) {
+  // The compact tables sit below a heading of the Issues tab.
+  const Heading = compact ? 'h4' : 'h3';
   const { responseKeysChanged, added, removed } = networkDiff;
   // Regressions first so the rows that need action are at the top of the table.
   const statusChanged = [...networkDiff.statusChanged].sort(
@@ -54,7 +56,7 @@ export function NetworkDiffTables({
     <div className={compact ? 'network-stack network-stack--compact' : 'network-stack'}>
       {statusChanged.length > 0 && (
         <div className="panel-section">
-          <h4>Status code changes ({statusChanged.length})</h4>
+          <Heading>Status code changes ({statusChanged.length})</Heading>
           <div className="table-scroll">
             <table className="diff-table">
               <thead>
@@ -105,7 +107,7 @@ export function NetworkDiffTables({
 
       {responseKeysChanged.length > 0 && (
         <div className="panel-section">
-          <h4>JSON response key changes ({responseKeysChanged.length})</h4>
+          <Heading>JSON response key changes ({responseKeysChanged.length})</Heading>
           <div className="table-scroll">
             <table className="diff-table">
               <thead>
@@ -144,7 +146,7 @@ export function NetworkDiffTables({
 
       {added.length > 0 && (
         <div className="panel-section">
-          <h4>Added endpoints ({added.length})</h4>
+          <Heading>Added endpoints ({added.length})</Heading>
           <div className="table-scroll">
             <table className="diff-table">
               <thead>
@@ -172,7 +174,7 @@ export function NetworkDiffTables({
 
       {removed.length > 0 && (
         <div className="panel-section">
-          <h4>Removed endpoints ({removed.length})</h4>
+          <Heading>Removed endpoints ({removed.length})</Heading>
           <div className="table-scroll">
             <table className="diff-table">
               <thead>

@@ -32,6 +32,8 @@ A run whose `--out` or `--markdown-out` cannot hold the results now stops before
 
 `layout.horizontalOverflow` in the JSON output has a new optional `details` list with one sentence for each element. Before, a dialog that runs past the screen looked like a page without overflow, because `scrollWidth` and `innerWidth` were equal. The terminal no longer counts console warnings as errors in the line of a check. `nextSteps` of a scenario role no longer says that the policy passed when the HTTP status is not the expected one. `get_visual_diff` finds routes such as `/docs/v1..v2`, and a route with non-Latin letters in its plain or percent-encoded form.
 
+The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. Run a comparison again to get a report with these changes.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

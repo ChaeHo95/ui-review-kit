@@ -205,6 +205,21 @@ describe('@ui-review-kit/viewer App', () => {
     expect(long).toContain('\u2026');
   });
 
+  it('never skips a heading level on any tab', () => {
+    render(SAMPLE_REPORT);
+    for (const tab of ['Visual', 'Issues', 'Layout', 'Console', 'Network']) {
+      click(tabByLabel(tab));
+      const levels = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'), (heading) =>
+        Number(heading.tagName.slice(1)),
+      );
+      expect(levels.length, tab).toBeGreaterThan(1);
+      levels.reduce((previous, level) => {
+        expect(level - previous, `${tab}: ${levels.join(' ')}`).toBeLessThanOrEqual(1);
+        return level;
+      }, 0);
+    }
+  });
+
   it('restores the screenshot that base and head of an unchanged check share', () => {
     const { headDataUrl, ...shared } = pricingResult.screenshots;
     const results = [{ ...homeResult, screenshots: shared }, pricingResult, {}, null];

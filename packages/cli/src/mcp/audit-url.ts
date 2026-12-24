@@ -7,6 +7,8 @@ import { CHECK_TOOL } from './annotations.js';
 import { DEFAULT_OUT_DIR, type McpToolContext } from './context.js';
 import { toMcpErrorResult, toMcpFailure } from './errors.js';
 import { parseMcpViewports, validateMcpHeaders, validateMcpStorageState } from './inputs.js';
+import { auditOutputSchema } from './output-schemas.js';
+import { toMcpJsonResult } from './result.js';
 import { auditUrlInputSchema } from './schemas.js';
 
 // The CLI hints for these two steps name a flag. A tool call has an argument instead.
@@ -78,6 +80,7 @@ export function registerAuditUrl(server: McpServer, context: McpToolContext): vo
         'Run the axe accessibility rules and design observations on one running page. Writes audit.html, audit.json and a PNG per viewport, and returns base64-free JSON findings. Read nextSteps first. An automated pass does not establish WCAG conformance.',
       annotations: CHECK_TOOL,
       inputSchema: auditUrlInputSchema,
+      outputSchema: auditOutputSchema,
     },
     async (args) => {
       let release: (() => void) | undefined;
@@ -108,7 +111,7 @@ export function registerAuditUrl(server: McpServer, context: McpToolContext): vo
           nextSteps: auditNextSteps(report),
           ...rest,
         };
-        return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }] };
+        return toMcpJsonResult(payload);
       } catch (error) {
         return auditFailure(error, progress);
       } finally {

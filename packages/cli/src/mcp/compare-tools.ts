@@ -23,6 +23,8 @@ import {
   validateMcpMask,
   validateMcpStorageState,
 } from './inputs.js';
+import { compareOutputSchema } from './output-schemas.js';
+import { toMcpJsonResult } from './result.js';
 import { compareGitRefInputSchema, compareUrlsInputSchema } from './schemas.js';
 
 function determineReviewExitCode(
@@ -50,6 +52,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
         'Compare a base URL against a head URL in Playwright for visual, layout, console, hydration, and network regressions. Writes report.html, report.json, and PNG diffs, and returns base64-free JSON evidence. Read nextSteps first, then visual.summary on each check: it says in plain words what differs and where.',
       annotations: CHECK_TOOL,
       inputSchema: compareUrlsInputSchema,
+      outputSchema: compareOutputSchema,
     },
     async (args) => {
       let release: (() => void) | undefined;
@@ -128,14 +131,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
           checks: summaryPayload.checks,
         };
 
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(responsePayload),
-            },
-          ],
-        };
+        return toMcpJsonResult(responsePayload);
       } catch (error) {
         return toMcpErrorResult(error, 'compare_urls');
       } finally {
@@ -156,6 +152,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
         'Automatically check out a base git ref in a temporary git worktree, start local base and head servers using serveCmd, compare visual/layout/console/network changes, write report.html/report.json/PNGs, and clean up servers and worktree. Read nextSteps first, then visual.summary on each check.',
       annotations: COMMAND_CHECK_TOOL,
       inputSchema: compareGitRefInputSchema,
+      outputSchema: compareOutputSchema,
     },
     async (args) => {
       let release: (() => void) | undefined;
@@ -247,14 +244,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
           checks: summaryPayload.checks,
         };
 
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(responsePayload),
-            },
-          ],
-        };
+        return toMcpJsonResult(responsePayload);
       } catch (error) {
         return toMcpErrorResult(error, 'compare_git_ref');
       } finally {

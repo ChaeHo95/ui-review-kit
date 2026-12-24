@@ -8,7 +8,9 @@ A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `
 
 A scenario role accepts [`headerEnv`](auth.md#compare-roles-and-interactions), a map from a header to the environment variable that holds its value. A scenario also writes `index.html` with links to the report of each role and returns its path as `indexHtmlPath`. A page of another tool with that name is never replaced.
 
-The stdio MCP server has two new tools, so a client now lists six. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
+The stdio MCP server has three new tools, so a client now lists seven. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. `compare_history` compares saved `report.json` files and only reads. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
+
+The tools that return JSON now declare an `outputSchema` and also return the result as [`structuredContent`](agents.md#connect-an-mcp-client). The text block is the same as before, so an existing client needs no change.
 
 A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](auth.md#compare-roles-and-interactions). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.
 

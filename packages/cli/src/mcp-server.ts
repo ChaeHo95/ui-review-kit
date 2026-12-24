@@ -4,6 +4,7 @@ import { runInspect, runReview } from '@ui-review-kit/core';
 import { CliUsageError } from './cli-args/types.js';
 import { withGitWorktreeServers } from './git-worktree.js';
 import { registerAuditUrl } from './mcp/audit-url.js';
+import { registerCompareHistory } from './mcp/compare-history.js';
 import { registerCompareGitRef, registerCompareUrls } from './mcp/compare-tools.js';
 import type { McpServerDeps } from './mcp/context.js';
 import { registerInspectUrl } from './mcp/inspect-url.js';
@@ -35,6 +36,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
       instructions: [
         'Use inspect_url for one server, compare_urls for two, or compare_git_ref for a trusted checkout and approved server commands.',
         'Use audit_url for accessibility and design, and run_scenario for an approved plan of roles and steps on test accounts.',
+        'Use compare_history with saved report.json files to see what changed between runs.',
         'Choose a fresh absolute out directory per run. Read nextSteps and check captureWarnings before editing.',
         'Exit code 1 means the policy failed. Keep the evidence. For tool errors read code, message and hint.',
         'Call get_visual_diff with the returned out, route and viewport. Use kind inspect for inspections or overlay for comparisons.',
@@ -56,6 +58,7 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   registerGetVisualDiff(server, context);
   registerAuditUrl(server, context);
   registerRunScenario(server, context);
+  registerCompareHistory(server, context);
 
   return server;
 }

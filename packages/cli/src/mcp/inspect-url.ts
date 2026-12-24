@@ -15,6 +15,8 @@ import {
   validateMcpMask,
   validateMcpStorageState,
 } from './inputs.js';
+import { inspectOutputSchema } from './output-schemas.js';
+import { toMcpJsonResult } from './result.js';
 import { inspectUrlInputSchema } from './schemas.js';
 
 export function registerInspectUrl(server: McpServer, context: McpToolContext): void {
@@ -28,6 +30,7 @@ export function registerInspectUrl(server: McpServer, context: McpToolContext): 
         'Quickly inspect a single running URL for horizontal overflow, broken images, console/hydration errors, and HTTP >= 400 network failures. Returns base64-free JSON evidence and saved PNG paths. Read nextSteps first.',
       annotations: CHECK_TOOL,
       inputSchema: inspectUrlInputSchema,
+      outputSchema: inspectOutputSchema,
     },
     async (args) => {
       let release: (() => void) | undefined;
@@ -79,14 +82,7 @@ export function registerInspectUrl(server: McpServer, context: McpToolContext): 
           checks: summaryPayload.checks,
         };
 
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(responsePayload),
-            },
-          ],
-        };
+        return toMcpJsonResult(responsePayload);
       } catch (error) {
         return toMcpErrorResult(error, 'inspect_url');
       } finally {

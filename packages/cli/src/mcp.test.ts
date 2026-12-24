@@ -179,6 +179,16 @@ async function connectTestMcp(deps: McpServerDeps) {
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  // Every JSON result in this file must carry the same object in both forms.
+  const callTool = client.callTool.bind(client);
+  client.callTool = (async (...args: Parameters<typeof callTool>) => {
+    const result = await callTool(...args);
+    if (!result.isError && args[0].name !== 'get_visual_diff') {
+      const [block] = result.content as Array<{ text: string }>;
+      expect(result.structuredContent).toEqual(JSON.parse(block!.text));
+    }
+    return result;
+  }) as typeof client.callTool;
   return {
     client,
     close: async () => {
@@ -210,7 +220,10 @@ describe('CLI mcp subcommand parsing and help', () => {
     expect(help).toContain('ui-review-kit inspect <url> [options]');
     expect(help).toContain('ui-review-kit mcp');
     expect(help).toContain('--no-crawl');
-    for (const name of ['compare_git_ref, get_visual_diff', 'audit_url, run_scenario'])
+    for (const name of [
+      'compare_git_ref, get_visual_diff',
+      'audit_url, run_scenario, compare_history',
+    ])
       expect(help).toContain(name);
   });
 });
@@ -229,6 +242,7 @@ describe('MCP server tools', () => {
         'get_visual_diff',
         'audit_url',
         'run_scenario',
+        'compare_history',
       ]);
 
       expect(client.getInstructions()).toMatch(/nextSteps.*captureWarnings/);
@@ -239,6 +253,12 @@ describe('MCP server tools', () => {
         destructiveHint: false,
         idempotentHint: false,
         openWorldHint: true,
+      };
+      const savedFileHints = {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
       };
       expect(Object.fromEntries(result.tools.map((tool) => [tool.name, tool.annotations]))).toEqual(
         {
@@ -251,12 +271,8 @@ describe('MCP server tools', () => {
             idempotentHint: false,
             openWorldHint: true,
           },
-          get_visual_diff: {
-            readOnlyHint: true,
-            destructiveHint: false,
-            idempotentHint: true,
-            openWorldHint: false,
-          },
+          get_visual_diff: savedFileHints,
+          compare_history: savedFileHints,
           audit_url: urlCheckHints,
           // Clicks and types in the target app, so it can change application data.
           run_scenario: {
@@ -267,6 +283,23 @@ describe('MCP server tools', () => {
           },
         },
       );
+      // Extra fields must stay valid, so a later version can add one.
+      for (const { name, outputSchema } of result.tools) {
+        if (name === 'get_visual_diff') {
+          expect(outputSchema).toBeUndefined();
+          continue;
+        }
+        expect(outputSchema, name).toMatchObject({ type: 'object' });
+        expect(outputSchema?.required, name).toEqual(
+          expect.arrayContaining(['exitCode', 'nextSteps']),
+        );
+        expect(JSON.stringify(outputSchema), name).not.toContain('"additionalProperties":false');
+      }
+      const historyTool = result.tools.find((t) => t.name === 'compare_history');
+      expect(historyTool?.inputSchema.required).toEqual(['reports']);
+      expect(historyTool?.inputSchema.properties).toMatchObject({
+        reports: { type: 'array', minItems: 2 },
+      });
       const auditTool = result.tools.find((t) => t.name === 'audit_url');
       expect(auditTool?.inputSchema.required).toEqual(['url']);
       expect(Object.keys(auditTool?.inputSchema.properties ?? {}).sort()).toEqual([
@@ -411,6 +444,69 @@ describe('MCP server tools', () => {
           hint: expect.stringContaining('plan'),
         });
       }
+    } finally {
+      await close();
+    }
+  });
+
+  it('compares saved reports and points at new changes', async () => {
+    const cwd = createTempDir();
+    const save = (file: string, routes: Record<string, boolean>, networkRegressions = 0) => {
+      const report = makeReviewReport();
+      const result = report.results[0]!;
+      const changes = Object.values(routes).filter(Boolean).length;
+      writeFileSync(
+        path.join(cwd, file),
+        JSON.stringify({
+          ...report,
+          summary: {
+            ...report.summary,
+            totalChecks: Object.keys(routes).length,
+            visualChanges: changes,
+            networkRegressions,
+          },
+          results: Object.entries(routes).map(([route, changed]) => ({
+            ...result,
+            route,
+            screenshots: { ...result.screenshots, changed },
+          })),
+        }),
+      );
+    };
+    save('one.json', { '/a': false, '/b': false });
+    save('two.json', { '/a': true, '/c': false }, 1);
+    writeFileSync(path.join(cwd, 'broken.json'), '{"secret":"private-fixture"}');
+    const { client, close } = await connectTestMcp({ cwd });
+    const call = async (reports: string[]) => {
+      const response = (await client.callTool({
+        name: 'compare_history',
+        arguments: { reports },
+      })) as { isError?: boolean; content: Array<{ text: string }> };
+      return { isError: response.isError, text: response.content[0]?.text ?? '' };
+    };
+    try {
+      const changed = JSON.parse((await call(['one.json', path.join(cwd, 'two.json')])).text);
+      expect(changed.exitCode).toBe(0);
+      expect(changed.history).toHaveLength(2);
+      expect(changed.history[1].delta).toMatchObject({ added: 1, removed: 1, newVisualChanges: 1 });
+      const steps = changed.nextSteps.join(' ');
+      expect(steps).toMatch(/report 2.*1 added.*1 removed/);
+      expect(steps).toMatch(/1 new visual change/);
+      expect(steps).toMatch(/network regressions/);
+
+      const same = JSON.parse((await call(['one.json', 'one.json'])).text);
+      expect(same.nextSteps.join(' ')).toMatch(/no new/i);
+
+      for (const file of ['broken.json', 'missing.json']) {
+        const { isError, text } = await call(['one.json', file]);
+        expect(isError).toBe(true);
+        expect(JSON.parse(text)).toMatchObject({
+          code: 'INVALID_ARGS',
+          message: expect.stringContaining('position 2'),
+        });
+        expect(text).not.toMatch(/private-fixture|broken|missing\.json/);
+      }
+      expect((await call(['one.json'])).isError).toBe(true);
     } finally {
       await close();
     }
@@ -919,7 +1015,7 @@ describe('MCP server tools', () => {
 
       // Server remains alive after errors.
       const toolsAfterError = await client.listTools();
-      expect(toolsAfterError.tools).toHaveLength(6);
+      expect(toolsAfterError.tools).toHaveLength(7);
     } finally {
       await close();
     }

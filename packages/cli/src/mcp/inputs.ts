@@ -3,6 +3,14 @@ import path from 'node:path';
 import { normalizeRoute, parseViewportSpec, type ViewportPreset } from '@ui-review-kit/core';
 import { CliUsageError } from '../cli-args/types.js';
 import { addViewport } from '../config.js';
+import {
+  FILE_PATH_RULE,
+  HEADER_KEY_RULE,
+  HEADER_VALUE_RULE,
+  isFileContent,
+  isHeaderName,
+  isHeaderValue,
+} from '../input-rules.js';
 
 export function parseMcpPath(raw: string, field: string): string {
   try {
@@ -85,6 +93,9 @@ export function validateMcpStorageState(
   if (rawPath.trim().length === 0) {
     throw new CliUsageError('"storageState" must be a non-empty file path.');
   }
+  if (isFileContent(rawPath)) {
+    throw new CliUsageError(`"storageState" ${FILE_PATH_RULE}`);
+  }
   const resolved = path.resolve(cwd, rawPath);
   let stats;
   try {
@@ -114,11 +125,11 @@ export function validateMcpHeaders(
   const headers: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
     const name = key.trim();
-    if (name.length === 0 || /[\r\n:]/.test(name)) {
-      throw new CliUsageError(`Invalid header name "${key}".`);
+    if (!isHeaderName(name)) {
+      throw new CliUsageError(`"headers" ${HEADER_KEY_RULE}`);
     }
-    if (/[\r\n]/.test(value)) {
-      throw new CliUsageError(`Header "${name}" value must not contain newline characters.`);
+    if (!isHeaderValue(value)) {
+      throw new CliUsageError(`"headers.${name}" ${HEADER_VALUE_RULE}`);
     }
     headers[name] = value;
   }

@@ -11,6 +11,7 @@ import { CliUsageError, type ParsedCliArgs } from './types.js';
 import {
   mergeHeaders,
   parseColorScheme,
+  parseFilePath,
   parseHeaderEntry,
   parseInspectFailOn,
   parseMaskSelectors,
@@ -19,6 +20,7 @@ import {
   parseViewports,
   requireValue,
   resolveCliStorageState,
+  unknownArgument,
 } from './validators.js';
 
 export function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
@@ -55,7 +57,9 @@ export function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
 
     if (!token.startsWith('-')) {
       if (rawUrl !== undefined) {
-        throw new CliUsageError(`Unexpected positional argument "${token}" for inspect.`);
+        throw new CliUsageError(
+          '"inspect" takes one URL. Put quotes around a value that contains spaces.',
+        );
       }
       rawUrl = token;
       continue;
@@ -149,11 +153,7 @@ export function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
         break;
       case '--config':
       case '-c': {
-        const value = readValue();
-        if (value.trim().length === 0) {
-          throw new CliUsageError(`Flag "${flag}" requires a non-empty file path.`);
-        }
-        cliConfigPath = value;
+        cliConfigPath = parseFilePath(readValue(), '--config');
         break;
       }
       case '--no-config':
@@ -169,9 +169,7 @@ export function parseInspectArgs(argv: string[], cwd: string): ParsedCliArgs {
         json = true;
         break;
       default:
-        throw new CliUsageError(
-          `Unknown argument "${token}" for inspect. Run with --help to see valid flags.`,
-        );
+        throw unknownArgument(argv, i, ' for inspect');
     }
   }
 

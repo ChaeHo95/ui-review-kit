@@ -2,10 +2,48 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import { normalizeRoute, parseViewportSpec, type ViewportPreset } from '@ui-review-kit/core';
 import { addViewport, type FailOnMode, type InspectFailOnMode } from '../config.js';
+import {
+  FILE_PATH_RULE,
+  flagName,
+  HEADER_VALUE_RULE,
+  isFileContent,
+  isHeaderName,
+  isHeaderValue,
+} from '../input-rules.js';
 import { CliUsageError } from './types.js';
 
 export const VALID_FAIL_ON = new Set<FailOnMode>(['none', 'regressions', 'visual']);
 export const VALID_INSPECT_FAIL_ON = new Set<InspectFailOnMode>(['none', 'regressions']);
+
+const FLAG_HELP = 'Run with --help to see valid flags.';
+
+/** An argument that the command does not know. Only a flag or a mistyped command is repeated. */
+export function unknownArgument(argv: string[], index: number, command = ''): CliUsageError {
+  const token = argv[index] ?? '';
+  const isCommand = index === 0 && /^[a-z][a-z-]*$/i.test(token);
+  const name = flagName(token) ?? (isCommand ? token : undefined);
+  if (name) return new CliUsageError(`Unknown argument "${name}"${command}. ${FLAG_HELP}`);
+  if (index === 0 && /^https?:\/\//i.test(token))
+    return new CliUsageError(
+      'A URL needs a command or a flag. Use "inspect <url>", or "--base <url>" with "--head <url>".',
+    );
+  const before = argv
+    .slice(0, index)
+    .map(flagName)
+    .filter((flag) => flag !== undefined)
+    .at(-1);
+  return new CliUsageError(
+    `Unexpected value${before ? ` after "${before}"` : ''}. Put quotes around a value that contains spaces. ${FLAG_HELP}`,
+  );
+}
+
+/** Reads the path of a file. The content of the file in its place can hold a secret. */
+export function parseFilePath(raw: string, flag: string): string {
+  if (raw.trim().length === 0)
+    throw new CliUsageError(`Flag "${flag}" requires a non-empty file path.`);
+  if (isFileContent(raw)) throw new CliUsageError(`Flag "${flag}" ${FILE_PATH_RULE}`);
+  return raw;
+}
 
 export function requireValue(
   argv: string[],
@@ -125,14 +163,19 @@ export function parseHeaderEntry(raw: string): { name: string; value: string } {
   }
   const name = raw.slice(0, colonIndex).trim();
   const value = raw.slice(colonIndex + 1).trim();
-  if (name.length === 0) {
-    throw new CliUsageError('Invalid --header format. Header name must not be empty.');
+  if (!isHeaderName(name)) {
+    throw new CliUsageError(
+      'Flag "--header": The text before ":" is not a valid header name. Use "Name:Value".',
+    );
+  }
+  if (!isHeaderValue(value)) {
+    throw new CliUsageError(`Flag "--header": The value ${HEADER_VALUE_RULE}`);
   }
   return { name, value };
 }
 
 export function resolveCliStorageState(rawPath: string, cwd: string): string {
-  const resolved = path.resolve(cwd, rawPath);
+  const resolved = path.resolve(cwd, parseFilePath(rawPath, '--storage-state'));
   let stats;
   try {
     stats = statSync(resolved);

@@ -158,7 +158,7 @@ async function runShellCommand(
       void killProcessTree(child).finally(() => {
         reject(
           new ServerStartError(
-            `Base setup command timed out after ${timeoutMs}ms: ${command}`,
+            `Base setup command timed out after ${timeoutMs}ms.`,
             'Increase --ready-timeout or simplify --base-setup-cmd.',
           ),
         );

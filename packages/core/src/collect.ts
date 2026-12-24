@@ -130,22 +130,26 @@ export function splitUrlCredentials(rawUrl: string): {
 }
 
 export function validateTargetUrl(rawUrl: string, label: string): string {
-  // The input may not parse, so the credentials are cut from the text for the error.
-  const shown = rawUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1');
-  let parsed: URL;
+  let protocol = '';
   try {
-    parsed = new URL(rawUrl);
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.toString();
+    protocol = parsed.protocol;
   } catch {
-    throw new Error(`Invalid ${label} URL "${shown}". Provide a full http:// or https:// URL.`);
+    // The errors below cover an address that does not parse.
   }
 
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  // The input can be incomplete, so everything before the last "@" counts as a sign-in. A text that
+  // does not look like an address is not repeated, because it can be a secret in the wrong place.
+  const address = rawUrl.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, '$1');
+  const lacksScheme = /^(?:[\w.-]+|\[[\da-f:]+\]):\d+(?:[/?#]|$)/i.test(address);
+  const shown = lacksScheme || address.includes('://') ? ` "${address}"` : '';
+  if (protocol && !lacksScheme) {
     throw new Error(
-      `Unsupported protocol "${parsed.protocol}" for ${label} URL "${shown}". Only http: and https: are allowed.`,
+      `Unsupported protocol "${protocol}" for ${label} URL${shown}. Only http: and https: are allowed.`,
     );
   }
-
-  return parsed.toString();
+  throw new Error(`Invalid ${label} URL${shown}. Provide a full http:// or https:// URL.`);
 }
 
 function hashPath(url: URL): string | undefined {

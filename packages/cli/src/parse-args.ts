@@ -1,6 +1,7 @@
 import { parseCompareArgs } from './cli-args/compare.js';
 import { parseInspectArgs } from './cli-args/inspect.js';
 import { CliUsageError, type ParseArgsEnv, type ParsedCliArgs } from './cli-args/types.js';
+import { flagName } from './input-rules.js';
 
 export type { FailOnMode, InspectFailOnMode } from './config.js';
 export { CliUsageError } from './cli-args/types.js';
@@ -30,8 +31,9 @@ export function parseCliArgs(argv: string[], env: ParseArgsEnv = {}): ParsedCliA
       if (token === '--version' || token === '-v') {
         return { kind: 'version' };
       }
+      const name = flagName(token);
       throw new CliUsageError(
-        `Unknown argument "${token}" for mcp. Run "ui-review-kit mcp" with no extra flags.`,
+        `Unknown argument${name ? ` "${name}"` : ''} for mcp. Run "ui-review-kit mcp" with no extra flags.`,
       );
     }
     return { kind: 'mcp' };

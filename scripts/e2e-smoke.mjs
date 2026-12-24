@@ -62,51 +62,59 @@ function getFreePort() {
   });
 }
 
-async function waitForServer(url, getLogs, timeoutMs = 20000) {
+async function waitForServer(url, child, getLogs, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && child.exitCode === null) {
     try {
-      const res = await fetch(url);
-      if (res.ok) {
-        return;
-      }
+      // The log line proves that this server owns the port. Another process could answer the fetch.
+      if (/Local/.test(getLogs()) && (await fetch(url)).ok) return;
     } catch {
       // Server not ready yet.
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`Timed out waiting for server at ${url}\nLogs:\n${getLogs()}`);
+  throw new Error(`The server at ${url} did not start\nLogs:\n${getLogs()}`);
 }
 
-function startDemoServer(variant, port) {
-  const logs = [];
-  const child = spawn(
-    process.execPath,
-    [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
-    {
-      cwd: demoAppDir,
-      env: { ...process.env, VITE_DEMO_VARIANT: variant },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  child.stdout?.on('data', (chunk) => logs.push(String(chunk)));
-  child.stderr?.on('data', (chunk) => logs.push(String(chunk)));
-  return { child, getLogs: () => logs.join('') };
+async function startDemoServer(variant) {
+  for (let attempt = 1; ; attempt += 1) {
+    const port = await getFreePort();
+    const url = `http://127.0.0.1:${port}`;
+    const logs = [];
+    const child = spawn(
+      process.execPath,
+      [viteBinPath, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
+      {
+        cwd: demoAppDir,
+        env: { ...process.env, VITE_DEMO_VARIANT: variant },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    demoServers.push(child);
+    child.stdout.on('data', (chunk) => logs.push(String(chunk)));
+    child.stderr.on('data', (chunk) => logs.push(String(chunk)));
+    try {
+      await waitForServer(`${url}/`, child, () => logs.join(''));
+      return url;
+    } catch (error) {
+      child.kill('SIGTERM');
+      // A script that runs in parallel can take the free port before Vite binds it.
+      if (attempt === 3 || !/already in use/.test(error.message)) throw error;
+    }
+  }
 }
 
-const [basePort, headPort] = await Promise.all([getFreePort(), getFreePort()]);
-const baseUrl = `http://127.0.0.1:${basePort}`;
-const headUrl = `http://127.0.0.1:${headPort}`;
+const demoServers = [];
+// Holds its port for the whole run and drops every connection.
+const droppingServer = createServer((socket) => socket.destroy());
+await new Promise((resolve) => droppingServer.listen(0, '127.0.0.1', resolve));
+droppingServer.unref();
+const unreachableUrl = `http://127.0.0.1:${droppingServer.address().port}`;
 
 const tempDir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-e2e-'));
-const baseServer = startDemoServer('base', basePort);
-const headServer = startDemoServer('head', headPort);
 
 try {
-  await Promise.all([
-    waitForServer(`${baseUrl}/`, baseServer.getLogs),
-    waitForServer(`${headUrl}/`, headServer.getLogs),
-  ]);
+  const [baseUrl, headUrl] = await Promise.all([startDemoServer('base'), startDemoServer('head')]);
 
   if (process.platform !== 'win32') {
     const marker = path.join(tempDir, 'setup.json');
@@ -682,7 +690,7 @@ try {
       assert.ok(existsSync(file), file);
     const auditDown = await mcpClient.callTool({
       name: 'audit_url',
-      arguments: { url: `http://127.0.0.1:${await getFreePort()}`, out: mcpAuditOut },
+      arguments: { url: unreachableUrl, out: mcpAuditOut },
     });
     assert.equal(auditDown.isError, true);
     assert.equal(JSON.parse(auditDown.content[0].text).code, 'NAVIGATION_FAILED');
@@ -741,11 +749,10 @@ try {
     });
     assert.equal(mcpMissingRes.isError, true);
 
-    const closedPort = await getFreePort();
     const mcpUnreachableRes = await mcpClient.callTool({
       name: 'inspect_url',
       arguments: {
-        url: `http://127.0.0.1:${closedPort}`,
+        url: unreachableUrl,
         routes: ['/'],
         viewports: ['desktop'],
         timeout: 4000,
@@ -773,7 +780,6 @@ try {
     'E2E CLI smoke test passed: fail=1, pass=0, invalid=2, inspect(pass=0, fail=1, crawl), mcp(stdio 6 tools+compare_git_ref+image+errors), standalone report.html verified.',
   );
 } finally {
-  baseServer.child.kill('SIGTERM');
-  headServer.child.kill('SIGTERM');
+  for (const server of demoServers) server.kill('SIGTERM');
   rmSync(tempDir, { recursive: true, force: true });
 }

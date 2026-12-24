@@ -6,6 +6,15 @@ import {
   validateTargetUrl,
   type ViewportPreset,
 } from '@ui-review-kit/core';
+import { jsonErrorPosition } from './agent-files.js';
+import {
+  FILE_PATH_RULE,
+  HEADER_KEY_RULE,
+  HEADER_VALUE_RULE,
+  isFileContent,
+  isHeaderName,
+  isHeaderValue,
+} from './input-rules.js';
 
 export type FailOnMode = 'none' | 'regressions' | 'visual';
 export type InspectFailOnMode = 'none' | 'regressions';
@@ -274,14 +283,17 @@ function validateHeadersField(value: unknown, filePath: string): Record<string, 
 
   for (const [key, rawVal] of Object.entries(record)) {
     const name = key.trim();
-    if (name.length === 0 || /[\r\n:]/.test(name)) {
+    if (!isHeaderName(name)) {
+      throw new ConfigError(`Invalid config file "${filePath}": "headers" ${HEADER_KEY_RULE}`);
+    }
+    if (typeof rawVal !== 'string') {
       throw new ConfigError(
-        `Invalid config file "${filePath}": invalid header name "${key}" in "headers".`,
+        `Invalid config file "${filePath}": "headers.${name}" must be a string.`,
       );
     }
-    if (typeof rawVal !== 'string' || /[\r\n]/.test(rawVal)) {
+    if (!isHeaderValue(rawVal)) {
       throw new ConfigError(
-        `Invalid config file "${filePath}": "headers.${key}" must be a single-line string.`,
+        `Invalid config file "${filePath}": "headers.${name}" ${HEADER_VALUE_RULE}`,
       );
     }
     headers[name] = rawVal;
@@ -405,6 +417,9 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
       'storageState',
       filePath,
     );
+    if (isFileContent(rawStorageState)) {
+      throw new ConfigError(`Invalid config file "${filePath}": "storageState" ${FILE_PATH_RULE}`);
+    }
     const resolvedStorageState = path.resolve(path.dirname(filePath), rawStorageState);
     assertExistingFile(resolvedStorageState, 'Storage state');
     config.storageState = resolvedStorageState;
@@ -428,6 +443,14 @@ export function validateConfigObject(raw: unknown, filePath: string): ReviewConf
   return config;
 }
 
+/** The parser message can quote the file, and a header value in it can be a secret. */
+function invalidJson(filePath: string, error: unknown): ConfigError {
+  return new ConfigError(
+    `Invalid JSON in config file "${filePath}"${jsonErrorPosition(error)}. Check for text without quotes and for a missing or extra comma.`,
+    { cause: error },
+  );
+}
+
 export function loadConfigFile(filePath: string): LoadedConfig {
   assertExistingFile(filePath, 'Config');
 
@@ -443,8 +466,7 @@ export function loadConfigFile(filePath: string): LoadedConfig {
   try {
     parsed = JSON.parse(rawText);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ConfigError(`Invalid JSON in config file "${filePath}": ${detail}`, { cause: error });
+    throw invalidJson(filePath, error);
   }
 
   return {
@@ -467,8 +489,7 @@ export function readConfigColorScheme(cwd: string): 'light' | 'dark' | undefined
   try {
     parsed = JSON.parse(readFileSync(filePath, 'utf8'));
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ConfigError(`Invalid JSON in config file "${filePath}": ${detail}`, { cause: error });
+    throw invalidJson(filePath, error);
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new ConfigError(`Invalid config file "${filePath}": root value must be a JSON object.`);

@@ -22,6 +22,8 @@ With pnpm 11 and 12, earlier versions could change the packages of your project 
 
 The path of a target URL [now counts](cli.md#use-a-url-with-a-path). Earlier versions dropped it, so `inspect http://127.0.0.1:3000/pricing` checked `/`, and two previews such as `/pr-1/` and `/pr-2/` on one host were compared as the same page and passed. If you pass a URL with a path and `--routes` that start at the root of the host, remove the path from the URL. The same rule applies to `inspect_url`, `compare_urls`, the action and scenario plans. A full address in `--routes` now ends with exit 2, and a page that answers with an HTTP error on both builds adds a warning.
 
+Errors about wrong arguments and config files no longer repeat the value. Earlier versions could print a header value, a password in a URL or the content of a sign-in state, for example when a header was passed without quotes. If that happened in a CI log, replace the secret. A header with an invalid name or a control character in its value now ends with exit 2. The browser sent such a request before, and a Node.js server answered it with an empty HTTP 400 page.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

@@ -12,6 +12,7 @@ import {
   mergeHeaders,
   parseColorScheme,
   parseFailOn,
+  parseFilePath,
   parseHeaderEntry,
   parseMaskSelectors,
   parsePath,
@@ -20,6 +21,7 @@ import {
   parseViewports,
   requireValue,
   resolveCliStorageState,
+  unknownArgument,
 } from './validators.js';
 
 export function parseCompareArgs(
@@ -212,11 +214,7 @@ export function parseCompareArgs(
       }
       case '--config':
       case '-c': {
-        const value = readValue();
-        if (value.trim().length === 0) {
-          throw new CliUsageError(`Flag "${flag}" requires a non-empty file path.`);
-        }
-        cliConfigPath = value;
+        cliConfigPath = parseFilePath(readValue(), '--config');
         break;
       }
       case '--no-config':
@@ -244,7 +242,7 @@ export function parseCompareArgs(
         json = true;
         break;
       default:
-        throw new CliUsageError(`Unknown argument "${token}". Run with --help to see valid flags.`);
+        throw unknownArgument(argv, i);
     }
   }
 

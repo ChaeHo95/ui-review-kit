@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { validateHeaderName } from 'node:http';
 import { parseViewportSpec } from '@ui-review-kit/core';
 import { z } from 'zod';
 import { jsonErrorPosition } from './agent-files.js';
+import { isHeaderName } from './input-rules.js';
 
 // The rule texts below reach the CLI and MCP output. They never repeat a value from the plan.
 const URL_RULE = 'must be an http:// or https:// URL without a user name or password';
@@ -33,14 +33,6 @@ const step = z.discriminatedUnion(
   ],
   { error: 'must be visible, hidden, click, hover, fill or press' },
 );
-const isHeaderName = (name: string) => {
-  try {
-    validateHeaderName(name);
-    return true;
-  } catch {
-    return false;
-  }
-};
 // Maps a header to the variable that holds its value, so the plan never contains the value.
 const headerEnv = z
   .record(z.string(), z.string())

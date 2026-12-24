@@ -1,6 +1,10 @@
 # Choose a version
 
-## Changes after 0.10.3
+## Upgrade to 0.11.0
+
+Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.
+
+If your workflow pins the action to `v0.10`, it stays on the 0.10 line. Change the pin to `chaeho95/ui-review-kit@v0.11` to move. The inputs and outputs of the action are unchanged.
 
 The `audit` command accepts [`--header "Name:Value"`](audit.md#choose-a-page-state) for a page that needs a token or a preview header. Repeat the flag for more headers. The value stays out of the reports, the output and the error text. Audits without the flag behave as before.
 
@@ -18,9 +22,9 @@ A scenario plan that cannot run now says what is wrong: a missing file, a JSON s
 
 `get_visual_diff` accepts `kind: "audit"` and returns a screenshot of `audit_url` or the `audit` command. It needs `images/audit-index.json`, which an audit from this version writes, so run an older audit again.
 
-## Upgrade to 0.10.3
+## Changes in 0.10.3
 
-Run `pnpm add -D ui-review-kit@0.10.3` in the project and restart your MCP client. [Refresh the bundled guide and helper](agents.md#install-the-agent-guide) after you review any local edits. This patch keeps every contract of 0.10.2: the exit codes, report schema `0.1`, all MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.
+This patch keeps every contract of 0.10.2: the exit codes, report schema `0.1`, all MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.
 
 The two tools of the [shared report server](agents.md#share-a-read-only-report), `get_review_summary` and `get_visual_diff`, now state all four [annotation hints](agents.md#tool-annotations). They declare `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true` and `openWorldHint: false`. Version 0.10.2 left the hints out, so a client could fall back to the protocol defaults and treat these tools as destructive. Your client may now ask for approval less often when an agent calls them. Tool names, inputs and responses are unchanged, and so are the hints of the four stdio tools.
 

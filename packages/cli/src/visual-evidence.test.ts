@@ -20,7 +20,7 @@ import {
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatInspectTerminalSummary, formatTerminalSummary } from './index.js';
-import { buildAgentJsonSummary } from './json-output.js';
+import { buildAgentJsonSummary, buildInspectJsonSummary } from './json-output.js';
 import { createMcpServer } from './mcp-server.js';
 import { VIEWER_PLACEHOLDER } from './render-html.js';
 import { renderMarkdownSummary } from './render-markdown.js';
@@ -612,6 +612,48 @@ it('asks for a fix when only the HTTP status is unexpected', () => {
   expect(wrong).toContain('HTTP status of /admin [desktop]');
   expect(wrong).toContain('rerun');
   expect(wrong).not.toMatch(/passed its policy|No action needed/);
+});
+
+it('names the color scheme that the pages were captured in', () => {
+  const white = paintPng(8, 8, () => WHITE);
+  const paths = [{ base: 'base.png', head: 'head.png', diff: 'diff.png' }];
+  const inspection: InspectReport = {
+    schemaVersion: '0.1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    url: 'http://127.0.0.1:4173',
+    routes: [],
+    viewports: [],
+    summary: {
+      totalChecks: 0,
+      layoutIssues: 0,
+      consoleErrors: 0,
+      networkErrors: 0,
+      status: 'pass',
+    },
+    results: [],
+  };
+  const outputs = (scheme: Pick<ReviewReport, 'colorScheme'>) => {
+    const report = { ...makeReport([makeResult('/', white, white)]), ...scheme };
+    return {
+      json: [
+        buildAgentJsonSummary(report, 'report.json', 'report.html', 0, paths).colorScheme,
+        buildInspectJsonSummary({ ...inspection, ...scheme }, 0, []).colorScheme,
+      ],
+      text: [
+        formatTerminalSummary(report, 'report.json', 'report.html'),
+        formatInspectTerminalSummary({ ...inspection, ...scheme }, []),
+        renderMarkdownSummary(report),
+      ].map((text) => text.includes('Color scheme: dark')),
+    };
+  };
+  const nowhere = [false, false, false];
+  expect(outputs({ colorScheme: 'dark' })).toEqual({
+    json: ['dark', 'dark'],
+    text: [true, true, true],
+  });
+  // Light is the default, so the text outputs leave it out.
+  expect(outputs({ colorScheme: 'light' })).toEqual({ json: ['light', 'light'], text: nowhere });
+  expect(outputs({})).toEqual({ json: [undefined, undefined], text: nowhere });
 });
 
 it('keeps the last comparison when a later PNG cannot be saved', () => {

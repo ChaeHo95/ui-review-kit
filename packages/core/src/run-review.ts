@@ -1,5 +1,6 @@
 import { expiredCookieWarning, readStorageState } from './storage-state.js';
 import {
+  DEFAULT_COLOR_SCHEME,
   collectPageSnapshot,
   launchReviewBrowser,
   planRoutes,
@@ -205,6 +206,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     headUrl: splitUrlCredentials(validatedHeadUrl).url,
     routes,
     viewports,
+    colorScheme: options.colorScheme ?? DEFAULT_COLOR_SCHEME,
     visualThreshold,
     visualMinRegionPixels,
     summary,

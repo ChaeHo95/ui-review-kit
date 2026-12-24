@@ -138,6 +138,7 @@ export function TopBar({
           {report.routes.length} {report.routes.length === 1 ? 'route' : 'routes'} x{' '}
           {report.viewports.length} {report.viewports.length === 1 ? 'viewport' : 'viewports'}
           {viewportNames ? ` (${viewportNames})` : ''}
+          {report.colorScheme && `, ${report.colorScheme} color scheme`}
         </span>
         <span className="meta-pair generated-at">
           <span className="meta-label">Generated</span>

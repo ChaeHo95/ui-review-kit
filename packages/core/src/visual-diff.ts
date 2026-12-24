@@ -1,6 +1,13 @@
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { markColorChanges } from './color-changes.js';
+import {
+  DIFF_MASK_COLOR,
+  DIFF_PADDING_ALPHA,
+  DIFF_PADDING_COLOR,
+  encodeDiffMask,
+  readPngSize,
+} from './diff-mask.js';
 import type {
   ColorChange,
   VisualChangeReason,
@@ -10,9 +17,6 @@ import type {
   VerticalShift,
 } from './types.js';
 
-export const DIFF_MASK_COLOR: [number, number, number] = [236, 72, 153];
-export const DIFF_PADDING_COLOR: [number, number, number] = [245, 158, 11];
-export const DIFF_PADDING_ALPHA = 96;
 export const DEFAULT_VISUAL_THRESHOLD = 0.001;
 export const DEFAULT_VISUAL_MIN_REGION_PIXELS = 100;
 export const MAX_DIFF_REGIONS = 50;
@@ -48,9 +52,9 @@ function pngToDataUrl(buffer: Buffer): string {
   return `data:image/png;base64,${buffer.toString('base64')}`;
 }
 
-function decodePng(buffer: Buffer, label: 'base' | 'head'): PNG {
+function decode<T>(label: 'base' | 'head', read: () => T): T {
   try {
-    return PNG.sync.read(buffer);
+    return read();
   } catch (error) {
     throw new Error(
       `Failed to decode ${label} screenshot PNG: ${error instanceof Error ? error.message : String(error)}`,
@@ -510,13 +514,37 @@ export function describeVisualChange(input: {
   return parts.join(' ');
 }
 
-// Run-length encoding works well on mostly transparent masks. Repeated RGBA colors
-// compress better as sequences once they cover a sizeable part of the canvas.
-function encodeDiffMask(diffPng: PNG, diffPixels: number): Buffer {
-  if (diffPixels >= diffPng.width * diffPng.height * 0.05) {
-    return PNG.sync.write(diffPng, { filterType: 0, deflateStrategy: 0, deflateLevel: 1 });
-  }
-  return PNG.sync.write(diffPng, { filterType: 0 });
+/** Equal bytes show the same pixels, so only the size and the masked area are left to report. */
+function describeEqualCaptures(
+  capture: Buffer,
+  ignoreRects: PixelRect[] | undefined,
+): ScreenshotComparison {
+  const { width, height } = decode('base', () => readPngSize(capture));
+  const ignoredPixels = buildIgnoreMask(width, height, ignoreRects)?.pixels ?? 0;
+  const dataUrl = pngToDataUrl(capture);
+  return {
+    baseDataUrl: dataUrl,
+    headDataUrl: dataUrl,
+    diffDataUrl: pngToDataUrl(encodeDiffMask(undefined, width, height)),
+    width,
+    height,
+    diffPixels: 0,
+    diffRatio: 0,
+    baseWidth: width,
+    baseHeight: height,
+    headWidth: width,
+    headHeight: height,
+    overlapDiffPixels: 0,
+    overlapDiffRatio: 0,
+    paddingDiffPixels: 0,
+    changed: false,
+    regions: [],
+    regionCount: 0,
+    maxRegionPixels: 0,
+    ...(ignoredPixels > 0 ? { ignoredPixels } : {}),
+    changeReasons: [],
+    summary: NO_PIXEL_DIFFERENCES,
+  };
 }
 
 export function compareScreenshots(
@@ -524,9 +552,9 @@ export function compareScreenshots(
   headBuffer: Buffer,
   options: CompareScreenshotsOptions = {},
 ): ScreenshotComparison {
-  const basePng = decodePng(baseBuffer, 'base');
-  const identical = baseBuffer.equals(headBuffer);
-  const headPng = identical ? basePng : decodePng(headBuffer, 'head');
+  if (baseBuffer.equals(headBuffer)) return describeEqualCaptures(baseBuffer, options.ignoreRects);
+  const basePng = decode('base', () => PNG.sync.read(baseBuffer));
+  const headPng = decode('head', () => PNG.sync.read(headBuffer));
 
   if (basePng.width <= 0 || basePng.height <= 0 || headPng.width <= 0 || headPng.height <= 0) {
     throw new Error('Screenshot PNG dimensions must be positive.');
@@ -542,12 +570,7 @@ export function compareScreenshots(
   const overlapHeight = Math.min(baseHeight, headHeight);
   const overlapPixels = overlapWidth * overlapHeight;
 
-  // Identical captures need no pixel comparison. Reuse the private decode for the blank mask.
-  const diffPng = identical ? basePng : new PNG({ width, height });
-  if (identical) {
-    diffPng.data.fill(0);
-    diffPng.gamma = 0;
-  }
+  const diffData = new Uint8Array(width * height * 4);
 
   const mask = buildIgnoreMask(width, height, options.ignoreRects);
   const ignoreMask = mask?.data;
@@ -558,43 +581,35 @@ export function compareScreenshots(
   // Pixelmatch only sees the area both screenshots cover, so padding never depends on page colors.
   const sharesCanvasRows = overlapWidth === width;
   const overlapDiff = sharesCanvasRows
-    ? diffPng.data.subarray(0, overlapPixels * 4)
+    ? diffData.subarray(0, overlapPixels * 4)
     : new Uint8Array(overlapPixels * 4);
 
   const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
   const minRegionPixels = options.minRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
 
-  let clearDiffPixels = 0;
-  let colors: ReturnType<typeof markColorChanges> = {
-    differentPixels: 0,
-    addedPixels: 0,
-    colorChanges: [],
-  };
-  if (!identical) {
-    const baseRows = cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4);
-    const headRows = cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4);
-    clearDiffPixels = pixelmatch(baseRows, headRows, overlapDiff, overlapWidth, overlapHeight, {
-      threshold: PIXELMATCH_THRESHOLD,
-      includeAA: false,
-      diffMask: true,
-      diffColor: DIFF_MASK_COLOR,
-      ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
-    });
-    colors = markColorChanges(baseRows, headRows, overlapDiff, {
-      width: overlapWidth,
-      height: overlapHeight,
-      // A limit of 0 turns the size rules off, and this rule with them.
-      minPixels: minRegionPixels > 0 ? minRegionPixels : Infinity,
-      maskColor: DIFF_MASK_COLOR,
-      ignoreMask: overlapIgnore,
-    });
-  }
+  const baseRows = cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4);
+  const headRows = cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4);
+  const clearDiffPixels = pixelmatch(baseRows, headRows, overlapDiff, overlapWidth, overlapHeight, {
+    threshold: PIXELMATCH_THRESHOLD,
+    includeAA: false,
+    diffMask: true,
+    diffColor: DIFF_MASK_COLOR,
+    ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
+  });
+  const colors = markColorChanges(baseRows, headRows, overlapDiff, {
+    width: overlapWidth,
+    height: overlapHeight,
+    // A limit of 0 turns the size rules off, and this rule with them.
+    minPixels: minRegionPixels > 0 ? minRegionPixels : Infinity,
+    maskColor: DIFF_MASK_COLOR,
+    ignoreMask: overlapIgnore,
+  });
   const overlapDiffPixels = clearDiffPixels + colors.addedPixels;
 
   if (!sharesCanvasRows && overlapDiffPixels > 0) {
     const rowBytes = overlapWidth * 4;
     for (let y = 0; y < overlapHeight; y += 1) {
-      diffPng.data.set(overlapDiff.subarray(y * rowBytes, (y + 1) * rowBytes), y * width * 4);
+      diffData.set(overlapDiff.subarray(y * rowBytes, (y + 1) * rowBytes), y * width * 4);
     }
   }
 
@@ -611,10 +626,10 @@ export function compareScreenshots(
           continue;
         }
         const offset = (y * width + x) * 4;
-        diffPng.data[offset] = DIFF_PADDING_COLOR[0];
-        diffPng.data[offset + 1] = DIFF_PADDING_COLOR[1];
-        diffPng.data[offset + 2] = DIFF_PADDING_COLOR[2];
-        diffPng.data[offset + 3] = DIFF_PADDING_ALPHA;
+        diffData[offset] = DIFF_PADDING_COLOR[0];
+        diffData[offset + 1] = DIFF_PADDING_COLOR[1];
+        diffData[offset + 2] = DIFF_PADDING_COLOR[2];
+        diffData[offset + 3] = DIFF_PADDING_ALPHA;
         paddingDiffPixels += 1;
       }
     }
@@ -641,7 +656,7 @@ export function compareScreenshots(
   const { regions, regionCount, maxRegionPixels, maxDenseRegionPixels } =
     overlapDiffPixels > 0
       ? findDiffRegions(
-          diffPng.data,
+          diffData,
           width,
           height,
           MAX_DIFF_REGIONS,
@@ -675,11 +690,10 @@ export function compareScreenshots(
         )
       : undefined;
 
-  const baseDataUrl = pngToDataUrl(baseBuffer);
   return {
-    baseDataUrl,
-    headDataUrl: identical ? baseDataUrl : pngToDataUrl(headBuffer),
-    diffDataUrl: pngToDataUrl(encodeDiffMask(diffPng, diffPixels)),
+    baseDataUrl: pngToDataUrl(baseBuffer),
+    headDataUrl: pngToDataUrl(headBuffer),
+    diffDataUrl: pngToDataUrl(encodeDiffMask(diffData, width, height)),
     width,
     height,
     diffPixels,

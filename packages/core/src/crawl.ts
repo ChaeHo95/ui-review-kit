@@ -240,13 +240,14 @@ export async function discoverRoutes(
         const foundRoutes = extractSameOriginRoutes(page.url(), rawHrefs, { baseOrigin });
         for (const found of foundRoutes) {
           const route = routeInFolder(found, folder);
-          if (route !== undefined && !seen.has(found)) {
-            seen.add(found);
-            discovered.push(route);
-            queue.push(route);
-            if (discovered.length >= maxRoutes) {
-              break;
-            }
+          if (route === undefined || seen.has(pageKey(route))) {
+            continue;
+          }
+          seen.add(pageKey(route));
+          discovered.push(route);
+          queue.push(route);
+          if (discovered.length >= maxRoutes) {
+            break;
           }
         }
       }

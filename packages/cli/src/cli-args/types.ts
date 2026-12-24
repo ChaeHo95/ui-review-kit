@@ -7,6 +7,8 @@ export type ParsedRunArgs = {
   headUrl: string;
   /** Without it, the URLs name the page. */
   routes?: string[];
+  /** A sentence for the user about these options. */
+  notice?: string;
   crawl?: boolean;
   scrollPage?: boolean;
   colorScheme?: 'light' | 'dark';
@@ -56,6 +58,8 @@ export type ParsedInspectArgs = {
   url: string;
   /** Without it, the URL names the page. */
   routes?: string[];
+  /** A sentence for the user about these options. */
+  notice?: string;
   crawl?: boolean;
   scrollPage?: boolean;
   colorScheme?: 'light' | 'dark';

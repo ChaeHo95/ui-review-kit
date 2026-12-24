@@ -123,6 +123,12 @@ describe('URL validation and route normalization', () => {
     ['http://h/pricing', '/pricing?plan=pro', 'http://h/pricing?plan=pro'],
     ['http://h/%EA%B0%80/', '/가/b', 'http://h/%EA%B0%80/b'],
     ['http://h/app', '/apple', 'http://h/app/apple'],
+    // A target can name the file of its start page. The routes are next to that file.
+    ['http://h/pr-1/index.html', '/', 'http://h/pr-1/index.html'],
+    ['http://h/pr-1/index.html', '/about.html', 'http://h/pr-1/about.html'],
+    ['http://h/index.htm?v=2', '/pr-1/index.htm', 'http://h/pr-1/index.htm'],
+    ['http://h/shop/start.php', '/cart.php?id=1', 'http://h/shop/cart.php?id=1'],
+    ['http://h/v1.2', '/intro', 'http://h/v1.2/intro'],
     // A route never leads to another host.
     ['http://h/', '//other.example/x', 'http://h//other.example/x'],
     ['http://h/', '/\\\\other.example', 'http://h///other.example'],

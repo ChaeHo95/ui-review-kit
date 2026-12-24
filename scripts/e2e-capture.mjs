@@ -48,10 +48,13 @@ const PAGES = {
     '<body><img id="own" width="10" height="10"><img id="other" width="10" height="10"><script>own.src=location.origin+"/missing.png";' +
     'other.src="http://127.0.0.1:9/missing.png";new WebSocket("ws://"+location.host+"/socket?id="+Math.random())</script></body>',
   // Two previews of one site in folders of one host. The site itself is at the root.
+  '/': '<body><a href="/">Home</a> <a href="/?lang=en">English</a> <a href="/plain">Plain</a></body>',
   '/pr-1/': '<body style="margin:0"><h1>Shop</h1></body>',
+  '/pr-1/index.html': '<body><a href="index.html">Home</a> <a href="pricing">Pricing</a></body>',
   '/pr-1/pricing': '<body><h1>Pricing</h1></body>',
   '/pr-2/':
     '<body style="margin:0;background:#036"><h1>Shop</h1><a href="pricing">Pricing</a> <a href="/plain">Site</a></body>',
+  '/pr-2/index.html': '<body><a href="index.html">Home</a> <a href="pricing">Pricing</a></body>',
   '/pr-2/pricing': '<body><h1>Pricing</h1></body>',
   '/dialogs':
     '<body><h1>Dialogs</h1><script>alert("notice");document.title=String(confirm("continue?"))</script></body>',
@@ -897,6 +900,15 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       previews.results.map((check) => check.screenshots.changed),
       [true, false],
     );
+    // A target can name the file of its start page.
+    const files = await compare('/pr-1/index.html', '/pr-2/index.html', { crawl: true });
+    assert.deepEqual(opened(files), [
+      ['/', '/pr-1/index.html', '/pr-2/index.html'],
+      ['/pricing', '/pr-1/pricing', '/pr-2/pricing'],
+    ]);
+    // A link to the start page does not lead to a second check of it when the target has a query,
+    // such as the token of a preview.
+    assert.deepEqual(await discoverRoutes(`${origin}/?token=a`), ['/', '/plain']);
     // Both builds can lack the page, which looks like a check without findings.
     const missing = await compare('/pr-1', '/pr-2', { routes: ['/prices'] });
     assert.deepEqual(opened(missing), [['/prices', '/pr-1/prices', '/pr-2/prices']]);
@@ -905,7 +917,7 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
     ]);
     await assert.rejects(compare('/?build=1', '/?build=2', { routes: ['/plain'] }), {
       message:
-        'Base and head open the same page for the route "/plain". The query and fragment of a target URL count only when no route is listed.',
+        'Base and head open the same page for the route "/plain". A route keeps only the host and the path of a target URL, so both targets need a different host, port or path.',
     });
 
     // One page is the route itself, and the crawler covers the site of that page.

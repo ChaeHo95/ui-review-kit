@@ -215,3 +215,27 @@ export function parseColorScheme(value: string): 'light' | 'dark' {
   }
   return value;
 }
+
+/**
+ * The config file lists the routes of the project. A page in the URLs of the command line is a
+ * request for that page. Two paths are the folders of two previews, and the routes are in them.
+ */
+export function chooseRoutes(
+  cliRoutes: string[] | undefined,
+  configRoutes: string[] | undefined,
+  typedUrls: string[],
+): { routes?: string[]; notice?: string } {
+  if (cliRoutes) return { routes: cliRoutes };
+  if (!configRoutes) return {};
+  const pages = new Set(
+    typedUrls.map((typed) => {
+      const { pathname, search, hash } = new URL(typed);
+      return pathname + search + hash;
+    }),
+  );
+  if (pages.size !== 1 || pages.has('/')) return { routes: configRoutes };
+  return {
+    notice:
+      'The routes of the config file are not checked, because the URL names a page. Add --routes to check more pages.',
+  };
+}

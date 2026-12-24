@@ -34,7 +34,8 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
     viewports: [{ name: 'mobile', width: 375, height: 812 }],
     results: [
       {
-        route: '/a?private-fixture',
+        // A site can have a page at an address such as http://host//a.
+        route: '//a?private-fixture',
         viewport: 'mobile',
         screenshots: {
           changed: false,

@@ -9,6 +9,7 @@ import { resolveConfig, type FailOnMode } from '../config.js';
 import { DEFAULT_READY_PATH, DEFAULT_READY_TIMEOUT_MS } from '../git-worktree.js';
 import { CliUsageError, type ParsedCliArgs } from './types.js';
 import {
+  chooseRoutes,
   mergeHeaders,
   parseColorScheme,
   parseFailOn,
@@ -360,13 +361,14 @@ export function parseCompareArgs(
     throw new CliUsageError('Missing required flag "--head <url>".');
   }
 
-  const routes = cliRoutes ?? loadedConfig?.config.routes;
+  const typedUrls = cliBaseUrl && cliHeadUrl ? [cliBaseUrl, cliHeadUrl] : [];
+  const routes = chooseRoutes(cliRoutes, loadedConfig?.config.routes, typedUrls);
 
   return {
     kind: 'run',
     baseUrl,
     headUrl,
-    ...(routes !== undefined ? { routes } : {}),
+    ...routes,
     ...(crawl ? { crawl: true } : {}),
     ...(scrollPage ? { scrollPage: true } : {}),
     ...(colorScheme ? { colorScheme } : {}),

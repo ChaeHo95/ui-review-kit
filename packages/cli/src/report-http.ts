@@ -28,7 +28,7 @@ function snapshotSchema(folder: string) {
       z.object({
         route: z
           .string()
-          .regex(/^\/(?!\/)/)
+          .startsWith('/')
           .transform((value) => value.split(/[?#]/)[0]),
         viewport: z.string().regex(/^[\w.-]+$/),
         screenshots: z.object({

@@ -46,7 +46,7 @@ The readiness check accepts HTTP 200 through 499. A 404 can therefore count as r
 
 ## Use a URL with a path
 
-Without `--routes`, a command checks the page that the URL names. `inspect http://127.0.0.1:3000/pricing` checks `/pricing` and ignores the `routes` of a config file.
+Without `--routes`, a command checks the page that the URL names. `inspect http://127.0.0.1:3000/pricing` checks `/pricing`, and so does a comparison when both URLs name that page. The `routes` of a config file are then not checked, and a note on stderr says so.
 
 With `--routes`, the path of the URL comes before each route. This command compares `/pr-1/pricing` with `/pr-2/pricing` on one host:
 
@@ -56,6 +56,8 @@ pnpm dlx ui-review-kit@0.11.0 \
   --head https://preview.example.com/pr-2/ \
   --routes /,/pricing --no-open
 ```
+
+Two different paths are the folders of two previews, so the `routes` of a config file are opened below them as well. A URL can also name the file of a start page: the routes of `/pr-1/index.html` are in `/pr-1/`.
 
 A route that already starts with the path is opened as it is. If your routes start at the root of the host, leave the path out of the URL.
 

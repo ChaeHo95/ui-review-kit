@@ -120,17 +120,34 @@ describe('parseCliArgs', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ui-review-kit-routes-'));
     try {
       const io = { cwd: dir, isCI: true, isTTY: false };
-      const routesOf = (...args: string[]) =>
-        (parseCliArgs(args, io) as { routes?: string[] }).routes;
+      const parse = (...args: string[]) =>
+        parseCliArgs(args, io) as { routes?: string[]; notice?: string };
+      const routesOf = (...args: string[]) => parse(...args).routes;
       const page = ['inspect', 'http://localhost/pricing'];
+      const compare = (base: string, head: string) => ['--base', base, '--head', head];
+      const samePage = compare('http://a/pricing', 'http://b/pricing');
       expect(routesOf(...page)).toBeUndefined();
-      expect(routesOf('--base', 'http://h/pr-1/', '--head', 'http://h/pr-2/')).toBeUndefined();
+      expect(routesOf(...compare('http://h/pr-1/', 'http://h/pr-2/'))).toBeUndefined();
       writeFileSync(path.join(dir, 'ui-review-kit.config.json'), '{"routes":["/about"]}');
-      // An inspected page wins over the list in the file, and a list on the command line over both.
+      // A page in the URL wins over the list in the file, and a list on the command line over both.
       expect(routesOf(...page)).toBeUndefined();
+      expect(routesOf(...samePage)).toBeUndefined();
+      for (const args of [page, samePage]) {
+        expect(parse(...args).notice).toMatch(/^The routes of the config file are not checked/);
+        expect(parse(...args, '--routes', '/team').notice).toBeUndefined();
+      }
       expect(routesOf('inspect', 'http://localhost')).toEqual(['/about']);
+      expect(routesOf(...compare('http://a', 'http://b/'))).toEqual(['/about']);
       expect(routesOf(...page, '--routes', '/team')).toEqual(['/team']);
-      expect(routesOf('--base', 'http://h/pr-1/', '--head', 'http://h/pr-2/')).toEqual(['/about']);
+      expect(routesOf(...samePage, '--routes', '/team')).toEqual(['/team']);
+      // Two paths are the folders of two previews. The routes of the file are in each of them.
+      expect(routesOf(...compare('http://h/pr-1/', 'http://h/pr-2/'))).toEqual(['/about']);
+      // URLs and routes that are in one file belong together.
+      writeFileSync(
+        path.join(dir, 'ui-review-kit.config.json'),
+        '{"base":"http://a/app","head":"http://b/app","routes":["/about"]}',
+      );
+      expect(routesOf()).toEqual(['/about']);
     } finally {
       rmSync(dir, { recursive: true });
     }

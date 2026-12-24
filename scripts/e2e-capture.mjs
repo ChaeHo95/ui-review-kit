@@ -749,15 +749,16 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
   });
 
   part('a page that never rests', async (browser) => {
-    // No capture begins after the first one that is three seconds late, also when each capture
-    // takes long. A page that has come to rest by then has no warning.
+    // No capture begins after the first one that is three seconds late. The second capture ends
+    // later than that but began in time, so a third one follows. It begins late on every machine,
+    // which keeps the count the same when a capture stalls. A page at rest by then has no warning.
     const changeUntil = async (lastChange) => {
       let captures = 0;
       const slow = beforeCaptures(browser, async (page, count) => {
         captures = count;
         const blue = Math.min(count, lastChange);
         await page.evaluate(`document.body.style.background = 'rgb(0, 51, ${blue})'`);
-        await new Promise((resolve) => setTimeout(resolve, 1300));
+        if (count === 2) await new Promise((resolve) => setTimeout(resolve, 2900));
       });
       const { captureWarnings } = await collectPageSnapshot(
         slow,
@@ -767,9 +768,9 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       );
       return { captures, warnings: captureWarnings.map((text) => text.split(' at ')[0]) };
     };
-    assert.deepEqual(await Promise.all([Infinity, 3].map(changeUntil)), [
-      { captures: 4, warnings: ['Content changed between two captures 250 ms apart'] },
-      { captures: 4, warnings: [] },
+    assert.deepEqual(await Promise.all([Infinity, 2].map(changeUntil)), [
+      { captures: 3, warnings: ['Content changed between two captures 250 ms apart'] },
+      { captures: 3, warnings: [] },
     ]);
   });
 

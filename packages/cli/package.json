@@ -50,7 +50,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
+    "@types/node": "^20.19.43",
     "@types/pngjs": "^6.0.5",
     "@ui-review-kit/core": "workspace:*",
     "tsup": "^9.0.0",

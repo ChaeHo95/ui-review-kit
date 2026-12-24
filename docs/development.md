@@ -41,6 +41,10 @@ The script starts both demo variants, compares `/` and `/pricing` on desktop and
 
 The Pages workflow publishes the page from `main` when the viewer, the core package, the CLI, the demo app, the script or the workflow changes. It also runs on manual start. It does not run for pull requests or releases: the merge that sets a release version already publishes that commit.
 
+## Keep the supported Node.js versions
+
+The published CLI supports Node.js 20 and later, while this repository uses 22. Both packages install the types of Node.js 20, so `pnpm run check` fails when the code calls an API that only a later version has.
+
 ## Check rendering changes
 
 After the build, run these checks from the repository root.

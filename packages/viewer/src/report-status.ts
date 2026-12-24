@@ -25,6 +25,20 @@ export function countNetworkDiffTotal(result: RouteDiffResult): number {
   );
 }
 
+/** Describes a document status that a scenario role did not expect, otherwise undefined. */
+export function describeStatusMismatch({ documentStatus }: RouteDiffResult): string | undefined {
+  if (!documentStatus) return undefined;
+  const { expected } = documentStatus;
+  const sides = (['base', 'head'] as const)
+    .filter((side) => documentStatus[side] !== expected)
+    .map(
+      (side) =>
+        `${side} ${documentStatus[side] === null ? 'no HTTP status' : `HTTP ${documentStatus[side]}`}`,
+    )
+    .join(', ');
+  return sides ? `${sides[0]?.toUpperCase()}${sides.slice(1)}, expected ${expected}` : undefined;
+}
+
 export function countRouteRegressions(result: RouteDiffResult): number {
   return (
     result.newLayoutIssues.length +
@@ -49,7 +63,7 @@ export function getRouteStatus(
   result: RouteDiffResult,
   visualThreshold = VISUAL_DIFF_THRESHOLD,
 ): RouteStatus {
-  if (hasRouteRegression(result)) {
+  if (hasRouteRegression(result) || describeStatusMismatch(result)) {
     return 'fail';
   }
 
@@ -70,6 +84,10 @@ export function failsPolicy(
   policy: FailOnPolicy,
   visualThreshold = VISUAL_DIFF_THRESHOLD,
 ): boolean {
+  // The plan states the expected status, so a mismatch fails under every policy.
+  if (describeStatusMismatch(result)) {
+    return true;
+  }
   if (policy === 'none') {
     return false;
   }

@@ -24,6 +24,7 @@ import {
   countNetworkRegressions,
   countRouteRegressions,
   describeInvalidReport,
+  describeStatusMismatch,
   failsPolicy,
   getRouteStatus,
   isVisualChange,
@@ -281,7 +282,13 @@ export function App({ report }: { report?: ViewerReport }) {
   }, [activeIndex, sidebarHidden]);
 
   // With several reports open, the tab title tells them apart.
-  const summaryStatus = report && !invalidReason ? report.summary.status : undefined;
+  // The saved summary covers the comparison only, so a status mismatch turns it into a failure.
+  const statusMismatches = useMemo(
+    () => entries.filter((entry) => describeStatusMismatch(entry.result)).length,
+    [entries],
+  );
+  const summaryStatus =
+    report && !invalidReason ? (statusMismatches ? 'fail' : report.summary.status) : undefined;
   const failedCount = entries.filter((entry) => entry.failed).length;
   useEffect(() => {
     if (summaryStatus === undefined) {
@@ -401,7 +408,8 @@ export function App({ report }: { report?: ViewerReport }) {
   }
 
   const policyLabel =
-    policy === 'none' ? 'Policy disabled' : counts.failed ? 'Policy failed' : 'Policy passed';
+    counts.failed > 0 ? 'Policy failed' : policy === 'none' ? 'Policy disabled' : 'Policy passed';
+  const activeMismatch = activeResult ? describeStatusMismatch(activeResult) : undefined;
   const activeViewportPreset = activeResult
     ? report.viewports.find((preset) => preset.name === activeResult.viewport)
     : undefined;
@@ -468,6 +476,8 @@ export function App({ report }: { report?: ViewerReport }) {
     <div className="viewer-shell">
       <TopBar
         report={report}
+        status={summaryStatus ?? report.summary.status}
+        statusMismatches={statusMismatches}
         policyLabel={policyLabel}
         policy={policy}
         counts={counts}
@@ -555,6 +565,9 @@ export function App({ report }: { report?: ViewerReport }) {
                   <span className={`status-badge status-badge--${activeEntry.status}`}>
                     {activeEntry.status.toUpperCase()}
                   </span>
+                  {activeMismatch && (
+                    <span className="status-badge status-badge--fail">{activeMismatch}</span>
+                  )}
                   <span className="topbar-spacer" />
                   <span className="check-position">
                     {activePosition + 1} / {visibleItems.length}
@@ -603,7 +616,7 @@ export function App({ report }: { report?: ViewerReport }) {
                 </p>
               </div>
 
-              {report.summary.status === 'pass' && (
+              {summaryStatus === 'pass' && (
                 <p className="notice notice--success" role="status">
                   <strong>All {entries.length} checks passed.</strong> No visual, layout, console,
                   or network changes were detected between base and head.

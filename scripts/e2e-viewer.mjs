@@ -6,7 +6,7 @@
 /* global document, window, getComputedStyle */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -680,6 +680,41 @@ try {
       await context.close();
       console.log('viewer ok: touch input at 390px');
     }
+  }
+
+  if (!large) {
+    // Both builds are equal, so the comparison passes and only the HTTP status is wrong.
+    const planPath = path.join(tempDir, 'status-plan.json');
+    const plan = { base: base.url, head: base.url, route: '/normal' };
+    const roles = [
+      { name: 'expected', expectedStatus: 200 },
+      { name: 'mismatch', expectedStatus: 403 },
+    ];
+    writeFileSync(planPath, JSON.stringify({ ...plan, roles }));
+    const outDir = path.join(tempDir, 'status');
+    const run = await runCli(['scenario', planPath, '--out', outDir]);
+    assert.equal(run.code, 1, run.output);
+    for (const [role, badges] of [
+      ['expected', ['PASS', 'PASS', 'PASS']],
+      [
+        'mismatch',
+        ['FAIL', '1 status mismatch', 'FAIL', 'FAIL', 'Base HTTP 200, head HTTP 200, expected 403'],
+      ],
+    ]) {
+      for (const size of WINDOW_SIZES) {
+        const context = await browser.newContext({ viewport: size });
+        await context.setOffline(true);
+        const page = await context.newPage();
+        await page.goto(pathToFileURL(path.join(outDir, role, 'report.html')).href);
+        await page.waitForSelector('.stage-canvas');
+        const label = `status ${role}@${size.width}`;
+        assert.deepEqual(await page.locator('.status-badge').allTextContents(), badges, label);
+        assert.equal(await page.locator('.notice--success').count(), role === 'expected' ? 1 : 0);
+        await assertLayout(page, label);
+        await context.close();
+      }
+    }
+    console.log('viewer ok: expected HTTP status');
   }
 } finally {
   await browser.close();

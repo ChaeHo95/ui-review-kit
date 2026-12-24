@@ -97,7 +97,7 @@ Add `expectedStatus` to a role that must get a certain HTTP status on the page, 
 }
 ```
 
-The command compares this value with the main document on both builds, after redirects and steps. A match removes the HTTP 401 or 403 warning. A different status exits with code 1, even if both screenshots are equal, and `results[].statusMismatches` lists the route, viewport, side, expected and actual status. The report is saved with a warning on that check, but its policy badge covers the comparison only. Use a value from 200 to 299 or from 400 to 599. The value applies to every route of the plan. It does not see a refusal that the app draws itself on an HTTP 200 page, so keep the `visible` step. An error response without a body cannot be captured and exits with code 2.
+The command compares this value with the main document on both builds, after redirects and steps. A match removes the HTTP 401 or 403 warning. A different status exits with code 1, even if both screenshots are equal, and `results[].statusMismatches` lists the route, viewport, side, expected and actual status. The saved report marks that check and the whole report as `FAIL`, shows "Policy failed" and names both statuses next to the check. The `summary` in `report.json` still counts the comparison only. Use a value from 200 to 299 or from 400 to 599. The value applies to every route of the plan. It does not see a refusal that the app draws itself on an HTTP 200 page, so keep the `visible` step. An error response without a body cannot be captured and exits with code 2.
 
 ## Verify the final screen
 

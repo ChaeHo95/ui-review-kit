@@ -94,6 +94,54 @@ describe('@ui-review-kit/viewer App', () => {
     expect(routeItems()[1]?.textContent).toContain('/updated');
   });
 
+  it('fails a check whose document status differs from the expected one', () => {
+    const quiet = {
+      ...homeResult,
+      captureWarnings: undefined,
+      screenshots: { ...homeResult.screenshots, diffRatio: 0, changed: false },
+      newLayoutIssues: [],
+      newConsoleIssues: [],
+      networkDiff: { added: [], removed: [], statusChanged: [], responseKeysChanged: [] },
+    };
+    const reportWith = (
+      documentStatus?: ReviewReport['results'][number]['documentStatus'],
+      failOn?: 'none',
+    ) => ({
+      ...SAMPLE_REPORT,
+      ...(failOn ? { failOn } : {}),
+      summary: { ...SAMPLE_REPORT.summary, status: 'pass' as const },
+      results: [{ ...quiet, ...(documentStatus ? { documentStatus } : {}) }],
+    });
+    const badges = () =>
+      Array.from(container.querySelectorAll('.status-badge')).map((badge) => badge.textContent);
+
+    render(reportWith());
+    const before = container.innerHTML;
+    expect(badges()).toEqual(['PASS', 'PASS', 'PASS']);
+    expect(container.textContent).toContain('Policy passed');
+    // A status that matches on both builds changes nothing.
+    render(reportWith({ expected: 403, base: 403, head: 403 }));
+    expect(container.innerHTML).toBe(before);
+
+    render(reportWith({ expected: 403, base: 403, head: 200 }));
+    expect(badges()).toEqual([
+      'FAIL',
+      '1 status mismatch',
+      'FAIL',
+      'FAIL',
+      'Head HTTP 200, expected 403',
+    ]);
+    expect(container.textContent).toContain('Policy failed');
+    expect(container.textContent).toContain('Failed (1)');
+    expect(container.textContent).not.toContain('checks passed.');
+    expect(document.title).toContain('FAIL (1 failed)');
+    expect(routeItems()[0]?.textContent).toContain('Status mismatch');
+
+    render(reportWith({ expected: 403, base: 200, head: null }, 'none'));
+    expect(badges()).toContain('Base HTTP 200, head no HTTP status, expected 403');
+    expect(container.textContent).toContain('Policy failed');
+  });
+
   const px = (
     element: Element | null,
     property: 'width' | 'height' | 'left' | 'top' | 'opacity',

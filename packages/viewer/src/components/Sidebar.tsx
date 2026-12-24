@@ -6,6 +6,7 @@ import type { RouteDiffResult } from '@ui-review-kit/core/types';
 import {
   countCountedConsoleErrors,
   countNetworkRegressions,
+  describeStatusMismatch,
   formatDiffPercent,
   truncateMiddle,
   type RouteStatus,
@@ -204,6 +205,9 @@ export const Sidebar = memo(function Sidebar({
                     )}
                     {networkRegressions > 0 && (
                       <span className="route-count">Net reg: {networkRegressions}</span>
+                    )}
+                    {describeStatusMismatch(result) && (
+                      <span className="route-count">Status mismatch</span>
                     )}
                     {result.captureWarnings && result.captureWarnings.length > 0 && (
                       <span className="route-partial" title={result.captureWarnings.join('\n')}>

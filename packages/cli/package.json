@@ -1,7 +1,7 @@
 {
   "name": "ui-review-kit",
-  "version": "0.11.0",
-  "description": "Runtime frontend reviewer that compares base and head URLs across desktop and mobile viewports for visual, layout, console, hydration, and network regressions.",
+  "version": "0.12.0",
+  "description": "Compare two versions of a web app in Chromium. One offline HTML report shows changed pixels, layout issues, console errors and failed requests. CLI, GitHub action and MCP server.",
   "keywords": [
     "ui-review",
     "visual-regression",
@@ -10,7 +10,12 @@
     "qa",
     "diff",
     "layout",
-    "cli"
+    "cli",
+    "mcp",
+    "mcp-server",
+    "github-action",
+    "accessibility",
+    "screenshot"
   ],
   "license": "MIT",
   "type": "module",

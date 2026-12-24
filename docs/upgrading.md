@@ -1,8 +1,12 @@
 # Choose a version
 
-## Changes after 0.11.0
+## Upgrade to 0.12.0
 
-The first part lists the runs that can end with another result than in 0.11.0. The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same.
+Run `pnpm add -D ui-review-kit@0.12.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same.
+
+If your workflow pins the action to `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move.
+
+The first part below lists the runs that can end with another result than in 0.11.0.
 
 ### Results that can differ
 
@@ -54,11 +58,9 @@ Reports now record the [color scheme](checks.md) of the captures in a new option
 
 The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. A screen reader now hears which check or tab a button or a shortcut brought up, and the keyboard focus stays on `Next check` at the last check. Run a comparison again to get a report with these changes.
 
-## Upgrade to 0.11.0
+## Changes in 0.11.0
 
-Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.
-
-If your workflow pins the action to `v0.10`, it stays on the 0.10 line. Change the pin to `chaeho95/ui-review-kit@v0.11` to move. The inputs and outputs of the action are unchanged.
+The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same as in 0.10.3. The inputs and outputs of the action are unchanged.
 
 The `audit` command accepts [`--header "Name:Value"`](audit.md#choose-a-page-state) for a page that needs a token or a preview header. Repeat the flag for more headers. The value stays out of the reports, the output and the error text. Audits without the flag behave as before.
 

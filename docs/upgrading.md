@@ -30,13 +30,13 @@ A comparison loads the base and head page of a check at the same time, which tak
 
 Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 
-A comparison with many large screenshots no longer ends with `Invalid string length` after all pages were captured. Its report [links the screenshots](reports.md#choose-an-output) in `images/`. `report.html` now holds the screenshot of an unchanged check once, which halves the file when nothing changed. `report.json` still has both.
+A comparison with many large screenshots no longer ends with `Invalid string length` after all pages were captured. Its report [links the screenshots](reports.md#choose-an-output) in `images/`. `report.html` now contains the screenshot of an unchanged check once, which halves the file when nothing changed. `report.json` still has both.
 
 ### Fixes
 
-A page with a script that never yields can no longer hold a run for good. Depending on the moment in which the page stopped, earlier versions waited without end in a comparison, an inspection, a crawl, a scenario or an audit. The run now ends with exit code 2 after a limit, and the error of a comparison, an inspection or a scenario names the page.
+A page with a script that never yields can no longer block a run for good. Depending on the moment in which the page stopped, earlier versions waited without end in a comparison, an inspection, a crawl, a scenario or an audit. The run now ends with exit code 2 after a limit, and the error of a comparison, an inspection or a scenario names the page.
 
-A run whose `--out` or `--markdown-out` cannot hold the results now stops before it captures a page, for example when the path is a file or a directory has the name `report.html`. Ctrl+C while a run saves its results no longer loses them: the run finishes the save and then ends with exit code 130. Two runs that end at the same moment in one output directory no longer fail with `ENOENT` or mix their files. An unexpected error always ends with exit code 2. Version 0.11.0 could end `scenario` and `doctor` with a stack trace and exit code 1, which means a failed policy. `scenario`, `history` and `mcp-http` accept `--help`.
+A run that cannot write its results to `--out` or `--markdown-out` now stops before it captures a page, for example when the path is a file or a directory has the name `report.html`. Ctrl+C while a run saves its results no longer loses them: the run finishes the save and then ends with exit code 130. Two runs that end at the same moment in one output directory no longer fail with `ENOENT` or mix their files. An unexpected error always ends with exit code 2. Version 0.11.0 could end `scenario` and `doctor` with a stack trace and exit code 1, which means a failed policy. `scenario`, `history` and `mcp-http` accept `--help`.
 
 A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
 
@@ -122,7 +122,7 @@ The bundled agent guide now names the sign-in inputs for the CLI and the MCP too
 
 The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render the light theme by default. Existing configurations and the four stdio tools still work. Workflows that pin the action to `v0.8` keep the 0.8 line. Change the pin to `v0.9` to move.
 
-The `audit` and `scenario` commands now accept [`--color-scheme dark`](checks.md). An audit then runs the axe rules, including color contrast, on the dark theme. Both commands read `colorScheme` from `ui-review-kit.config.json` in the working directory and ignore every other key. They now stop with exit code 2 when that file is not a JSON object or holds another `colorScheme` value. The `v0.9` action adds the optional [`color-scheme` input](ci.md#add-a-github-actions-step).
+The `audit` and `scenario` commands now accept [`--color-scheme dark`](checks.md). An audit then runs the axe rules, including color contrast, on the dark theme. Both commands read `colorScheme` from `ui-review-kit.config.json` in the working directory and ignore every other key. They now stop with exit code 2 when that file is not a JSON object or holds another `colorScheme` value. The `v0.9` action adds the optional [`color-scheme` input](ci.md#set-the-inputs-of-the-action).
 
 The bundled agent guide is about 40% shorter. It keeps the check loop, the tool choice, the exit codes and the error codes. The role review steps and the design review procedure moved to the [agent reference](agents.md). The [source helper scope](agents.md#source-evidence-helper-scope-and-boundaries) is now fixed: the helper code is unchanged, and it gains no new parsers or syntax.
 

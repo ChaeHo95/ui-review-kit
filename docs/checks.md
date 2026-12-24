@@ -60,7 +60,27 @@ A page background from `#ffffff` to `#f3f4f6` or a border that moves by one step
 
 Search the styles for the `head` color to find the edit. Content that only moved is not listed, because its colors swap in both directions or go on next to the change. Where moved content is the largest change, the list names recolored areas such as a button, and leaves out lines and text, because the edges of moved letters look the same. When pixels differ but none of them counts, `visual.summary` says so and gives their number.
 
-A small change can still stay below the limits, such as an icon of 16 pixels or the radius of a corner. Lower `--visual-min-region-pixels` to catch smaller regions. A value of 0 turns the region rule and this rule off.
+### Tested edits
+
+The default limits miss some edits that a person would see. This test made one edit at a time to a billing page with eight cards and a table, captured with the desktop viewport on macOS on 2026-12-25:
+
+| Edit                                            | Changed pixels | Counted |
+| ----------------------------------------------- | -------------- | ------- |
+| Page background from `#ffffff` to `#fafafa`     | 1,452,236      | Yes     |
+| Text color from `#111827` to `#1f2937`          | 34,441         | Yes     |
+| All borders from `#e5e7eb` to `#d1d5db`         | 26,688         | Yes     |
+| Soft shadow of eight cards removed              | 7,630          | Yes     |
+| One button from `#2563eb` to `#1d4ed8`          | 3,602          | Yes     |
+| Border of one card removed                      | 972            | Yes     |
+| One badge from `#dcfce7` to `#bbf7d0`           | 793            | Yes     |
+| One button moved by 1 pixel                     | 151            | Yes     |
+| One letter of a sentence replaced               | 64             | No      |
+| Star icon of 16 pixels removed                  | 62             | No      |
+| Status dot of 8 pixels removed                  | 36             | No      |
+| Chevron icon of 24 pixels removed               | 16             | No      |
+| Corner radius of eight cards from 8 to 4 pixels | 0              | No      |
+
+Lower `--visual-min-region-pixels` when a small edit has to count. With 50, the run also counted the letter and the star, and with 10 the dot and the chevron. The corner radius stayed out at both values, because its 1,464 pixels differ by less than the color threshold. A lower limit also counts smaller unintended differences, so compare the same build with itself first. A value of 0 turns the region rule and the rule for faint colors off.
 
 ### Masks
 

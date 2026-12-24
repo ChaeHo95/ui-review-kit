@@ -51,6 +51,8 @@ node scripts/e2e-policy.mjs
 node scripts/e2e-audit.mjs
 ```
 
+Run `node scripts/e2e-mcp-tools.mjs` after the build to call the MCP tools of 0.11.0 and the setup commands. The release check runs the same script on the published package.
+
 The source test traces aliases and cycles. Check the active theme and [CSS fallback rules](https://www.w3.org/TR/css-variables/) in the browser. The policy test waits for a delayed control. The audit test checks a pixel below the viewport and the warning for a missing image.
 
 A quiet network can precede the final render. Follow [Playwright's guidance on readiness](https://playwright.dev/docs/api/class-page#page-wait-for-load-state) and check [image decoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode) before capture. For more examples, see the [study of visual test instability](https://www.sciencedirect.com/science/article/abs/pii/S0164121226000609).
@@ -62,8 +64,6 @@ The scope of `scripts/design-evidence.mjs` is frozen. Fix defects inside the [su
 Decline requests for `tsconfig` path aliases, bundler plugins, `export * as` namespaces, Sass or Less evaluation, CSS-in-JS, Vue or Svelte parsing, and specificity or shorthand modeling. Those cases belong to the browser capture, where the CLI and MCP tools record what the page renders. Add a new runtime check in `packages/core` when a review needs more evidence.
 
 ## Check large reports
-
-Run `node scripts/e2e-mcp-tools.mjs` after the build to call the MCP tools of 0.11.0 and the setup commands. The release check runs the same script on the published package.
 
 Run `node scripts/e2e-viewer.mjs --large` after the build. The CLI compares 100 local routes at two viewport sizes. The test checks all 200 entries, opens the report offline and exercises keyboard navigation and route selection. It prints the HTML size in bytes and the elapsed time through capture and file reads. Viewer interaction time is separate from this measurement.
 

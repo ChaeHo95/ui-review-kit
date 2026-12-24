@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,8 +17,9 @@ import { classifyCliError } from './json-output.js';
 const tempDirs: string[] = [];
 
 function gitEnv(): NodeJS.ProcessEnv {
+  const { GIT_DIR: _dir, GIT_INDEX_FILE: _index, ...env } = process.env;
   return {
-    ...process.env,
+    ...env,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Test User',
@@ -117,6 +126,46 @@ describe('git worktree local auto-compare runner', () => {
 
     await expect(fetch(`${observedBaseUrl}/`)).rejects.toThrow();
     await expect(fetch(`${observedHeadUrl}/`)).rejects.toThrow();
+  });
+
+  it('stays in its own project when a hook of a linked worktree exports a repository', async () => {
+    const repoDir = createTempGitRepo();
+    mkdirSync(path.join(repoDir, 'app'));
+    for (const file of ['server.mjs', 'index.html'])
+      copyFileSync(path.join(repoDir, file), path.join(repoDir, 'app', file));
+    writeFileSync(path.join(repoDir, 'app/index.html'), '<h1>App Base</h1>');
+    runGit(['add', 'app'], repoDir);
+    runGit(['commit', '-m', 'app'], repoDir);
+    const parent = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'urk-git-linked-')));
+    tempDirs.push(parent);
+    const linked = path.join(parent, 'linked');
+    runGit(['worktree', 'add', '-b', 'topic', linked], repoDir);
+    writeFileSync(path.join(linked, 'app/index.html'), '<h1>App Head</h1>');
+
+    // Git exports both variables to a pre-push or pre-commit hook of a linked worktree.
+    const gitDir = runGit(['rev-parse', '--absolute-git-dir'], linked);
+    process.env.GIT_DIR = gitDir;
+    process.env.GIT_INDEX_FILE = path.join(gitDir, 'index');
+    try {
+      const pages = await withGitWorktreeServers(
+        {
+          cwd: path.join(linked, 'app'),
+          baseRef: 'main',
+          baseSetupCmd: 'git rm -q --cached server.mjs',
+          serveCmd: `"${process.execPath}" server.mjs {port}`,
+          readyTimeoutMs: 10000,
+        },
+        ({ baseUrl, headUrl }) =>
+          Promise.all([baseUrl, headUrl].map(async (url) => (await fetch(`${url}/`)).text())),
+      );
+      expect(pages).toEqual(['<h1>App Base</h1>', '<h1>App Head</h1>']);
+      // The setup command changed the index of the temporary worktree, not the one of the project.
+      expect(runGit(['status', '--porcelain'], linked)).toBe('M app/index.html');
+      expect(countWorktrees(repoDir)).toBe(2);
+    } finally {
+      delete process.env.GIT_DIR;
+      delete process.env.GIT_INDEX_FILE;
+    }
   });
 
   it('cleans up servers and worktree even when the comparison callback throws', async () => {

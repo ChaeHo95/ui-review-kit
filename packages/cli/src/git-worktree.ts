@@ -47,12 +47,33 @@ function appendTail(current: string, chunk: string): string {
   return combined.slice(combined.length - MAX_LOG_TAIL_CHARS);
 }
 
+/**
+ * Git tells the hooks of a linked worktree which repository they belong to. With these variables,
+ * a Git command in any other directory still reads and changes that repository, so they must not
+ * reach the temporary worktree. Variables that only configure Git stay.
+ */
+const REPOSITORY_VARIABLES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_PREFIX',
+];
+
+function childEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !REPOSITORY_VARIABLES.includes(name)),
+  );
+}
+
 function runGitCommand(
   args: string[],
   cwd: string,
 ): { status: number; stdout: string; stderr: string } {
   const result = spawnSync('git', args, {
     cwd,
+    env: childEnvironment(),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -109,6 +130,7 @@ async function runShellCommand(
       cwd,
       shell: true,
       detached: process.platform !== 'win32',
+      env: childEnvironment(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -178,10 +200,7 @@ function startServerProcess(
     cwd,
     shell: true,
     detached: process.platform !== 'win32',
-    env: {
-      ...process.env,
-      PORT: String(port),
-    },
+    env: { ...childEnvironment(), PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

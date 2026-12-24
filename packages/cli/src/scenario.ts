@@ -9,7 +9,7 @@ import {
 import { storageStateAdvice } from './audit.js';
 import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
-import { assertOutputFolder } from './output-folder.js';
+import { assertOutputs, REPORT_FILES } from './output-folder.js';
 import { CliUsageError, parseColorScheme } from './parse-args.js';
 import { writeScenarioIndex } from './render-scenario-index.js';
 import { loadScenarioPlan, type ScenarioPlan, type ScenarioPlanFailure } from './scenario-plan.js';
@@ -88,7 +88,7 @@ export async function executeScenario(
   if (!loaded.ok) return loaded;
   const { plan } = loaded;
   // One unusable folder would otherwise stop the plan after other roles ran.
-  for (const role of plan.roles) assertOutputFolder(path.join(outDir, role.name));
+  for (const role of plan.roles) assertOutputs(path.join(outDir, role.name), REPORT_FILES);
   const results: ScenarioResult[] = [];
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {

@@ -50,7 +50,7 @@ export function registerInspectUrl(server: McpServer, context: McpToolContext): 
         const storageState = validateMcpStorageState(args.storageState, cwd);
         const headers = validateMcpHeaders(args.headers);
         const outDir = path.resolve(cwd, args.out ?? DEFAULT_OUT_DIR);
-        release = reserveOutput(outDir);
+        release = reserveOutput(outDir, []);
 
         const report = await executeInspect({
           url: validatedUrl,

@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
+import type { InspectReport, ReviewReport, runReview } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLI_VERSION, formatHelp } from './index.js';
 import { ServerStartError } from './git-worktree.js';
@@ -1185,6 +1185,32 @@ it('reserves an output directory until the active MCP check finishes', async () 
     expect(inspect).not.toHaveBeenCalled();
   } finally {
     release();
+    await close();
+  }
+});
+
+it('stops every tool before it opens a page when a result cannot get its place', async () => {
+  const cwd = createTempDir();
+  mkdirSync(path.join(cwd, 'out', 'report.html'), { recursive: true });
+  const review = vi.fn<typeof runReview>();
+  const servers = vi.fn();
+  const { client, close } = await connectTestMcp({
+    cwd,
+    runReviewFn: review,
+    withGitWorktreeServersFn: servers,
+  });
+  try {
+    for (const [name, args] of [
+      ['compare_urls', { baseUrl: 'http://localhost:1', headUrl: 'http://localhost:2' }],
+      ['compare_git_ref', { baseRef: 'HEAD', serveCmd: 'npm start' }],
+    ] as const) {
+      const result = await client.callTool({ name, arguments: { ...args, out: 'out' } });
+      expect(result.isError, name).toBe(true);
+      expect(JSON.stringify(result.content), name).toContain('is a directory or a link');
+    }
+    expect(review).not.toHaveBeenCalled();
+    expect(servers).not.toHaveBeenCalled();
+  } finally {
     await close();
   }
 });

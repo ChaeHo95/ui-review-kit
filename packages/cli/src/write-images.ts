@@ -13,8 +13,9 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
-import { lockFolder } from './output-folder.js';
+import { lockFolder, removeLeftovers, REPORT_FILES } from './output-folder.js';
 import { linkLargeImages, reportHtmlParts, reportJsonParts } from './render-html.js';
+import { finishBeforeStop } from './stop-signals.js';
 
 export type CheckImagePaths = {
   base: string;
@@ -107,13 +108,15 @@ function writeContent(file: string, content: FileContent): void {
   }
 }
 
+type Stage = (save: (file: string, content: FileContent) => void) => void;
+
+function saveEvidence(imagesDir: string, indexName: string, suffixes: string[], stage: Stage) {
+  finishBeforeStop(() => replaceEvidence(imagesDir, indexName, suffixes, stage));
+}
+
 // Finish all writes before replacing the last complete set. Keep backups on the same volume.
-function saveEvidence(
-  imagesDir: string,
-  indexName: string,
-  suffixes: string[],
-  stage: (save: (file: string, content: FileContent) => void) => void,
-) {
+function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[], stage: Stage) {
+  removeLeftovers(imagesDir);
   const work = mkdtempSync(path.join(imagesDir, '.review-'));
   const files = new Map<string, string>();
   const backups = new Map<string, string>();
@@ -221,11 +224,9 @@ export function writeReportImages(
     save(path.join(imagesDir, 'compare.json'), JSON.stringify(index));
     if (page !== undefined) {
       const saved = linkLargeImages(report, paths);
-      save(path.join(outDir, 'report.json'), reportJsonParts(saved));
-      save(
-        path.join(outDir, 'report.html'),
-        reportHtmlParts(page.templateHtml, saved, page.failOn),
-      );
+      const [json, html] = REPORT_FILES;
+      save(path.join(outDir, json), reportJsonParts(saved));
+      save(path.join(outDir, html), reportHtmlParts(page.templateHtml, saved, page.failOn));
     }
   });
   return paths;

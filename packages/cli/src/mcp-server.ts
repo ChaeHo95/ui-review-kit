@@ -10,7 +10,7 @@ import type { McpServerDeps } from './mcp/context.js';
 import { registerInspectUrl } from './mcp/inspect-url.js';
 import { registerRunScenario } from './mcp/run-scenario.js';
 import { registerGetVisualDiff } from './mcp/visual-diff.js';
-import { assertOutputFolder } from './output-folder.js';
+import { assertOutputFolder, assertOutputs } from './output-folder.js';
 
 export type { McpServerDeps } from './mcp/context.js';
 export { resolveVisualDiffImagePath } from './mcp/image-path.js';
@@ -23,12 +23,13 @@ export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   const executeWorktreeServers = deps.withGitWorktreeServersFn ?? withGitWorktreeServers;
 
   const activeOutputs = new Set<string>();
-  function reserveOutput(dir: string) {
+  function reserveOutput(dir: string, files?: readonly string[]) {
     if (activeOutputs.has(dir))
       throw new CliUsageError(
         'A check is already writing to this directory. Wait or choose a different out.',
       );
-    assertOutputFolder(dir);
+    if (files) assertOutputs(dir, files);
+    else assertOutputFolder(dir);
     activeOutputs.add(dir);
     return () => activeOutputs.delete(dir);
   }

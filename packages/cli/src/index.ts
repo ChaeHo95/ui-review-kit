@@ -23,7 +23,7 @@ import { addCaptureWarnings, withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
 import { openReportInBrowser } from './open-report.js';
-import { assertOutputFile, assertOutputFolder } from './output-folder.js';
+import { assertOutputFile, assertOutputs, REPORT_FILES } from './output-folder.js';
 import {
   CliUsageError,
   parseCliArgs,
@@ -353,7 +353,7 @@ async function runCommand(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
   if (parsed.kind === 'inspect') {
     try {
       const outDir = path.resolve(cwd, parsed.outDir);
-      assertOutputFolder(outDir);
+      assertOutputs(outDir, []);
       const executeInspect = io.runInspectFn ?? runInspect;
       const report = await executeInspect({
         url: parsed.url,
@@ -477,7 +477,7 @@ async function runCommand(argv: string[], io: CliIo): Promise<0 | 1 | 2> {
   };
 
   try {
-    assertOutputFolder(path.resolve(cwd, parsed.outDir));
+    assertOutputs(path.resolve(cwd, parsed.outDir), REPORT_FILES);
     if (parsed.markdownOut !== undefined) assertOutputFile(path.resolve(cwd, parsed.markdownOut));
     if (parsed.kind === 'git-ref') {
       return await withGitWorktreeServers(

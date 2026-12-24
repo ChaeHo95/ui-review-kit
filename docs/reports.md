@@ -88,6 +88,8 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 
 When the screenshots of a comparison add up to more than about 400 MB, `report.html` and `report.json` link to the files in `images/` in place of embedding them. The terminal and `nextSteps` say so. Share the whole output directory in that case.
 
+A run replaces the results of the last run in the same directory, and only after it has captured every page. If you press Ctrl+C before that, the earlier results stay. If you press it while the files are written, the run finishes them first and then ends with exit code 130.
+
 A script or an AI agent can read the `--json` object without opening any image. `nextSteps` says what to do first, and each check explains itself in `visual.summary`:
 
 ```json

@@ -5,6 +5,7 @@ import {
   readFileSync as readFileSyncBuffer,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -18,7 +19,7 @@ import {
   type ReviewReport,
 } from '@ui-review-kit/core';
 import { PNG } from 'pngjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatInspectTerminalSummary, formatTerminalSummary } from './index.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary } from './json-output.js';
 import { createMcpServer } from './mcp-server.js';
@@ -655,6 +656,54 @@ it('names the color scheme that the pages were captured in', () => {
   expect(outputs({ colorScheme: 'light' })).toEqual({ json: ['light', 'light'], text: nowhere });
   expect(outputs({})).toEqual({ json: [undefined, undefined], text: nowhere });
 });
+
+it('deletes what a killed run left behind, unless it holds the only copy of a result', () => {
+  const outDir = createTempDir();
+  const images = path.join(outDir, 'images');
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const leave = (name: string, file: string, time: Date) => {
+    mkdirSync(path.join(images, name), { recursive: true });
+    writeFileSync(path.join(images, name, file), 'x');
+    utimesSync(path.join(images, name), time, time);
+  };
+  leave('.review-killed', 'new-0', twoHoursAgo);
+  leave('.review-active', 'new-0', new Date());
+  leave('.review-backup', 'old-0', twoHoursAgo);
+  leave('.review-by-hand', 'new-0', twoHoursAgo);
+  const white = paintPng(4, 4, () => WHITE);
+  writeReportImages(makeReport([makeResult('/', white, white)]), outDir);
+  expect(readdirSync(images).filter((name) => name.startsWith('.'))).toEqual([
+    '.review-active',
+    '.review-backup',
+    '.review-by-hand',
+  ]);
+});
+
+it.skipIf(process.platform === 'win32')(
+  'saves the whole comparison when a signal arrives in the middle',
+  async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    try {
+      const outDir = createTempDir();
+      const white = paintPng(4, 4, () => WHITE);
+      const result = makeResult('/', white, white);
+      const { headDataUrl } = result.screenshots;
+      Object.defineProperty(result.screenshots, 'headDataUrl', {
+        enumerable: true,
+        get() {
+          process.kill(process.pid, 'SIGTERM');
+          return headDataUrl;
+        },
+      });
+      writeReportImages(makeReport([result]), outDir, { templateHtml: VIEWER_PLACEHOLDER });
+      expect(readdirSync(outDir)).toEqual(['images', 'report.html', 'report.json']);
+      expect(readdirSync(path.join(outDir, 'images'))).toHaveLength(4);
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(143));
+    } finally {
+      exit.mockRestore();
+    }
+  },
+);
 
 it('keeps the last comparison when a later PNG cannot be saved', () => {
   const dir = createTempDir();

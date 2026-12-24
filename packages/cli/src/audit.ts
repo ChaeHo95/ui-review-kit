@@ -30,8 +30,10 @@ import type { AxeBuilder } from '@axe-core/playwright';
 import type { CliIo } from './index.js';
 import { readConfigColorScheme } from './config.js';
 import { parseHeaderEntry } from './cli-args/validators.js';
-import { parseColorScheme, parseViewports } from './parse-args.js';
+import { assertOutputs } from './output-folder.js';
+import { CliUsageError, parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit } from './render-audit.js';
+import { finishBeforeStop } from './stop-signals.js';
 import { AUDIT_INDEX, imageKey } from './write-images.js';
 
 /** The analysis of a page with 60,000 elements takes more than a minute. */
@@ -70,7 +72,7 @@ const hints = {
   config: 'Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".',
   url: 'Provide an HTTP or HTTPS URL without credentials.',
   viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
-  busy: 'Another audit is using this output directory or was interrupted. Use a different --out directory.',
+  busy: 'Another audit is using this output directory. If none is running, delete the folder .audit-in-progress in it or use a different --out directory.',
   output: 'Check available space and write access to the output directory.',
   browser: 'Check the Playwright installation and install Chromium.',
   state: 'Check the storage state file and Chromium context settings.',
@@ -178,6 +180,7 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
     [target.href],
   );
   progress.step = 'output';
+  assertOutputs(out, ['audit.json', 'audit.html']);
   mkdirSync(out, { recursive: true });
   const stage = path.join(out, '.audit-in-progress');
   try {
@@ -201,7 +204,7 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
       headers,
     );
     progress.step = 'output';
-    return { report, text: publishAudit(report, stage, target) };
+    return { report, text: finishBeforeStop(() => publishAudit(report, stage, target)) };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -358,6 +361,8 @@ function publishAudit(report: AuditReport, stage: string, target: URL) {
 export function auditErrorText(cause: unknown, progress: AuditProgress): string {
   if (cause instanceof MissingChromiumError) return cause.message;
   if (cause instanceof StorageStateError) return storageStateAdvice(cause);
+  // Its text names only the path. The errors of other steps can repeat a value from the command.
+  if (progress.step === 'output' && cause instanceof CliUsageError) return cause.message;
   return hints[progress.step];
 }
 

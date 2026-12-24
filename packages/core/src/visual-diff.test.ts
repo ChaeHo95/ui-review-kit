@@ -13,6 +13,9 @@ import {
 
 type Rgb = [number, number, number];
 
+// The default encoder settings take longer than the comparison on large test images.
+const FAST_PNG = { filterType: 0, deflateLevel: 1 } as const;
+
 function createPngBuffer(width: number, height: number, paint: (x: number, y: number) => Rgb) {
   const png = new PNG({ width, height });
   for (let y = 0; y < height; y += 1) {
@@ -25,7 +28,7 @@ function createPngBuffer(width: number, height: number, paint: (x: number, y: nu
       png.data[idx + 3] = 255;
     }
   }
-  return PNG.sync.write(png);
+  return PNG.sync.write(png, FAST_PNG);
 }
 
 const WHITE: Rgb = [255, 255, 255];
@@ -45,7 +48,7 @@ function createSolidPngBuffer(
       png.data[idx + 3] = rgba[3];
     }
   }
-  return PNG.sync.write(png);
+  return PNG.sync.write(png, FAST_PNG);
 }
 
 function decodeDataUrlPng(dataUrl: string): PNG {

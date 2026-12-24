@@ -129,9 +129,31 @@ const videoClipBytes = Buffer.from(
 const TEST_PASSWORD = ['basic', 'test', 'value'].join('-');
 const TEST_LOGIN = 'member:' + TEST_PASSWORD;
 
+let answerPartner;
+
 function startServer(variant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
+
+    if (pathname === '/pair') {
+      // Tells whether the other side asked for the page while this request was open.
+      const answer = (text) => {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(`<!doctype html><main>Pair</main><script>console.error('${text}')</script>`);
+      };
+      if (answerPartner) {
+        answerPartner('together');
+        answer('together');
+        return;
+      }
+      const alone = setTimeout(() => answerPartner('alone'), 500);
+      answerPartner = (text) => {
+        clearTimeout(alone);
+        answerPartner = undefined;
+        answer(text);
+      };
+      return;
+    }
 
     if (pathname === '/access') {
       const final = request.url === '/access?next';
@@ -393,6 +415,29 @@ try {
   assert.equal(review.results[0].screenshots.ignoredPixels, 5000);
   assert.equal(review.results[0].screenshots.changed, false);
   assert.equal(review.visualMinRegionPixels, 100);
+
+  // Base and head load at the same time, so a clock on the page shows the same time on both.
+  // Steps can change data that both sides share, so they run on one side after the other.
+  for (const [options, expected] of [
+    [{}, 'together'],
+    [{ concurrency: 1 }, 'alone'],
+    [{ steps: [{ action: 'visible', selector: 'main' }] }, 'alone'],
+  ]) {
+    const { results } = await runReview({
+      baseUrl: origin,
+      headUrl: headOrigin,
+      routes: ['/pair'],
+      viewports: [viewport],
+      ...options,
+    });
+    assert.deepEqual(
+      [...results[0].newConsoleIssues, ...results[0].existingConsoleIssues].map(
+        (issue) => issue.message,
+      ),
+      [expected],
+      JSON.stringify(options),
+    );
+  }
 
   // A design token that moves by one step changes no pixel enough to count on its own.
   const tint = await runReview({
@@ -698,5 +743,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: faint color steps, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
+  'E2E capture checks passed: both sides at once, faint color steps, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
 );

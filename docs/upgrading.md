@@ -6,6 +6,8 @@ A comparison now counts [faint color changes](checks.md#faint-color-changes), su
 
 `visual.colorChanges` is a new optional field that names recolored areas, for example `#2563eb` to `#1d4ed8`. `visual.summary`, the terminal, the Markdown summary and the report show the largest one. The summary now also says when pixels differ but none of them counts, where it used to say that there are no pixel differences.
 
+A comparison loads the base and head page of a check at the same time, which takes about half the time of loading them one after the other. Up to twice as many pages are open at once. Set `--concurrency 1` to load one page at a time. Scenarios still finish the base side before they start the head side.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

@@ -11,6 +11,9 @@ const WHITE: Rgb = [255, 255, 255];
 const GRAY_200: Rgb = [229, 231, 235];
 const GRAY_300: Rgb = [209, 213, 219];
 
+// The default encoder settings take longer than the comparison on large test images.
+const FAST_PNG = { filterType: 0, deflateLevel: 1 } as const;
+
 function png(width: number, height: number, paint: Paint): Buffer {
   const image = new PNG({ width, height });
   for (let y = 0; y < height; y += 1) {
@@ -18,7 +21,7 @@ function png(width: number, height: number, paint: Paint): Buffer {
       image.data.set([...paint(x, y), 255], (width * y + x) * 4);
     }
   }
-  return PNG.sync.write(image);
+  return PNG.sync.write(image, FAST_PNG);
 }
 
 const flat = (color: Rgb, width = 300, height = 300) => png(width, height, () => color);

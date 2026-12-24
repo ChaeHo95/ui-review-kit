@@ -5,13 +5,11 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
  * hint left out takes its default from the protocol, and the default for `destructiveHint` is
  * true.
  *
- * There are three levels. A tool added later picks the one that matches what it does:
+ * There are four levels. A tool added later picks the one that matches what it does:
  * - `SAVED_IMAGE_TOOL` only reads files that an earlier run saved.
  * - `CHECK_TOOL` opens URLs that already run. An audit fits here.
+ * - `INTERACTION_CHECK_TOOL` clicks and types in the target app.
  * - `COMMAND_CHECK_TOOL` runs shell commands that the caller passes.
- *
- * A scenario clicks and types in the target app and can change its data, so it must not reuse
- * `CHECK_TOOL` without a review of `destructiveHint`.
  */
 
 /** Reads a saved PNG or the summary of a saved report. The `mcp-http` tools use it too. */
@@ -28,6 +26,15 @@ export const CHECK_TOOL: ToolAnnotations = {
   // The tool adds files under `out` and edits neither the source files nor the Git work tree.
   destructiveHint: false,
   // A second call loads the pages again and replaces the earlier files in the same `out`.
+  idempotentHint: false,
+  openWorldHint: true,
+};
+
+/** Runs the steps of a scenario plan in the target app, then compares the screens. */
+export const INTERACTION_CHECK_TOOL: ToolAnnotations = {
+  readOnlyHint: false,
+  // A click or a submitted form can change or delete application data.
+  destructiveHint: true,
   idempotentHint: false,
   openWorldHint: true,
 };

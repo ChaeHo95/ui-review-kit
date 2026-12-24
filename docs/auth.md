@@ -78,6 +78,8 @@ To check a dialog, open it with `click`, confirm it with `visible`, then capture
 
 Keep real passwords out of a plan. A `fill` value is stored in the scenario file as plain text.
 
+An agent with an MCP connection can call [`run_scenario`](agents.md#connect-an-mcp-client) with the path of the plan.
+
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
 ## Expect a refusal

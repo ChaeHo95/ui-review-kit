@@ -1,14 +1,27 @@
-import { classifyCliError } from '../json-output.js';
+import { classifyCliError, type AgentJsonError } from '../json-output.js';
 
 /** The stdio tools. A tool added later joins this list and the hints below. */
-export type McpToolName = 'inspect_url' | 'compare_urls' | 'compare_git_ref' | 'get_visual_diff';
+export type McpToolName =
+  | 'inspect_url'
+  | 'compare_urls'
+  | 'compare_git_ref'
+  | 'get_visual_diff'
+  | 'audit_url'
+  | 'run_scenario';
+
+export function toMcpFailure(failure: AgentJsonError['error']) {
+  return {
+    isError: true as const,
+    content: [{ type: 'text' as const, text: JSON.stringify(failure) }],
+  };
+}
 
 export function toMcpErrorResult(error: unknown, tool: McpToolName) {
   const { error: failure } = classifyCliError(error);
   switch (failure.code) {
     case 'INVALID_ARGS':
-      // A damaged sign-in state is not a schema problem. Its hint says how to replace the file.
-      if (!failure.message.startsWith('Storage state file '))
+      // A damaged sign-in state has its own hint. The general one names a CLI command.
+      if (failure.hint.includes('--help'))
         failure.hint = `Check the ${tool} input schema and correct the reported argument.`;
       break;
     case 'NAVIGATION_FAILED':
@@ -36,13 +49,5 @@ export function toMcpErrorResult(error: unknown, tool: McpToolName) {
         : 'Check the reported cause and the out directory before you retry.';
       break;
   }
-  return {
-    isError: true as const,
-    content: [
-      {
-        type: 'text' as const,
-        text: JSON.stringify(failure),
-      },
-    ],
-  };
+  return toMcpFailure(failure);
 }

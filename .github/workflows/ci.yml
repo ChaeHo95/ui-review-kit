@@ -80,6 +80,7 @@ jobs:
       fail-fast: false
       matrix:
         version: [old, new]
+        round: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -106,14 +107,7 @@ jobs:
 
       - name: Measure
         run: |
-          run() {
-            timeout 90 node scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT $1 pass" || { echo "RESULT $1 FAIL"; grep -E "!==|did not match" /tmp/log.txt; }
-          }
-          for i in $(seq 20); do run "${{ matrix.version }} alone"; done
-          node scripts/e2e-scenario.mjs > /dev/null 2>&1 &
-          for i in $(seq 8); do run "${{ matrix.version }} beside"; done
-          wait
-          node scripts/e2e-smoke.mjs > /dev/null 2>&1 &
-          for i in $(seq 6); do run "${{ matrix.version }} beside"; done
-          wait
-          grep -cE "^ *(not )?ok" /tmp/log.txt
+          cp scripts/tmp-${{ matrix.version }}.mjs scripts/e2e-viewer.mjs
+          for i in 1 2; do
+            node scripts/run-e2e.mjs > /tmp/log.txt 2>&1 && echo "RESULT ${{ matrix.version }} pass" || { echo "RESULT ${{ matrix.version }} FAIL"; grep -E "^FAIL|!==|not ok|did not match" /tmp/log.txt; }
+          done

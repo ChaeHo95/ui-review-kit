@@ -21,11 +21,15 @@ async function run(roles: unknown[], variables: Record<string, string> = {}) {
   const review = vi.fn<typeof runReview>(async () => {
     throw new Error(`stopped ${TOKEN}`);
   });
+  // `pnpm run check` also runs before a build, when no packaged template exists.
+  const template = path.join(cwd, 'viewer-template.html');
+  writeFileSync(template, '<html><head></head><body></body></html>');
   const lines: string[] = [];
   const code = await runCli(['scenario', 'plan.json', '--out', 'runs'], {
     stdout: (line) => lines.push(line),
     stderr: (line) => lines.push(line),
     env: { cwd, variables },
+    templatePath: template,
     runReviewFn: review,
   });
   const text = lines.join('\n');

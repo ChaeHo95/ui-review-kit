@@ -1,9 +1,7 @@
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
+import { DIFF_MASK_COLOR, DIFF_PADDING_ALPHA, DIFF_PADDING_COLOR } from './diff-mask.js';
 import {
-  DIFF_MASK_COLOR,
-  DIFF_PADDING_ALPHA,
-  DIFF_PADDING_COLOR,
   compareScreenshots,
   describeCaptureDrift,
   detectVerticalShift,
@@ -57,44 +55,39 @@ function decodeDataUrlPng(dataUrl: string): PNG {
 }
 
 describe('visual-diff', () => {
-  it('decodes equal PNG bytes once and preserves mask accounting', () => {
-    const base = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
-    const head = Buffer.from(base);
+  it('compares equal PNG bytes without decoding them', () => {
+    // A gamma value in the capture must not reach the mask.
+    const source = new PNG({ width: 8, height: 9 });
+    source.gamma = 0.45;
+    source.data.fill(255);
+    const base = PNG.sync.write(source);
+    const original = Buffer.from(base);
     const read = vi.spyOn(PNG.sync, 'read');
     try {
-      const result = compareScreenshots(base, head, {
+      const result = compareScreenshots(base, Buffer.from(base), {
         ignoreRects: [{ x: 2, y: 3, width: 4, height: 2 }],
       });
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).not.toHaveBeenCalled();
+      expect(base.equals(original)).toBe(true);
       expect(result.ignoredPixels).toBe(8);
+      expect(result.baseDataUrl).toBe('data:image/png;base64,' + base.toString('base64'));
       expect(result.headDataUrl).toBe(result.baseDataUrl);
       expect(result.changed).toBe(false);
-      expect(decodeDataUrlPng(result.diffDataUrl).data.every((byte) => byte === 0)).toBe(true);
+      const mask = decodeDataUrlPng(result.diffDataUrl);
+      expect([mask.width, mask.height, mask.gamma]).toEqual([8, 9, 0]);
+      expect(mask.data.every((byte) => byte === 0)).toBe(true);
     } finally {
       read.mockRestore();
     }
   });
 
-  it('reuses decoded storage for a blank diff without carrying over gamma', () => {
-    const source = new PNG({ width: 4, height: 3 });
-    source.gamma = 0.45;
-    source.data.fill(255);
-    const input = PNG.sync.write(source);
-    const original = Buffer.from(input);
-    const decoded = PNG.sync.read(input);
-    const read = vi.spyOn(PNG.sync, 'read').mockReturnValueOnce(decoded);
-    const write = vi.spyOn(PNG.sync, 'write');
-    try {
-      const result = compareScreenshots(input, Buffer.from(input));
-      expect(input.equals(original)).toBe(true);
-      expect(write.mock.calls[0]?.[0].data).toBe(decoded.data);
-      const mask = decodeDataUrlPng(result.diffDataUrl);
-      expect(mask.gamma).toBe(0);
-      expect(mask.data.every((byte) => byte === 0)).toBe(true);
-    } finally {
-      read.mockRestore();
-      write.mockRestore();
-    }
+  it('reports equal pixels the same way for equal and for distinct bytes', () => {
+    const base = createSolidPngBuffer(32, 20, [1, 2, 3, 255]);
+    const other = PNG.sync.write(PNG.sync.read(base), { deflateLevel: 0, filterType: 0 });
+    const options = { ignoreRects: [{ x: 0, y: 0, width: 5, height: 5 }] };
+    const { headDataUrl: _head, ...equalBytes } = compareScreenshots(base, base, options);
+    const { headDataUrl: _other, ...equalPixels } = compareScreenshots(base, other, options);
+    expect(equalPixels).toEqual(equalBytes);
   });
 
   it('preserves distinct encodings of the same pixels', () => {
@@ -112,17 +105,20 @@ describe('visual-diff', () => {
     expect(() => compareScreenshots(bad, Buffer.from(bad))).toThrow('Failed to decode base');
   });
 
-  it('encodes only the mask when neither screenshot needs padding', () => {
-    const input = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
+  it('keeps the bytes of both screenshots', () => {
+    const base = createSolidPngBuffer(8, 8, [1, 2, 3, 255]);
+    const head = createSolidPngBuffer(8, 9, [1, 2, 3, 255]);
     const write = vi.spyOn(PNG.sync, 'write');
     try {
-      const result = compareScreenshots(input, input);
-      expect(write).toHaveBeenCalledTimes(1);
-      expect(result.baseDataUrl).toBe('data:image/png;base64,' + input.toString('base64'));
+      const result = compareScreenshots(base, head);
+      expect(write).not.toHaveBeenCalled();
+      expect(result.baseDataUrl).toBe('data:image/png;base64,' + base.toString('base64'));
+      expect(result.headDataUrl).toBe('data:image/png;base64,' + head.toString('base64'));
     } finally {
       write.mockRestore();
     }
   });
+
   it('returns zero diffPixels and transparent diff mask for identical PNG buffers', () => {
     const base = createSolidPngBuffer(10, 10, [30, 64, 175, 255]);
     const head = createSolidPngBuffer(10, 10, [30, 64, 175, 255]);

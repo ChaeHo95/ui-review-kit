@@ -401,6 +401,33 @@ try {
   assert.equal(masked.diffPixels, 0);
   assert.equal(masked.ignoredPixels, 5000);
 
+  // The mask is a palette image. The browser must show its three kinds of pixels.
+  const small = new PNG({ width: 21, height: 20 });
+  small.data.fill(255);
+  const taller = new PNG({ width: 21, height: 30 });
+  taller.data.fill(255);
+  taller.data.fill(0, 0, 4);
+  taller.data[3] = 255;
+  const maskPage = await browser.newPage();
+  const shown = await maskPage.evaluate(
+    async (src) => {
+      const image = new globalThis.Image();
+      image.src = src;
+      await image.decode();
+      const canvas = new globalThis.OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const at = (x, y) => [...context.getImageData(x, y, 1, 1).data];
+      return [canvas.width, canvas.height, at(0, 0), at(20, 19), at(20, 29)];
+    },
+    compareScreenshots(PNG.sync.write(small), PNG.sync.write(taller)).diffDataUrl,
+  );
+  await maskPage.close();
+  assert.deepEqual(shown.slice(0, 4), [21, 30, [236, 72, 153, 255], [0, 0, 0, 0]]);
+  // The canvas rounds the color of a translucent pixel.
+  assert.equal(shown[4][3], 96);
+  [245, 158, 11].forEach((value, i) => assert.ok(Math.abs(shown[4][i] - value) <= 2, shown[4]));
+
   // The same case end to end through runReview, plus the strict CSP route.
   const review = await runReview({
     baseUrl: origin,
@@ -743,5 +770,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: both sides at once, faint color steps, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
+  'E2E capture checks passed: both sides at once, faint color steps, mask colors, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
 );

@@ -61,10 +61,8 @@ export {
   type RunReviewOptions,
 } from './run-review.js';
 export { DEFAULT_VIEWPORTS, VIEWPORT_PRESETS, parseViewportSpec } from './viewports.js';
+export { DIFF_MASK_COLOR, DIFF_PADDING_ALPHA, DIFF_PADDING_COLOR } from './diff-mask.js';
 export {
-  DIFF_MASK_COLOR,
-  DIFF_PADDING_ALPHA,
-  DIFF_PADDING_COLOR,
   MAX_DIFF_REGIONS,
   NO_PIXEL_DIFFERENCES,
   compareScreenshots,

@@ -8,6 +8,8 @@ A comparison now counts [faint color changes](checks.md#faint-color-changes), su
 
 A comparison loads the base and head page of a check at the same time, which takes about half the time of loading them one after the other. Up to twice as many pages are open at once. Set `--concurrency 1` to load one page at a time. Scenarios still finish the base side before they start the head side.
 
+Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

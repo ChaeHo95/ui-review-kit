@@ -19,6 +19,8 @@ pnpm dlx playwright@1.66.1 install chromium
 pnpm exec urk inspect http://127.0.0.1:3000 --routes /
 ```
 
+Run `pnpm exec urk doctor` to check Node.js, Chromium, the config file and the agent guide. Run `pnpm exec urk init` to create a [config file](https://github.com/chaeho95/ui-review-kit/blob/main/docs/cli.md#set-up-a-project), install the agent guide and print an MCP client entry.
+
 If you see `BROWSER_MISSING`, use the Playwright version in the error hint. Run the install command under the same account as the CLI.
 
 > **Results**

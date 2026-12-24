@@ -2,6 +2,8 @@ import { serveReport } from './report-http.js';
 import { runHistory } from './history.js';
 import { runScenario } from './scenario.js';
 import { runAudit } from './audit.js';
+import { runDoctor } from './doctor.js';
+import { runInit } from './init.js';
 import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -51,9 +53,15 @@ export function formatHelp(): string {
     '       ui-review-kit history OLD.json NEW.json [MORE.json...]',
     '       ui-review-kit mcp-http REPORT.json --port PORT',
     '       ui-review-kit mcp',
+    '       ui-review-kit init [--config] [--skill] [--mcp] [--force] [--json]',
+    '       ui-review-kit doctor [--json]',
     'Alias: urk',
     '',
     'Subcommands:',
+    '  init                     Create the config file, install the agent guide and print an MCP client entry.',
+    '                           Flags select single steps. Existing files stay unless --force is set.',
+    '  doctor                   Check Node.js, Chromium, the config file and the agent guide.',
+    '                           Exit code 0 means ready, 1 warnings, 2 errors.',
     '  audit <url>              Check accessibility with axe and review design observations.',
     '  mcp-http FILE --port N   Share a saved report on loopback. Set UI_REVIEW_KIT_MCP_TOKEN.',
     '  history FILE FILE ...    Compare saved reports in argument order and print JSON trends.',
@@ -281,12 +289,15 @@ export async function runCli(
   if (argv[0] === 'mcp-http') return serveReport(argv, io, CLI_VERSION);
   if (argv[0] === 'history') return runHistory(argv.slice(1), io);
   if (argv[0] === 'scenario') return runScenario(argv, io, runCli);
-  if (argv[0] === 'audit') {
-    if (argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h')) {
+  if (argv[0] === 'audit' || argv[0] === 'doctor' || argv[0] === 'init') {
+    const rest = argv.slice(1);
+    if (rest.length === 1 && (rest[0] === '--help' || rest[0] === '-h')) {
       io.stdout(formatHelp());
       return 0;
     }
-    return runAudit(argv.slice(1), io);
+    if (argv[0] === 'doctor') return runDoctor(rest, io, CLI_VERSION);
+    if (argv[0] === 'init') return runInit(rest, io, CLI_VERSION);
+    return runAudit(rest, io);
   }
   const jsonRequested = argv.includes('--json');
 

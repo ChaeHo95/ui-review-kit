@@ -204,6 +204,44 @@ try {
     assert.ok(detail.includes(browserError.hint), detail);
     assert.doesNotMatch(r.stdout, /empty-browser-cache|npx/);
   }
+  // init and doctor on an empty project, with the packaged guide and the real browser.
+  const project = path.join(tempDir, 'project');
+  mkdirSync(project);
+  const setup = (args, code, env = process.env) => {
+    const r = spawnSync(process.execPath, [cliBinPath, ...args, '--json'], {
+      cwd: project,
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(r.status, code, r.stdout + r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const statuses = ({ checks }) =>
+    Object.fromEntries(checks.map((check) => [check.name, check.status]));
+  assert.equal(statuses(setup(['doctor'], 1)).skill, 'warning');
+  const created = setup(['init'], 0);
+  assert.deepEqual(
+    created.files.map((file) => file.action),
+    ['created', 'created', 'created'],
+  );
+  assert.ok(created.mcp.mcpServers['ui-review-kit'].args.includes('mcp'));
+  assert.deepEqual(statuses(setup(['doctor'], 0)), {
+    node: 'ok',
+    chromium: 'ok',
+    config: 'ok',
+    skill: 'ok',
+  });
+  const guidePath = path.join(project, '.agents/skills/ui-review-kit/SKILL.md');
+  const guide = readFileSync(guidePath, 'utf8');
+  writeFileSync(guidePath, guide.replace(/matches version [\d.]+\./, 'matches version 0.1.0.'));
+  assert.equal(statuses(setup(['doctor'], 1)).skill, 'warning');
+  assert.equal(setup(['init', '--skill'], 0).files[0].action, 'skipped');
+  assert.equal(setup(['init', '--skill', '--force'], 0).files[0].action, 'updated');
+  assert.equal(readFileSync(guidePath, 'utf8'), guide);
+  const noBrowser = setup(['doctor'], 2, missingBrowserEnv);
+  assert.equal(statuses(noBrowser).chromium, 'error');
+  assert.ok(JSON.stringify(noBrowser).includes(browserError.hint));
+
   const failOutDir = path.join(tempDir, 'base-vs-head');
   const failRun = spawnSync(
     process.execPath,

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { validateHeaderName } from 'node:http';
 import { parseViewportSpec } from '@ui-review-kit/core';
 import { z } from 'zod';
+import { jsonErrorPosition } from './agent-files.js';
 
 // The rule texts below reach the CLI and MCP output. They never repeat a value from the plan.
 const URL_RULE = 'must be an http:// or https:// URL without a user name or password';
@@ -197,13 +198,9 @@ export function loadScenarioPlan(
   try {
     json = JSON.parse(source);
   } catch (error) {
-    // The parser message can quote the file, so keep only the position at its end.
-    const position = /\(line (\d+) column (\d+)\)$/.exec(
-      error instanceof Error ? error.message : '',
-    );
     return fail(
       'syntax',
-      `The scenario plan is not valid JSON${position ? ` at line ${position[1]}, column ${position[2]}` : ''}.`,
+      `The scenario plan is not valid JSON${jsonErrorPosition(error)}.`,
       'Fix the plan in an editor with JSON support. Comments and trailing commas are not allowed.',
     );
   }

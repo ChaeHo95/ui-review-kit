@@ -12,14 +12,13 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 ## Install the agent guide
 
-Version 0.10.3 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.10.3/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run these commands in a POSIX shell at the root of your app. Review any local edits before you replace an existing guide.
+Version 0.10.3 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.10.3/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run this command at the root of your app.
 
 ```bash
-guide=node_modules/ui-review-kit/dist/skills/ui-review-kit
-mkdir -p .agents/skills/ui-review-kit/scripts
-cp -i "$guide/SKILL.md" .agents/skills/ui-review-kit/
-cp -i "$guide/scripts/design-evidence.mjs" .agents/skills/ui-review-kit/scripts/
+pnpm exec urk init --skill
 ```
+
+The command copies `SKILL.md` and `scripts/design-evidence.mjs` to `.agents/skills/ui-review-kit/`. It keeps an existing file with other content. After an upgrade, review any local edits and add `--force` to replace the files. [`urk doctor`](cli.md#set-up-a-project) warns when the guide and the CLI have different versions.
 
 Antigravity CLI and the desktop app can read this [workspace skill](https://antigravity.google/docs/skills/). To use the MCP tools alone, skip this step.
 
@@ -119,7 +118,7 @@ End each role's scenario plan with a `visible` step for its expected screen. If 
 
 ## Connect an MCP client
 
-Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.10.3` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.10.3`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.10.3` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.10.3`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client. For a client that reads an `mcpServers` file, `pnpm exec urk init --mcp` prints the entry with absolute paths.
 
 ```bash
 # Antigravity CLI

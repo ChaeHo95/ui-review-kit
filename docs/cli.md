@@ -2,6 +2,27 @@
 
 Use the [page review guide](audit.md) for accessibility checks and design observations.
 
+## Set up a project
+
+After you install the package, run these commands at the root of your app.
+
+```bash
+pnpm exec urk init
+pnpm exec urk doctor
+```
+
+`init` creates `ui-review-kit.config.json`, copies the [agent guide](agents.md#install-the-agent-guide) to `.agents/skills/ui-review-kit/` and prints a server entry for an MCP client. Replace the two URLs in the config with your own. Pass `--config`, `--skill` or `--mcp` to run single steps. An existing file with other content stays as it is, and the output marks it as `skipped`. Add `--force` to replace it. `init` never replaces a symbolic link. It prints the MCP entry and does not edit the configuration of any client.
+
+`doctor` checks the Node.js version, starts Chromium once, validates the config file and compares the version of the installed guide with the CLI.
+
+| Exit code | `doctor`                                                                         | `init`                                              |
+| --------- | -------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `0`       | Everything is ready.                                                             | Finished. A skipped file does not change the code.  |
+| `1`       | A warning: the agent guide is missing or is for another version.                 | Not used.                                           |
+| `2`       | An error: old Node.js, no working Chromium, an invalid config or a wrong option. | A wrong option or a file that could not be written. |
+
+A project without a config file passes, because the file is optional. If your agent uses the MCP tools alone, you can ignore the warning about the guide. Both commands accept `--json`. In `doctor`, read `checks[].status`, `message` and `fix`.
+
 ## Compare your working tree with Git
 
 Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.

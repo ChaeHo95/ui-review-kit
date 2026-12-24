@@ -157,6 +157,32 @@ describe('faint color changes', () => {
     expect(result.regions?.[0]).toMatchObject({ x: 32, y: 32, width: 224, height: 224 });
   });
 
+  it('leaves no gap where the colors of a recolored area are rare for a few pixels', () => {
+    // Like a gradient: one part of the area has a color of its own in each pixel.
+    const rare = (x: number, y: number) => x >= 128 && x < 144 && y >= 128 && y < 144;
+    const area =
+      (shift: number): Paint =>
+      (x, y) =>
+        rare(x, y)
+          ? [235 + (x % 16) - shift, 235 + (y % 16) - shift, 245]
+          : [250 - shift, 250, 250];
+    const photo = (seed: number): Paint => {
+      const random = seededRandom(seed);
+      return () => [0, 1, 2].map(() => 120 + Math.floor(random() * 9)) as Rgb;
+    };
+    const beside =
+      (left: Paint, right: Paint): Paint =>
+      (x, y) =>
+        x < 196 ? left(x, y) : right(x, y);
+    const result = compareScreenshots(
+      png(400, 300, beside(area(0), photo(1))),
+      png(400, 300, beside(area(6), photo(2))),
+    );
+    // The photo next to it only has noise, so the mark ends at the border of the area.
+    expect(result.diffPixels).toBe(196 * 300);
+    expect(result.regions).toEqual([{ x: 0, y: 0, width: 196, height: 300, pixels: 58800 }]);
+  });
+
   it('keeps masked areas out', () => {
     const result = compareScreenshots(flat(WHITE), flat([243, 244, 246]), {
       ignoreRects: [{ x: 0, y: 0, width: 300, height: 299 }],

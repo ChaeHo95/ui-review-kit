@@ -272,8 +272,14 @@ describe('@ui-review-kit/viewer App', () => {
       expect(
         getInjectedReport()?.results.map((result) => result?.screenshots?.headDataUrl),
       ).toEqual([shared.baseDataUrl, headDataUrl, undefined, undefined]);
-      window.__UI_REVIEW_KIT_REPORT__ = {} as typeof SAMPLE_REPORT;
-      expect(getInjectedReport()).toEqual({});
+      for (const payload of [{}, { results: null }, { results: {} }, { results: 3 }]) {
+        window.__UI_REVIEW_KIT_REPORT__ = payload as typeof SAMPLE_REPORT;
+        expect(getInjectedReport()).toEqual(payload);
+        render(getInjectedReport());
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+          'The report payload has no "results" list.',
+        );
+      }
     } finally {
       delete window.__UI_REVIEW_KIT_REPORT__;
     }

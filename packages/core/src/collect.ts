@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Locator, type Page, type Response } from 'playwright';
+import { CAPTURE_GAP_MS, captureRounds, type CaptureRounds } from './capture-rounds.js';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
 import { describeCaptureDrift } from './visual-diff.js';
 import type {
@@ -27,9 +28,8 @@ const MASK_COLOR = '#808080';
 const IMAGE_SETTLE_TIMEOUT_MS = 3000;
 const SCROLL_MAX_STEPS = 60;
 const SCROLL_PAUSE_MS = 100;
-const REPEAT_CAPTURE_GAP_MS = 250;
-/** A page that never comes to rest takes all of them, which is about three seconds. */
-const MAX_REPEAT_CAPTURES = 8;
+/** A page that has not come to rest by then keeps its last capture. */
+const REPEAT_LIMIT_MS = 3000;
 const REPEAT_SETTLE_TIMEOUT_MS = 1000;
 
 /**
@@ -79,11 +79,8 @@ export type CollectPageOptions = {
   colorScheme?: 'light' | 'dark';
   storageState?: string;
   headers?: Record<string, string>;
-  /**
-   * Gets whether this page moved between its last two captures, and tells whether to capture
-   * again. Without it the page decides alone.
-   */
-  eitherMoved?: (moved: boolean) => Promise<boolean>;
+  /** Shared by the two sides of a check. Without it, the page decides alone when it is at rest. */
+  rounds?: CaptureRounds;
 };
 
 export type CollectedPageData = {
@@ -293,6 +290,34 @@ async function parseJsonResponseKeys(
   }
 
   return undefined;
+}
+
+/** Reads a fetch or XHR response. It never fails, because the page can close in the meantime. */
+async function readResponse(response: Response): Promise<{
+  request: NetworkRequestSummary;
+  /** The keys of a JSON body are not known. */
+  unread: boolean;
+}> {
+  const request = response.request();
+  let pathname: string;
+  try {
+    pathname = new URL(request.url()).pathname;
+  } catch {
+    pathname = request.url();
+  }
+  const contentType = response.headers()['content-type'];
+  const isJson = contentType?.toLowerCase().includes('application/json') ?? false;
+  const responseKeys = await parseJsonResponseKeys(response, contentType);
+  return {
+    request: {
+      method: request.method().toUpperCase(),
+      path: pathname,
+      status: response.status(),
+      ...(contentType !== undefined ? { contentType } : {}),
+      ...(responseKeys !== undefined ? { responseKeys } : {}),
+    },
+    unread: isJson && responseKeys === undefined,
+  };
 }
 
 /**
@@ -645,18 +670,19 @@ export async function collectPageSnapshot(
   });
 
   const consoleIssues: ConsoleIssue[] = [];
-  const networkRequests: NetworkRequestSummary[] = [];
-  let skippedJsonBodies = 0;
-  const pendingNetworkTasks: Array<Promise<void>> = [];
-
-  // A native dialog blocks the page until it is answered. Dismissing it is what the browser
-  // context does on its own; the listener only adds the record.
+  const responses: ReturnType<typeof readResponse>[] = [];
   const dialogKinds: string[] = [];
   let openedPages = 0;
-  const refusedPaths = new Set<string>();
+  /** Counts the documents that the page has opened. */
+  let documents = 0;
 
   try {
     const page = await context.newPage();
+    page.on('domcontentloaded', () => {
+      documents += 1;
+    });
+    // A native dialog blocks the page until it is answered. Dismissing it is what the browser
+    // context does on its own; the listener only adds the record.
     page.on('dialog', (dialog) => {
       if (dialog.type() !== 'beforeunload') dialogKinds.push(dialog.type());
       void dialog.dismiss().catch(() => undefined);
@@ -711,31 +737,17 @@ export async function collectPageSnapshot(
         return;
       }
 
-      const task = (async () => {
-        let pathname: string;
-        try {
-          pathname = new URL(request.url()).pathname;
-        } catch {
-          pathname = request.url();
-        }
+      responses.push(readResponse(response));
+    });
 
-        if (response.status() === 401 || response.status() === 403) refusedPaths.add(pathname);
-        const headers = response.headers();
-        const contentType = headers['content-type'];
-        const responseKeys = await parseJsonResponseKeys(response, contentType);
-        if (responseKeys === undefined && contentType?.toLowerCase().includes('application/json'))
-          skippedJsonBodies += 1;
-
-        networkRequests.push({
-          method: request.method().toUpperCase(),
-          path: pathname,
-          status: response.status(),
-          ...(contentType !== undefined ? { contentType } : {}),
-          ...(responseKeys !== undefined ? { responseKeys } : {}),
-        });
-      })();
-
-      pendingNetworkTasks.push(task);
+    /** What the page has done up to now. Everything later belongs to a later capture. */
+    const observe = () => ({
+      url: page.url(),
+      documentStatus,
+      consoleIssues: [...consoleIssues],
+      responses: [...responses],
+      dialogKinds: [...dialogKinds],
+      openedPages,
     });
 
     try {
@@ -841,23 +853,10 @@ export async function collectPageSnapshot(
         .catch(() => undefined);
     }
 
-    const settled = settleMedia(page, IMAGE_SETTLE_TIMEOUT_MS);
-    try {
-      await Promise.race([settled, noResponse]);
-    } finally {
-      clearTimeout(respondTimer);
-    }
-
-    // Best effort only: a strict style-src CSP rejects injected styles. The screenshot call
-    // below disables animations and the caret on its own, so capture still stays stable.
-    await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
-
     const masks: Mask[] = (options.mask ?? [])
       .map((selector) => selector.trim())
       .filter((selector) => selector.length > 0)
       .map((selector) => ({ selector, locator: page.locator(selector) }));
-    let state = await measurePage(page, masks);
-
     // Playwright waits for web fonts again before it captures, so a font request that never
     // completes ends here. The navigation timeout bounds that wait and the error names the page.
     const capture = () =>
@@ -871,33 +870,69 @@ export async function collectPageSnapshot(
           ? { mask: masks.map(({ locator }) => locator), maskColor: MASK_COLOR }
           : {}),
       });
-    let screenshot = await capture().catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
+    const readAndCapture = async () => {
+      try {
+        await Promise.race([settleMedia(page, IMAGE_SETTLE_TIMEOUT_MS), noResponse]);
+      } finally {
+        clearTimeout(respondTimer);
+      }
+      // Best effort only: a strict style-src CSP rejects injected styles. The screenshot call
+      // disables animations and the caret on its own, so capture still stays stable.
+      await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
+      const state = await measurePage(page, masks);
+      const screenshot = await capture().catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
+      });
+      return { state, screenshot };
+    };
+
+    /** The document that the latest state was read from. */
+    let readDocument = documents;
+    const first = await readAndCapture().catch(async (error: unknown) => {
+      // A page that opens another document stops every script that reads the old one.
+      const limit = { timeout: Math.min(timeoutMs, 3000) };
+      await page.waitForLoadState('domcontentloaded', limit).catch(() => undefined);
+      if (documents === readDocument) throw error;
+      await page.waitForLoadState('networkidle', limit).catch(() => undefined);
+      readDocument = documents;
+      return readAndCapture();
     });
 
     // A page that still moves is captured again until two captures in a row match. A number that
     // counts up, or content behind a placeholder, is then compared in its final state.
-    let drift: string | undefined;
-    for (let repeat = 0; repeat < MAX_REPEAT_CAPTURES; repeat += 1) {
-      await page.waitForTimeout(REPEAT_CAPTURE_GAP_MS).catch(() => undefined);
+    const startedAt = Date.now();
+    const rounds = options.rounds ?? captureRounds(1);
+    let latest: typeof first & ReturnType<typeof observe> & { drift?: string } = {
+      ...first,
+      ...observe(),
+    };
+    const captures = [latest];
+    let goesOn = await rounds.next(0, { moved: true, last: false });
+    for (let round = 1; goesOn; round += 1) {
       const again = await capture().catch(() => undefined);
-      if (!again) {
-        drift = 'A repeat capture failed. Check the screenshot and rerun to verify stability.';
-        break;
-      }
-      drift = describeCaptureDrift(screenshot, again, REPEAT_CAPTURE_GAP_MS);
-      const moved = drift !== undefined;
-      if (!(options.eitherMoved ? await options.eitherMoved(moved) : moved)) break;
-      screenshot = again;
-      if (moved) {
+      const observed = observe();
+      const drift = again
+        ? describeCaptureDrift(latest.screenshot, again, CAPTURE_GAP_MS)
+        : 'A repeat capture failed. Check the screenshot and rerun to verify stability.';
+      const moved = drift !== undefined || documents !== readDocument;
+      let { state, screenshot } = latest;
+      if (again && moved) {
         // The new content gets the same treatment as the page that loaded first.
+        readDocument = documents;
         const measured = settleMedia(page, REPEAT_SETTLE_TIMEOUT_MS).then(() =>
           measurePage(page, masks),
         );
         state = (await answerWithin(measured, timeoutMs)) ?? state;
+        screenshot = again;
       }
+      latest = { state, screenshot, ...observed, ...(drift !== undefined ? { drift } : {}) };
+      captures.push(latest);
+      const last = !again || Date.now() - startedAt >= REPEAT_LIMIT_MS;
+      goesOn = await rounds.next(round, { moved, last });
     }
+    const compared = captures[rounds.chosen() ?? captures.length - 1] ?? latest;
+    const { state } = compared;
 
     const captureWarnings = [...state.warnings];
     // The states asserted after the last action must still hold once the capture is done.
@@ -919,23 +954,24 @@ export async function collectPageSnapshot(
       }
     }
 
+    const shownStatus = compared.documentStatus;
     if (options.expectedStatus !== undefined) {
-      if (documentStatus !== options.expectedStatus)
+      if (shownStatus !== options.expectedStatus)
         captureWarnings.push(
-          `The main document returned ${documentStatus === undefined ? 'no HTTP status' : `HTTP ${documentStatus}`}. The plan expected HTTP ${options.expectedStatus} for this role.`,
+          `The main document returned ${shownStatus === undefined ? 'no HTTP status' : `HTTP ${shownStatus}`}. The plan expected HTTP ${options.expectedStatus} for this role.`,
         );
-    } else if (documentStatus === 401 || documentStatus === 403) {
+    } else if (shownStatus === 401 || shownStatus === 403) {
       captureWarnings.push(
-        `The main document returned HTTP ${documentStatus}. Confirm the expected access for this role before you accept the result.`,
+        `The main document returned HTTP ${shownStatus}. Confirm the expected access for this role before you accept the result.`,
       );
-    } else if (documentStatus !== undefined && documentStatus >= 400) {
+    } else if (shownStatus !== undefined && shownStatus >= 400) {
       captureWarnings.push(
-        `The main document returned HTTP ${documentStatus}. Check the address and the server before you accept the result.`,
+        `The main document returned HTTP ${shownStatus}. Check the address and the server before you accept the result.`,
       );
     }
     // A redirect can put both builds on the same sign-in screen. Keep its destination private.
     const requested = new URL(targetUrl);
-    const captured = new URL(page.url());
+    const captured = new URL(compared.url);
     if (
       requested.origin !== captured.origin ||
       requested.pathname.replace(/\/$/, '') !== captured.pathname.replace(/\/$/, '')
@@ -952,37 +988,43 @@ export async function collectPageSnapshot(
       );
     }
 
-    if (drift) captureWarnings.push(drift);
-    await Promise.allSettled(pendingNetworkTasks);
-    if (dialogKinds.length > 0) {
-      const kinds = [...new Set(dialogKinds)].join(', ');
+    if (compared.drift) captureWarnings.push(compared.drift);
+    const dialogCount = compared.dialogKinds.length;
+    if (dialogCount > 0) {
+      const kinds = [...new Set(compared.dialogKinds)].join(', ');
       captureWarnings.push(
-        `The page opened ${dialogKinds.length === 1 ? '1 native dialog' : `${dialogKinds.length} native dialogs`} (${kinds}). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.`,
+        `The page opened ${dialogCount === 1 ? '1 native dialog' : `${dialogCount} native dialogs`} (${kinds}). Each one was dismissed, which answers a confirm or prompt with Cancel. Check that the screenshot shows the intended state.`,
       );
     }
-    if (openedPages > 0) {
+    if (compared.openedPages > 0) {
       captureWarnings.push(
-        `The page opened ${openedPages === 1 ? '1 new tab or window' : `${openedPages} new tabs or windows`}. Only the original page was captured.`,
+        `The page opened ${compared.openedPages === 1 ? '1 new tab or window' : `${compared.openedPages} new tabs or windows`}. Only the original page was captured.`,
       );
     }
+    const answers = await Promise.all(compared.responses);
+    const networkRequests = answers.map(({ request }) => request);
+    const refusedPaths = new Set(
+      networkRequests.filter(({ status }) => status === 401 || status === 403).map((r) => r.path),
+    );
     // Both builds can show the same signed-out shell, so equal failures would pass a comparison.
     if (refusedPaths.size > 0) {
       captureWarnings.push(
         `Requests from the page returned HTTP 401 or 403 on ${refusedPaths.size === 1 ? '1 path' : `${refusedPaths.size} paths`}. Confirm the sign-in state and role before you accept the result.`,
       );
     }
-    if (skippedJsonBodies > 0)
+    const unread = answers.filter((answer) => answer.unread).length;
+    if (unread > 0)
       captureWarnings.push(
-        `JSON responses without a readable top-level object: ${skippedJsonBodies}. Key checks skipped for the affected groups. Check the response format and timing. HTTP status checks still apply.`,
+        `JSON responses without a readable top-level object: ${unread}. Key checks skipped for the affected groups. Check the response format and timing. HTTP status checks still apply.`,
       );
 
     return {
       url: targetUrl,
-      screenshot,
+      screenshot: compared.screenshot,
       layoutIssues: state.layoutIssues,
-      consoleIssues,
+      consoleIssues: compared.consoleIssues,
       networkRequests,
-      ...(documentStatus !== undefined ? { documentStatus } : {}),
+      ...(shownStatus !== undefined ? { documentStatus: shownStatus } : {}),
       maskRects: state.maskRects,
       captureWarnings,
     };

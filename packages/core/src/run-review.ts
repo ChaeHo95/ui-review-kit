@@ -1,4 +1,5 @@
 import { expiredCookieWarning, readStorageState } from './storage-state.js';
+import { captureRounds } from './capture-rounds.js';
 import {
   DEFAULT_COLOR_SCHEME,
   collectPageSnapshot,
@@ -18,7 +19,6 @@ import {
   diffNetworkRequests,
   mergeCaptureWarnings,
 } from './diff.js';
-import { pairCaptures } from './pair.js';
 import type { ReviewReport, RouteDiffResult, ViewportPreset } from './types.js';
 import { DEFAULT_VIEWPORTS } from './viewports.js';
 import {
@@ -78,8 +78,8 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
   const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
   const visualMinRegionPixels = options.visualMinRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
-  // Both sides load together, so content that depends on the time is in the same state. Steps can
-  // change data that both sides share, and a concurrency of 1 asks for one page at a time.
+  // Both sides load together, which takes half the time. Steps can change data that both sides
+  // share, and a concurrency of 1 asks for one page at a time.
   const oneSideAtATime = concurrency === 1 || Boolean(options.steps?.length);
 
   const collectOptions: CollectPageOptions = {
@@ -125,13 +125,13 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
     }
 
     results = await mapWithConcurrency(tasks, concurrency, async (task) => {
-      const pair = oneSideAtATime ? undefined : pairCaptures();
+      const rounds = oneSideAtATime ? undefined : captureRounds(2);
       const collectSide = (side: 'base' | 'head', url: string) =>
         collectPageSnapshot(browser, url, task.viewport, timeoutMs, {
           ...collectOptions,
           ...(collectOptions.steps ? { side, route: task.route } : {}),
-          ...(pair ? { eitherMoved: pair.eitherMoved } : {}),
-        }).finally(pair?.leave);
+          ...(rounds ? { rounds } : {}),
+        }).finally(rounds?.leave);
       const base = collectSide('base', task.routeBaseUrl);
       if (oneSideAtATime) await base;
       const head = collectSide('head', task.routeHeadUrl);

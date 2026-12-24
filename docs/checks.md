@@ -15,13 +15,13 @@ Content that a script adds when the page scrolls is missing by default. Add `--s
 
 Pages render their light theme by default. Add `--color-scheme dark` to ask each page for its dark theme through `prefers-color-scheme`. Both sides of a comparison use the same scheme. The report names it next to the viewports. To review both themes, run once per scheme with a separate `--out` directory. A site that switches themes with a class or a stored preference needs that state set another way, such as `--storage-state`. The `audit` and `scenario` commands accept the same flag and the `colorScheme` config key. The design policy helper has no scheme option.
 
-The base and head pages of a check load at the same time, so a clock or a countdown shows the same state on both sides. Scenario steps can change data that both sides share, so a scenario loads base first and then head. A comparison with `--concurrency 1` also loads one page at a time.
+The base and head pages of a check load at the same time and are compared at the same time after they loaded, so a server that answers later does not change the result. A clock then shows another time on that side. Cover it with `--mask`. Scenario steps can change data that both sides share, so a scenario loads base first and then head. A comparison with `--concurrency 1` also loads one page at a time.
 
 A failed repeat capture leaves the screenshot before it available and adds a stability warning. The collector also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
 
-The collector captures each page again after 250 ms. If the two captures differ, it goes on until two captures in a row match, so a number that counts up or content behind a placeholder is compared in its final state. Layout checks and masks use that state too. When one side of a comparison still moves, both sides capture again, so both end at the same time.
+The collector captures each page again after 250 ms. If the two captures differ, it goes on until two captures in a row match, so a number that counts up or content behind a placeholder is compared in its final state. Layout checks and masks use that state too. When one side of a comparison still moves, both sides capture again, and the check uses the same capture of the sequence from both. Console messages and requests that come after that capture are not part of the check.
 
-The collector stops after eight repeats, which take about three seconds. The check then uses the last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](auth.md#compare-roles-and-interactions) with a `visible` step waits for it.
+The collector stops after three seconds. The check then uses the last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](auth.md#compare-roles-and-interactions) with a `visible` step waits for it.
 
 A check lists these warnings under `captureWarnings`:
 

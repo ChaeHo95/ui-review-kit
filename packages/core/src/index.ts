@@ -21,6 +21,7 @@ export type {
   ViewportPreset,
 } from './types.js';
 
+export { captureRounds } from './capture-rounds.js';
 export {
   chromiumInstallCommand,
   collectPageSnapshot,
@@ -52,7 +53,6 @@ export {
   isVisualChange,
   normalizeConsoleFingerprint,
 } from './diff.js';
-export { pairCaptures } from './pair.js';
 export { computeInspectSummary, runInspect, type RunInspectOptions } from './run-inspect.js';
 export {
   DEFAULT_TIMEOUT_MS,

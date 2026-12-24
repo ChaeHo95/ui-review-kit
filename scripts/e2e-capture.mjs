@@ -45,8 +45,10 @@ const PAGES = {
     'inline.src="data:image/png;base64,"+"A".repeat(400)</script></body>',
   // Pages often build addresses from the host of the request, which differs for base and head.
   '/own-address':
-    '<body><img id="own" width="10" height="10"><img id="other" width="10" height="10"><script>own.src=location.origin+"/missing.png";' +
-    'other.src="http://127.0.0.1:9/missing.png";new WebSocket("ws://"+location.host+"/socket?id="+Math.random())</script></body>',
+    '<body><img id="own" width="10" height="10"><img id="bare" width="10" height="10"><img id="other" width="10" height="10">' +
+    '<script>own.src=location.origin.toUpperCase()+"/missing.png";bare.src="//"+location.host+"/missing.png";' +
+    'other.src="http://127.0.0.1:9/missing.png";console.error("Lost "+location.host);' +
+    'new WebSocket("ws://"+location.host+"/socket?id="+Math.random())</script></body>',
   // Two previews of one site in folders of one host. The site itself is at the root.
   '/': '<body><a href="/">Home</a> <a href="/?lang=en">English</a> <a href="/plain">Plain</a></body>',
   '/pr-1/': '<body style="margin:0"><h1>Shop</h1></body>',
@@ -56,6 +58,13 @@ const PAGES = {
     '<body style="margin:0;background:#036"><h1>Shop</h1><a href="pricing">Pricing</a> <a href="/plain">Site</a></body>',
   '/pr-2/index.html': '<body><a href="index.html">Home</a> <a href="pricing">Pricing</a></body>',
   '/pr-2/pricing': '<body><h1>Pricing</h1></body>',
+  // Builds write the folder of a preview into the addresses of its files and requests.
+  ...Object.fromEntries(
+    ['/pr-1', '/pr-2'].map((folder) => [
+      `${folder}/own`,
+      `<body><img id="own" src="${folder}/missing.png" width="10" height="10"><script>console.error("No ${folder}/a.js");fetch("${folder}/api/users")</script></body>`,
+    ]),
+  ),
   '/dialogs':
     '<body><h1>Dialogs</h1><script>alert("notice");document.title=String(confirm("continue?"))</script></body>',
   '/opens':
@@ -198,6 +207,14 @@ function startServer(variant) {
         response.writeHead(200, { 'content-type': 'text/html' });
         response.end(`<!doctype html><html>${PAGES['/late']}</html>`);
       }, 4000);
+      return;
+    }
+
+    if (pathname.endsWith('/api/users')) {
+      response.writeHead(pathname.startsWith('/pr-2/') ? 503 : 200, {
+        'content-type': 'application/json',
+      });
+      response.end('{"users":[]}');
       return;
     }
 
@@ -955,10 +972,65 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
     assert.deepEqual(ownCheck.newLayoutIssues, []);
     assert.deepEqual(
       ownCheck.existingLayoutIssues.map((issue) => issue.detail),
-      ['Broken image: /missing.png', 'Broken image: http://127.0.0.1:9/missing.png'],
+      [
+        `Broken image: ${headOrigin.toUpperCase()}/missing.png`,
+        `Broken image: ${headOrigin.slice('http:'.length)}/missing.png`,
+        'Broken image: http://127.0.0.1:9/missing.png',
+      ],
     );
     assert.deepEqual(ownCheck.newConsoleIssues, []);
     assert.ok(ownCheck.existingConsoleIssues.some((issue) => issue.message.includes("'ws://")));
+
+    // A site can send its visitor to another address, which then differs as well.
+    const doors = await Promise.all(
+      [origin, headOrigin].map(async (site) => {
+        const door = createServer((_request, response) => {
+          response.writeHead(302, { location: `${site}/own-address` }).end();
+        });
+        await new Promise((resolve) => door.listen(0, '127.0.0.1', resolve));
+        return door;
+      }),
+    );
+    try {
+      const [baseUrl, headUrl] = doors.map((door) => `http://127.0.0.1:${door.address().port}`);
+      const moved = await runReview({ baseUrl, headUrl, viewports: [viewport] });
+      assert.equal(moved.results[0].existingLayoutIssues.length, 3);
+      assert.deepEqual(
+        [moved.results[0].newLayoutIssues, moved.results[0].newConsoleIssues],
+        [[], []],
+      );
+    } finally {
+      for (const door of doors) door.close();
+    }
+
+    // Two previews of one site differ in their folder. A request that fails only in head counts.
+    const folders = await runReview({
+      baseUrl: `${origin}/pr-1/`,
+      headUrl: `${origin}/pr-2/`,
+      routes: ['/own'],
+      viewports: [viewport],
+    });
+    const [folderCheck] = folders.results;
+    assert.equal(folderCheck.existingLayoutIssues.length, 1);
+    assert.deepEqual(folderCheck.newLayoutIssues, []);
+    assert.deepEqual(folderCheck.networkDiff, {
+      added: [],
+      removed: [],
+      statusChanged: [
+        {
+          method: 'GET',
+          path: '/pr-2/api/users',
+          baseStatus: 200,
+          headStatus: 503,
+          isRegression: true,
+        },
+      ],
+      responseKeysChanged: [],
+    });
+    assert.deepEqual(
+      folderCheck.newConsoleIssues.map((issue) => /status of 503/.test(issue.message)),
+      [true],
+    );
 
     // Native dialogs are dismissed and reported, so a confirm that was answered Cancel is visible.
     const dialogs = await collectPageSnapshot(browser, `${origin}/dialogs`, viewport, 15000);

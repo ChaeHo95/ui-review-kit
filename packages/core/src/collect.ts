@@ -1,16 +1,10 @@
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Locator, type Page, type Response } from 'playwright';
 import { CAPTURE_GAP_MS, captureRounds, type CaptureRounds } from './capture-rounds.js';
-import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
+import { classifyConsoleSource, type ConsoleMessage } from './diff.js';
 import { answerWithin, closeContext, endWithin } from './time-limit.js';
 import { describeCaptureDrift } from './visual-diff.js';
-import type {
-  ConsoleIssue,
-  LayoutIssue,
-  NetworkRequestSummary,
-  PixelRect,
-  ViewportPreset,
-} from './types.js';
+import type { LayoutIssue, NetworkRequestSummary, PixelRect, ViewportPreset } from './types.js';
 
 const DISABLE_ANIMATIONS_CSS = `
 *,
@@ -86,9 +80,11 @@ export type CollectPageOptions = {
 
 export type CollectedPageData = {
   url: string;
+  /** Address at capture time. A redirect can lead to a private one, so reports never hold it. */
+  capturedUrl: string;
   screenshot: Buffer;
   layoutIssues: LayoutIssue[];
-  consoleIssues: ConsoleIssue[];
+  consoleIssues: ConsoleMessage[];
   networkRequests: NetworkRequestSummary[];
   /** HTTP status of the main document at capture time. */
   documentStatus?: number;
@@ -539,11 +535,7 @@ async function measurePage(page: Page, masks: Mask[]): Promise<PageState> {
     for (const img of images) {
       if (img.complete && img.naturalWidth === 0) {
         const selector = buildSelector(img);
-        const written = img.getAttribute('src') || img.src || '(empty src)';
-        // The address of the page itself differs between base and head.
-        const raw = written.startsWith(`${location.origin}/`)
-          ? written.slice(location.origin.length)
-          : written;
+        const raw = img.getAttribute('src') || img.src || '(empty src)';
         // A query or fragment often holds a signature or a cache key that changes on every
         // load. With it, the same broken image would count as new on each comparison.
         const src =
@@ -658,7 +650,7 @@ export async function collectPageSnapshot(
     ...(httpCredentials ? { httpCredentials } : {}),
   });
 
-  const consoleIssues: ConsoleIssue[] = [];
+  const consoleIssues: ConsoleMessage[] = [];
   const responses: ReturnType<typeof readResponse>[] = [];
   const dialogKinds: string[] = [];
   let openedPages = 0;
@@ -687,23 +679,16 @@ export async function collectPageSnapshot(
       }
 
       const text = msg.text();
-      const source = classifyConsoleSource('console', text);
       consoleIssues.push({
         level: type === 'error' ? 'error' : 'warning',
-        source,
+        source: classifyConsoleSource('console', text),
         message: text,
-        fingerprint: normalizeConsoleFingerprint(source, text),
       });
     });
 
     page.on('pageerror', (error) => {
       const text = error.message || String(error);
-      consoleIssues.push({
-        level: 'error',
-        source: 'pageerror',
-        message: text,
-        fingerprint: normalizeConsoleFingerprint('pageerror', text),
-      });
+      consoleIssues.push({ level: 'error', source: 'pageerror', message: text });
     });
 
     let documentStatus: number | undefined;
@@ -1010,6 +995,7 @@ export async function collectPageSnapshot(
 
     return {
       url: targetUrl,
+      capturedUrl: compared.url,
       screenshot: compared.screenshot,
       layoutIssues: state.layoutIssues,
       consoleIssues: compared.consoleIssues,

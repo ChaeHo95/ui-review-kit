@@ -23,14 +23,20 @@ export function classifyConsoleSource(
   return 'console';
 }
 
+/** A message as the page logged it. The comparison adds the fingerprint. */
+export type ConsoleMessage = Omit<ConsoleIssue, 'fingerprint'>;
+
+/** Removes the address of the side itself from a text. See `addressRemover`. */
+type OwnAddress = { base: (text: string) => string; head: (text: string) => string };
+const NO_ADDRESS: OwnAddress = { base: (text) => text, head: (text) => text };
+
+const SERVER = /(?:https?|wss?):\/\/[^/\s)'"]+/gi;
+
 export function normalizeConsoleFingerprint(
   source: ConsoleIssue['source'],
   message: string,
 ): string {
-  // Base and head often run on two ports of one machine, so their addresses do not count.
   const normalized = message
-    .replace(/(?:https?|wss?):\/\/[^/\s)'"]+/gi, '')
-    .replace(/(?:\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)|\[::1?\]):\d+/gi, '')
     .replace(/\?[^\s)'"]+/g, '')
     .replace(/:\d+:\d+/g, '')
     .replace(/\s+/g, ' ')
@@ -39,19 +45,20 @@ export function normalizeConsoleFingerprint(
   return `${source}:${normalized}`;
 }
 
-function layoutKey(issue: LayoutIssue): string {
+function layoutKey(issue: LayoutIssue, removeAddress: (text: string) => string): string {
   return JSON.stringify([
     issue.type,
     issue.selector,
-    issue.type === 'broken-image' ? issue.detail : null,
+    issue.type === 'broken-image' ? removeAddress(issue.detail) : null,
   ]);
 }
 
-function strongestMessages(issues: ConsoleIssue[]) {
+function strongestMessages(issues: ConsoleMessage[], removeAddress: (text: string) => string) {
   const messages = new Map<string, ConsoleIssue>();
-  for (const issue of issues) {
-    if (!messages.has(issue.fingerprint) || issue.level === 'error')
-      messages.set(issue.fingerprint, issue);
+  for (const { level, source, message } of issues) {
+    const fingerprint = normalizeConsoleFingerprint(source, removeAddress(message));
+    if (!messages.has(fingerprint) || level === 'error')
+      messages.set(fingerprint, { level, source, message, fingerprint });
   }
   return messages;
 }
@@ -59,14 +66,15 @@ function strongestMessages(issues: ConsoleIssue[]) {
 export function diffLayoutIssues(
   baseIssues: LayoutIssue[],
   headIssues: LayoutIssue[],
+  own: OwnAddress = NO_ADDRESS,
 ): { newLayoutIssues: LayoutIssue[]; existingLayoutIssues: LayoutIssue[] } {
-  const baseKeys = new Set(baseIssues.map(layoutKey));
+  const baseKeys = new Set(baseIssues.map((issue) => layoutKey(issue, own.base)));
   const seenHeadKeys = new Set<string>();
   const newLayoutIssues: LayoutIssue[] = [];
   const existingLayoutIssues: LayoutIssue[] = [];
 
   for (const issue of headIssues) {
-    const key = layoutKey(issue);
+    const key = layoutKey(issue, own.head);
     if (seenHeadKeys.has(key)) {
       continue;
     }
@@ -83,15 +91,27 @@ export function diffLayoutIssues(
 }
 
 export function diffConsoleIssues(
-  baseIssues: ConsoleIssue[],
-  headIssues: ConsoleIssue[],
+  baseIssues: ConsoleMessage[],
+  headIssues: ConsoleMessage[],
+  own: OwnAddress = NO_ADDRESS,
 ): { newConsoleIssues: ConsoleIssue[]; existingConsoleIssues: ConsoleIssue[] } {
-  const baseMessages = strongestMessages(baseIssues);
+  const baseMessages = strongestMessages(baseIssues, own.base);
+  const headMessages = strongestMessages(headIssues, own.head);
   const newConsoleIssues: ConsoleIssue[] = [];
   const existingConsoleIssues: ConsoleIssue[] = [];
 
-  for (const issue of strongestMessages(headIssues).values()) {
-    const previous = baseMessages.get(issue.fingerprint);
+  // Each side can have a service of its own, such as http://localhost:4000 and :4001. A message
+  // about a server matches one about another server that only the other side has.
+  const otherServers = new Map<string, ConsoleIssue[]>();
+  for (const [fingerprint, issue] of baseMessages) {
+    if (headMessages.has(fingerprint)) continue;
+    const text = fingerprint.replace(SERVER, '');
+    otherServers.set(text, [...(otherServers.get(text) ?? []), issue]);
+  }
+
+  for (const [fingerprint, issue] of headMessages) {
+    const previous =
+      baseMessages.get(fingerprint) ?? otherServers.get(fingerprint.replace(SERVER, ''))?.shift();
     if (previous && (previous.level === 'error' || issue.level !== 'error')) {
       existingConsoleIssues.push(issue);
     } else {
@@ -102,12 +122,15 @@ export function diffConsoleIssues(
   return { newConsoleIssues, existingConsoleIssues };
 }
 
-function aggregateRequests(requests: NetworkRequestSummary[]): Map<string, NetworkRequestSummary> {
+function aggregateRequests(
+  requests: NetworkRequestSummary[],
+  removeAddress: (text: string) => string,
+): Map<string, NetworkRequestSummary> {
   const map = new Map<string, NetworkRequestSummary>();
 
   for (const request of requests) {
     const method = request.method.toUpperCase();
-    const key = `${method} ${request.path}`;
+    const key = `${method} ${removeAddress(request.path)}`;
     const existing = map.get(key);
 
     if (!existing) {
@@ -155,9 +178,10 @@ function aggregateRequests(requests: NetworkRequestSummary[]): Map<string, Netwo
 export function diffNetworkRequests(
   baseRequests: NetworkRequestSummary[],
   headRequests: NetworkRequestSummary[],
+  own: OwnAddress = NO_ADDRESS,
 ): RouteDiffResult['networkDiff'] {
-  const baseMap = aggregateRequests(baseRequests);
-  const headMap = aggregateRequests(headRequests);
+  const baseMap = aggregateRequests(baseRequests, own.base);
+  const headMap = aggregateRequests(headRequests, own.head);
 
   const added: NetworkRequestSummary[] = [];
   const removed: NetworkRequestSummary[] = [];

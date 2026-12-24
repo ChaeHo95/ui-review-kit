@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeRoute, resolveRouteUrl, type ReviewReport } from '@ui-review-kit/core';
-import { installPackages, type InstalledPackages } from './base-packages.js';
+import { copyIgnoredFiles, installPackages, ownerOf } from './base-packages.js';
 
 export const DEFAULT_READY_PATH = '/';
 export const DEFAULT_READY_TIMEOUT_MS = 30000;
@@ -444,16 +444,60 @@ async function waitForServerReady(
   );
 }
 
-/** Gives the base worktree the packages that are installed in the project. */
+/** Lists paths of the repository in the given folders, as a Git command prints them with `-z`. */
+function listPaths(args: string[], folders: string[], repoRoot: string): string[] {
+  if (folders.length === 0) return [];
+  const pathspecs = folders.map((folder) => folder || '.');
+  return runGitCommand(['--literal-pathspecs', ...args, '-z', '--', ...pathspecs], repoRoot)
+    .stdout.split('\0')
+    .filter(Boolean);
+}
+
+/**
+ * Gives the base worktree the packages that are installed in the project. Returns the folders with
+ * packages and a warning for each kind of file that base takes from the project although it changed.
+ */
 function installFromProject(
   repoRoot: string,
   worktreeDir: string,
-  relativeSubdir: string,
-): InstalledPackages {
-  const manifests = runGitCommand(['ls-files', '-z', '--', ':(glob)**/package.json'], worktreeDir);
-  const packageDirs = manifests.stdout.split('\0').map((file) => path.posix.dirname(file));
+  servedDir: string,
+  baseCommit: string,
+): { linked: string[]; warnings: string[] } {
+  const manifests = runGitCommand(['ls-files', '-z', '--', ':(glob)**/package.json'], worktreeDir)
+    .stdout.split('\0')
+    .map((file) => path.posix.dirname(file).replace(/^\.$/, ''));
   try {
-    return installPackages(repoRoot, worktreeDir, ['', relativeSubdir, ...packageDirs]);
+    const folders = [...new Set(['', servedDir, ...manifests])];
+    const packages = installPackages(repoRoot, worktreeDir, folders);
+    const packageDirs = [...new Set([...packages.named, ...packages.absent, servedDir])];
+    // Base must not serve the build of head, so the served package has to make its own.
+    const shared = packages.shared.filter((dir) => dir !== servedDir);
+    const listIgnored = ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'];
+    const ignored = listPaths(listIgnored, shared, repoRoot);
+    const unbuilt = copyIgnoredFiles(repoRoot, worktreeDir, { shared, packageDirs }, ignored);
+
+    const taken = [...unbuilt, ...packages.absent];
+    const changed = new Set(
+      [
+        ...listPaths(['diff', '--name-only', baseCommit], taken, repoRoot),
+        ...listPaths(['ls-files', '--others', '--exclude-standard'], taken, repoRoot),
+      ].map((file) => ownerOf(file, packageDirs)),
+    );
+    const list = (dirs: string[]) =>
+      dirs
+        .filter((dir) => changed.has(dir))
+        .map((dir) => dir || 'the root package')
+        .join(', ');
+    const warnings: string[] = [];
+    if (list(unbuilt))
+      warnings.push(
+        `The base checkout has no build of ${list(unbuilt)}, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.`,
+      );
+    if (list(packages.absent))
+      warnings.push(
+        `The base checkout has no files of ${list(packages.absent)}, so base uses the current ones and changes in them can be missing here. Get them with --base-setup-cmd.`,
+      );
+    return { linked: packages.linked, warnings };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new ServerStartError(
@@ -462,18 +506,6 @@ function installFromProject(
       { cause: error },
     );
   }
-}
-
-/** Keeps the folders with a difference between the base commit and the working tree. */
-function changedFolders(folders: string[], baseCommit: string, repoRoot: string): string[] {
-  if (folders.length === 0) return [];
-  const list = (...args: string[]) =>
-    runGitCommand(['--literal-pathspecs', ...args, '--', ...folders], repoRoot).stdout.split('\0');
-  const files = [
-    ...list('diff', '--name-only', '-z', baseCommit),
-    ...list('ls-files', '--others', '--exclude-standard', '-z'),
-  ];
-  return folders.filter((folder) => files.some((file) => file.startsWith(folder + '/')));
 }
 
 /** Adds what is known about the base checkout to the warnings of every check. */
@@ -542,7 +574,7 @@ export async function withGitWorktreeServers<T>(
   const tempParentDir = mkdtempSync(path.join(os.tmpdir(), 'ui-review-kit-worktree-'));
   const worktreeDir = path.join(tempParentDir, 'base');
   let worktreeAdded = false;
-  let packages: InstalledPackages = { linked: [], unbuilt: [] };
+  let linkedFolders: string[] = [];
   let setupChild: ChildProcess | undefined;
   let baseServer: ManagedServer | undefined;
   let headServer: ManagedServer | undefined;
@@ -558,7 +590,7 @@ export async function withGitWorktreeServers<T>(
       runGitCommand(['worktree', 'remove', '-f', '-f', worktreeDir], repoRoot).status === 0;
     try {
       // The links go first, so that nothing below can follow one of them into the project.
-      for (const folder of packages.linked) removeFolder(folder);
+      for (const folder of linkedFolders) removeFolder(folder);
       const unregistered = !worktreeAdded || unregister();
       removeFolder(worktreeDir);
       // Git refuses a folder that is damaged, but not one that is missing.
@@ -628,7 +660,7 @@ export async function withGitWorktreeServers<T>(
       );
     }
 
-    const warnings: string[] = [];
+    let warnings: string[] = [];
     if (options.baseSetupCmd !== undefined && options.baseSetupCmd.trim().length > 0) {
       const setupResult = await runShellCommand(
         options.baseSetupCmd,
@@ -647,14 +679,12 @@ export async function withGitWorktreeServers<T>(
         );
       }
     } else {
-      packages = installFromProject(repoRoot, worktreeDir, relativeSubdir);
-      const unbuilt = changedFolders(packages.unbuilt, baseCommit, repoRoot);
-      if (unbuilt.length > 0)
-        warnings.push(
-          `The base checkout has no build of ${unbuilt.join(', ')}, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.`,
-        );
+      const servedDir = relativeSubdir.replace(/\/$/, '');
+      const packages = installFromProject(repoRoot, worktreeDir, servedDir, baseCommit);
+      linkedFolders = packages.linked;
+      warnings = packages.warnings;
     }
-    const linkedPackages = packages.linked.length > 0;
+    const linkedPackages = linkedFolders.length > 0;
 
     const [basePort, headPort] = await allocatePortPair();
     // From version 11, pnpm compares the installed packages with the manifest before it runs a

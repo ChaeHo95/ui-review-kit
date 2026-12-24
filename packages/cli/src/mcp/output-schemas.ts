@@ -65,7 +65,9 @@ export const compareOutputSchema = z.looseObject({
       route: z.string(),
       viewport: z.string(),
       status: z.enum(['pass', 'warn', 'fail']),
-      visual: z.looseObject({}).describe('Read summary first, then regions and images.'),
+      visual: z
+        .looseObject({})
+        .describe('Read summary first, then colorChanges, regions and images.'),
       captureWarnings: warnings,
     }),
   ),

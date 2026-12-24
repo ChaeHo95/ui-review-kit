@@ -10,6 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_CONCURRENCY,
+  NO_PIXEL_DIFFERENCES,
   SCHEMA_VERSION,
   isCountedConsoleError,
   runInspect,
@@ -95,7 +96,7 @@ export function formatHelp(): string {
     '  --storage-state <path>   Path to Playwright storageState JSON file for authenticated pages',
     '  --header <Name:Value>    Extra HTTP header sent on every request (repeatable)',
     '  --concurrency <n>        Max concurrent route/viewport checks (default: 2)',
-    '  --visual-min-region-pixels <n>  Pixels at which one dense changed region counts as a\n                           visual change (default: 100, 0 = diff ratio only; compare only)',
+    '  --visual-min-region-pixels <n>  Pixels at which one dense changed region or one repeated\n                           faint color change counts as a visual change (default: 100,\n                           0 = diff ratio only; compare only)',
     '  --open                   Open report.html in the default browser',
     '  --no-open                Do not open report.html automatically',
     '  --timeout <ms>           Navigation timeout per route in ms (default: 15000)',
@@ -169,8 +170,9 @@ export function formatTerminalSummary(
       `  ${result.route} [${result.viewport}] diff=${diffPct} layout=${result.newLayoutIssues.length} console=${result.newConsoleIssues.length} netReg=${netRegressions}`,
     );
     // One plain sentence says what the numbers mean for a check that has any pixel difference.
-    if (result.screenshots.summary && result.screenshots.diffPixels > 0) {
-      lines.push(`    ${result.screenshots.summary}`);
+    const { summary: explanation } = result.screenshots;
+    if (explanation && explanation !== NO_PIXEL_DIFFERENCES) {
+      lines.push(`    ${explanation}`);
     }
   }
   lines.push(...formatCaptureWarnings(report.results));

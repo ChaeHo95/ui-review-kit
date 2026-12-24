@@ -39,9 +39,25 @@ A page with a web font request that never completes, or a script that never yiel
 
 Each check carries `visual.summary`, a plain sentence such as `1 region changed: 10,000 px at x=600, y=4000, 100x100.` The terminal summary, the Markdown summary, the `--json` output, MCP results and the Visual tab all show that sentence, so a person and an agent read the same explanation.
 
-The base and head images are saved at their own sizes. The diff image covers the shared canvas, which is the larger width and the larger height. Pixelmatch compares only the area both screenshots cover, with a threshold of `0.1`, and excludes pixels it identifies as anti-aliased. A pixel outside that area counts as changed if exactly one screenshot covers it and no mask hides it. Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
+The base and head images are saved at their own sizes. The diff image covers the shared canvas, which is the larger width and the larger height. Pixelmatch compares only the area both screenshots cover, with a threshold of `0.1`, and excludes pixels it identifies as anti-aliased. It judges each pixel on its own, so a small step in color passes however large the area is. A second rule covers that case, see [faint color changes](#faint-color-changes). A pixel outside that area counts as changed if exactly one screenshot covers it and no mask hides it. Compare `overlapDiffRatio` with `paddingDiffPixels` to tell whether the shared area changed or the page grew.
 
 The CLI counts a visual change when `diffRatio` exceeds `0.001` (0.1%), or when one dense changed region or the size change covers at least 100 pixels. The second rule catches a broken button on a very tall page. `visual.changeReasons` names the rule that applied: `ratio`, `region` or `size`. A region is dense where a 16-pixel tile holds at least six changed pixels, so stray pixels spread thinly over a large area do not count. `visual.regions` lists up to 50 changed regions in canvas pixels. When most of the difference comes from content that moved up or down, `visual.verticalShift` reports where the moved content starts, the offset, and how little differs after realignment. The shift check excludes masked columns from the pixel count and the ratio. Overlapping masks exclude a column once.
+
+### Faint color changes
+
+A page background from `#ffffff` to `#f3f4f6` or a border that moves by one step of a palette changes many pixels by too little for the threshold. The comparison counts such a change when at least 100 pixels turn from the same color into the same other color, each next to another pixel of that change. A photo that was saved again and text that moved by part of a pixel do not qualify, because their differences spread over many colors. The two colors must differ by more than `0.01` on the scale that Pixelmatch uses, and by at least three of 255 levels in one channel, so rounding does not count.
+
+`visual.colorChanges` lists up to five of these changes for weak and strong colors alike, largest first:
+
+```json
+[{ "base": "#2563eb", "head": "#1d4ed8", "pixels": 27982 }]
+```
+
+Search the styles for the `head` color to find the edit. Content that only moved is not listed, because its colors swap in both directions. When pixels differ but none of them counts, `visual.summary` says so and gives their number.
+
+A small change can still stay below the limits, such as an icon of 16 pixels or the radius of a corner. Lower `--visual-min-region-pixels` to catch smaller regions. A value of 0 turns the region rule and this rule off.
+
+### Masks
 
 A `--mask` selector hides its elements with a gray box in both screenshots. The comparison ignores the masked rectangles of both sides, so an element that exists on only one side does not count as a change. A selector that is not valid CSS stops the run with an error. `visual.ignoredPixels` reports how many pixels the masks excluded. Masked pixels are left out of `diffRatio` and `overlapDiffRatio`, so a large mask does not dilute a change in the rest of the page.
 

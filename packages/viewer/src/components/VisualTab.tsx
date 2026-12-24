@@ -1129,6 +1129,19 @@ export function VisualTab({
         )
       )}
 
+      {screenshots.colorChanges && screenshots.colorChanges.length > 0 && (
+        <ul className="color-changes" aria-label="Color changes from base to head">
+          {screenshots.colorChanges.map(({ base, head, pixels }) => (
+            <li key={base + head}>
+              <span className="diff-swatch" style={{ backgroundColor: base }} aria-hidden="true" />
+              <code>{base}</code> to{' '}
+              <span className="diff-swatch" style={{ backgroundColor: head }} aria-hidden="true" />
+              <code>{head}</code> ({pixels.toLocaleString()} px)
+            </li>
+          ))}
+        </ul>
+      )}
+
       {captureWarnings && captureWarnings.length > 0 && (
         <div className="notice notice--warn" role="note">
           <strong>Capture is incomplete.</strong>

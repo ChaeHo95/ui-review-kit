@@ -19,10 +19,10 @@ Policy: regressions | Exit code: 1
 Checks: 4 | Visual changes: 4 | Console errors: 6 | Layout issues: 3 | Network regressions: 2
 
 Route checks:
-  / [desktop] diff=13.91% layout=0 console=0 netReg=0
-    2 regions changed. Largest: 176,085 px at x=204, y=21, 1032x644. 180,317 pixels differ (13.91%).
-  /pricing [mobile] diff=43.21% layout=2 console=3 netReg=1
-    6 regions changed. Largest: 28,273 px at x=12, y=244, 363x568. Head is 89px shorter and 157px wider than base. 207,139 pixels differ (43.21%).
+  / [desktop] diff=45.10% layout=0 console=0 netReg=0
+    1 region changed: 584,516 px at x=204, y=20, 1032x645. Main color change: #ffffff to #0f172a (138,751 px). 584,516 pixels differ (45.10%).
+  /pricing [mobile] diff=79.64% layout=2 console=3 netReg=1
+    2 regions changed. Largest: 202,346 px at x=0, y=244, 375x568. Head is 89px shorter and 157px wider than base. Main color change: #ffffff to #f1f5f9 (128,352 px). 381,748 pixels differ (79.64%).
 ```
 
 ## Read the report
@@ -33,7 +33,7 @@ Open `.ui-review-kit/report.html`. The top row counts checks, failures and each 
 
 A check with changed pixels opens in `Overlay`. Read it in this order:
 
-1. The blue line above the screenshot repeats the sentence from the terminal.
+1. The blue line above the screenshot repeats the sentence from the terminal. The list below it names up to five colors that became another color.
 2. The head screenshot is gray, and the changed pixels carry a pink tint at 60% opacity. Text under the tint stays readable, so you can see what the change is.
 3. A blue box outlines each changed region. The strip on the right edge shows where the regions sit on a long page.
 

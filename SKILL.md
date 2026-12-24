@@ -99,6 +99,8 @@ Read the fields on the affected check. Start with the evidence that explains the
 | `visual`                    | Read `summary`, then `changeReasons`: `ratio`, `region` or `size`. Use `regions` and `verticalShift` for detail. |
 | `captureWarnings`           | The capture is incomplete or unstable. For content that changed between two captures, add a `mask` and rerun.    |
 
+An entry in `visual.colorChanges` such as `#2563eb` to `#1d4ed8` names a recolored area. Search the styles for the `head` color to find the edit.
+
 To see a screenshot, call `get_visual_diff` with the output directory, route and viewport name of the check. Supply an absolute `out` for the check and reuse it here.
 
 ```json

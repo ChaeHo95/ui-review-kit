@@ -446,7 +446,8 @@ describe('visual evidence outputs', () => {
       { type: 'broken-image', selector: 'img.badge', detail: 'Broken image: /badge.png' },
     ];
     const report = makeReport([makeResult('/', white, white), failing]);
-    const sentence = '1 region changed: 200 px at x=200, y=300, 20x10. 200 pixels differ (0.17%).';
+    const sentence =
+      '1 region changed: 200 px at x=200, y=300, 20x10. Main color change: #ffffff to #111827 (200 px). 200 pixels differ (0.17%).';
 
     const json = buildAgentJsonSummary(report, 'report.json', 'report.html', 1, [
       { base: 'a', head: 'b', diff: 'c' },
@@ -460,6 +461,10 @@ describe('visual evidence outputs', () => {
       changeReasons: [],
       summary: 'No pixel differences.',
     });
+    expect(json.checks[1]?.visual.colorChanges).toEqual([
+      { base: '#ffffff', head: '#111827', pixels: 200 },
+    ]);
+    expect(json.checks[0]?.visual.colorChanges).toBeUndefined();
     expect(json.nextSteps).toEqual([
       'Fix the failing check first: /pricing [desktop]. Each check lists its cause under layout, console and network.regressions.',
       'Review /pricing [desktop] via visual.summary and visual.images.diff or get_visual_diff (kind "overlay"). Use a visual.regions index for region.',

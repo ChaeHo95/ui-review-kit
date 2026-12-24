@@ -97,6 +97,11 @@ const PAGES = {
     '<body style="margin:0;font:16px/1.5 sans-serif"><p style="margin:20px 20px 20px 21px;width:600px">' +
     'The quick brown fox jumps over the lazy dog. '.repeat(40) +
     '</p></body>',
+  // The step is too small for any single pixel to count, but it covers a whole area.
+  '/tint-base':
+    '<style>body{margin:0;background:#fff}i{display:block;margin:40px;width:300px;height:200px;border:1px solid #e5e7eb;background:#2563eb}</style><body><i></i></body>',
+  '/tint-head':
+    '<style>body{margin:0;background:#fafafa}i{display:block;margin:40px;width:300px;height:200px;border:1px solid #d1d5db;background:#1d4ed8}</style><body><i></i></body>',
   '/frame-inner':
     '<body style="margin:0;background:#fff"><div class="ad" style="margin:20px;width:100px;height:50px;background:#0a0"></div></body>',
   '/frame':
@@ -124,7 +129,7 @@ const videoClipBytes = Buffer.from(
 const TEST_PASSWORD = ['basic', 'test', 'value'].join('-');
 const TEST_LOGIN = 'member:' + TEST_PASSWORD;
 
-function startServer(maskVariant) {
+function startServer(variant) {
   const server = createServer((request, response) => {
     const pathname = (request.url ?? '/').split('?')[0];
 
@@ -212,7 +217,7 @@ function startServer(maskVariant) {
       // Never answers: a font request that stays pending.
       return;
     }
-    const body = pathname === '/mask' ? PAGES[`/mask-${maskVariant}`] : PAGES[pathname];
+    const body = PAGES[`${pathname}-${variant}`] ?? PAGES[pathname];
     if (body === undefined) {
       response.writeHead(404);
       response.end('not found');
@@ -388,6 +393,24 @@ try {
   assert.equal(review.results[0].screenshots.ignoredPixels, 5000);
   assert.equal(review.results[0].screenshots.changed, false);
   assert.equal(review.visualMinRegionPixels, 100);
+
+  // A design token that moves by one step changes no pixel enough to count on its own.
+  const tint = await runReview({
+    baseUrl: origin,
+    headUrl: headOrigin,
+    routes: ['/tint'],
+    viewports: [viewport],
+  });
+  const tinted = tint.results[0].screenshots;
+  assert.equal(tint.summary.visualChanges, 1);
+  assert.deepEqual(tinted.changeReasons, ['ratio', 'region']);
+  assert.deepEqual(tinted.colorChanges, [
+    { base: '#ffffff', head: '#fafafa', pixels: 1440 * 900 - 302 * 202 },
+    { base: '#2563eb', head: '#1d4ed8', pixels: 300 * 200 },
+    { base: '#e5e7eb', head: '#d1d5db', pixels: 302 * 202 - 300 * 200 },
+  ]);
+  assert.equal(tinted.diffPixels, 1440 * 900);
+  assert.match(tinted.summary, /Main color change: #ffffff to #fafafa \(1,234,996 px\)\./);
 
   await assert.rejects(
     collectPageSnapshot(browser, `${origin}/mask-base`, viewport, 15000, { mask: ['div[[['] }),
@@ -675,5 +698,5 @@ try {
 }
 
 console.log(
-  'E2E capture checks passed: role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
+  'E2E capture checks passed: faint color steps, role-specific views, redirects, 401 and 403, strict CSP, running transition, slow lazy image, one-sided mask, invalid mask, inner scroll warning, fixed header and 100vh, rendered text, iframe mask, hidden drawer, pending font, paused video, scroll-triggered content, moving canvas, unresponsive page.',
 );

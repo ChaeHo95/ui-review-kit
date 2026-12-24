@@ -1463,6 +1463,7 @@ describe('@ui-review-kit/viewer App', () => {
       results: [{ ...homeResult, screenshots: { ...homeResult.screenshots, summary: sentence } }],
     });
     expect(container.querySelector('.notice--info')?.textContent).toBe(sentence);
+    expect(container.querySelector('.color-changes')).toBeNull();
 
     click(buttonByText('1:1'));
     expect(container.textContent).toContain('Opacity: 60%');
@@ -1472,6 +1473,34 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.querySelector('.zoom-readout')?.textContent).toBe('25%');
     expect(container.textContent).toContain('Opacity: 85%');
     expect(px(container.querySelector('.diff-mask-overlay'), 'opacity')).toBe('0.85');
+  });
+
+  it('lists which color became which, with a swatch that only accepts a color', () => {
+    render({
+      ...SAMPLE_REPORT,
+      results: [
+        {
+          ...homeResult,
+          screenshots: {
+            ...homeResult.screenshots,
+            colorChanges: [
+              { base: '#ffffff', head: '#f3f4f6', pixels: 90000 },
+              { base: '#2563eb', head: 'url(https://example.com/x.png)', pixels: 400 },
+            ],
+          },
+        },
+      ],
+    });
+    const items = [...container.querySelectorAll('.color-changes li')];
+    expect(items.map((item) => item.textContent)).toEqual([
+      '#ffffff to #f3f4f6 (90,000 px)',
+      '#2563eb to url(https://example.com/x.png) (400 px)',
+    ]);
+    const chips = [...container.querySelectorAll<HTMLElement>('.color-changes .diff-swatch')];
+    expect(chips).toHaveLength(4);
+    expect(chips[1]?.style.backgroundColor).toBe('rgb(243, 244, 246)');
+    expect(chips[3]?.getAttribute('style') ?? '').not.toContain('url');
+    expect(chips.every((chip) => chip.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
   it('keeps focus on a control after S hides the list and after Clear filters', async () => {

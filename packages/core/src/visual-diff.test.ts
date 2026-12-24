@@ -396,7 +396,7 @@ describe('visual-diff', () => {
 
     expect(result.changeReasons).toEqual(['region']);
     expect(result.summary).toBe(
-      '1 region changed: 10,000 px at x=600, y=4000, 100x100. 10,000 pixels differ (0.09%): under the ratio threshold, counted because one region covers at least 100 px.',
+      '1 region changed: 10,000 px at x=600, y=4000, 100x100. Main color change: #ffffff to #dc2626 (10,000 px). 10,000 pixels differ (0.09%): under the ratio threshold, counted because one region covers at least 100 px.',
     );
 
     // The legacy ratio-only behavior stays reachable for callers that need it.

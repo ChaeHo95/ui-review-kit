@@ -1,5 +1,11 @@
 # Choose a version
 
+## Changes after 0.11.0
+
+A comparison now counts [faint color changes](checks.md#faint-color-changes), such as a page background from `#ffffff` to `#f3f4f6` or a button from `#2563eb` to `#1d4ed8`. Version 0.11.0 reported no difference for them, because each pixel changed by less than the Pixelmatch threshold. A run with `--fail-on visual` and a scenario can therefore exit 1 where they exited 0. The default policy only shows such a check as changed. Set `--visual-min-region-pixels 0` to count by `diffRatio` alone, as before. The pixel counts and ratios of recolored areas are higher than in older reports, so take a new baseline before you read a trend with `history`.
+
+`visual.colorChanges` is a new optional field that names recolored areas, for example `#2563eb` to `#1d4ed8`. `visual.summary`, the terminal, the Markdown summary and the report show the largest one. The summary now also says when pixels differ but none of them counts, where it used to say that there are no pixel differences.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

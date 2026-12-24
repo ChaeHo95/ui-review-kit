@@ -126,7 +126,7 @@ export const compareUrlsInputSchema = {
     .min(0)
     .optional()
     .describe(
-      'Pixels at which one dense changed region counts as a visual change (default: 100). 0 uses the diff ratio only.',
+      'Pixels at which one dense changed region or one repeated faint color change counts as a visual change (default: 100). 0 uses the diff ratio only.',
     ),
   out: z
     .string()
@@ -229,7 +229,7 @@ export const compareGitRefInputSchema = {
     .min(0)
     .optional()
     .describe(
-      'Pixels at which one dense changed region counts as a visual change (default: 100). 0 uses the diff ratio only.',
+      'Pixels at which one dense changed region or one repeated faint color change counts as a visual change (default: 100). 0 uses the diff ratio only.',
     ),
   out: z
     .string()

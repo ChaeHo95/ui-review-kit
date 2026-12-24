@@ -65,6 +65,9 @@ export type VerticalShift = {
 
 export type VisualChangeReason = 'ratio' | 'region' | 'size';
 
+/** One color of the base screenshot that became another color in head, as `#rrggbb`. */
+export type ColorChange = { base: string; head: string; pixels: number };
+
 export type ScreenshotComparison = {
   baseDataUrl: string;
   headDataUrl: string;
@@ -86,6 +89,8 @@ export type ScreenshotComparison = {
   maxRegionPixels?: number;
   ignoredPixels?: number;
   verticalShift?: VerticalShift;
+  /** Up to five recolored areas, largest first. Content that only moved is not listed. */
+  colorChanges?: ColorChange[];
   /**
    * Why the check counts as a visual change: `ratio` (diffRatio is over the threshold), `region`
    * (one dense changed region reached the pixel limit) or `size` (the page size changed by at

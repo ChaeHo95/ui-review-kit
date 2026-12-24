@@ -1,5 +1,6 @@
 export type {
   BuiltInViewportName,
+  ColorChange,
   ConsoleIssue,
   DiffRegion,
   InspectCheckResult,
@@ -65,6 +66,7 @@ export {
   DIFF_PADDING_ALPHA,
   DIFF_PADDING_COLOR,
   MAX_DIFF_REGIONS,
+  NO_PIXEL_DIFFERENCES,
   compareScreenshots,
   detectVerticalShift,
   findDiffRegions,

@@ -3,6 +3,7 @@ import {
   DEFAULT_VISUAL_THRESHOLD,
   isCountedConsoleError,
   isVisualChange,
+  type ColorChange,
   type ConsoleIssue,
   type DiffRegion,
   type InspectReport,
@@ -71,6 +72,8 @@ export type AgentCheckEvidence = {
     maxRegionPixels: number;
     /** Present when most of the overlap diff is content that only moved vertically. */
     verticalShift?: VerticalShift;
+    /** Recolored areas, largest first, such as `#ffffff` to `#f3f4f6`. Moved content is left out. */
+    colorChanges?: ColorChange[];
     /** Pixels excluded from the comparison by mask selectors. */
     ignoredPixels?: number;
     /** Why `changed` is true: `ratio`, `region` or `size`. Empty when it is false. */
@@ -339,6 +342,7 @@ export function buildAgentJsonSummary(
         regionCount: screenshots.regionCount ?? screenshots.regions?.length ?? 0,
         maxRegionPixels: screenshots.maxRegionPixels ?? 0,
         ...(screenshots.verticalShift ? { verticalShift: screenshots.verticalShift } : {}),
+        ...(screenshots.colorChanges ? { colorChanges: screenshots.colorChanges } : {}),
         ...(screenshots.ignoredPixels ? { ignoredPixels: screenshots.ignoredPixels } : {}),
         ...(screenshots.changeReasons ? { changeReasons: screenshots.changeReasons } : {}),
         ...(screenshots.summary ? { summary: screenshots.summary } : {}),

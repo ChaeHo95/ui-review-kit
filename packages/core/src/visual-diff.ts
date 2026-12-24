@@ -1,6 +1,8 @@
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
+import { markColorChanges } from './color-changes.js';
 import type {
+  ColorChange,
   VisualChangeReason,
   DiffRegion,
   PixelRect,
@@ -425,6 +427,9 @@ export function detectVerticalShift(
   return { fromY, deltaY, comparedRows, alignedDiffPixels, alignedDiffRatio };
 }
 
+/** Summary of a check whose shared area is equal in every pixel. */
+export const NO_PIXEL_DIFFERENCES = 'No pixel differences.';
+
 const formatPercent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
@@ -446,9 +451,15 @@ export function describeVisualChange(input: {
   headHeight: number;
   minRegionPixels: number;
   verticalShift: VerticalShift | undefined;
+  /** Pixels of the shared area that differ at all, counted or not. */
+  differentPixels: number;
+  colorChanges: ColorChange[];
 }): string {
   if (input.diffPixels === 0) {
-    return 'No pixel differences.';
+    const { differentPixels } = input;
+    return differentPixels === 0
+      ? NO_PIXEL_DIFFERENCES
+      : `No counted difference. ${differentPixels === 1 ? '1 pixel differs' : `${formatCount(differentPixels)} pixels differ`} by too little to count as a change.`;
   }
   const amount = `${input.diffPixels === 1 ? '1 pixel differs' : `${formatCount(input.diffPixels)} pixels differ`} (${formatPercent(input.diffRatio)})`;
   if (!input.changed) {
@@ -481,6 +492,12 @@ export function describeVisualChange(input: {
   if (shift) {
     parts.push(
       `Content from y=${shift.fromY} moved ${shift.deltaY > 0 ? 'down' : 'up'} by ${Math.abs(shift.deltaY)}px. Moved back, ${formatPercent(shift.alignedDiffRatio)} of it differs.`,
+    );
+  }
+  const [color] = input.colorChanges;
+  if (color) {
+    parts.push(
+      `Main color change: ${color.base} to ${color.head} (${formatCount(color.pixels)} px).`,
     );
   }
   if (!input.changeReasons.includes('ratio')) {
@@ -544,22 +561,35 @@ export function compareScreenshots(
     ? diffPng.data.subarray(0, overlapPixels * 4)
     : new Uint8Array(overlapPixels * 4);
 
-  const overlapDiffPixels = identical
-    ? 0
-    : pixelmatch(
-        cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4),
-        cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4),
-        overlapDiff,
-        overlapWidth,
-        overlapHeight,
-        {
-          threshold: PIXELMATCH_THRESHOLD,
-          includeAA: false,
-          diffMask: true,
-          diffColor: DIFF_MASK_COLOR,
-          ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
-        },
-      );
+  const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
+  const minRegionPixels = options.minRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
+
+  let clearDiffPixels = 0;
+  let colors: ReturnType<typeof markColorChanges> = {
+    differentPixels: 0,
+    addedPixels: 0,
+    colorChanges: [],
+  };
+  if (!identical) {
+    const baseRows = cropRows(basePng.data, baseWidth, overlapWidth, overlapHeight, 4);
+    const headRows = cropRows(headPng.data, headWidth, overlapWidth, overlapHeight, 4);
+    clearDiffPixels = pixelmatch(baseRows, headRows, overlapDiff, overlapWidth, overlapHeight, {
+      threshold: PIXELMATCH_THRESHOLD,
+      includeAA: false,
+      diffMask: true,
+      diffColor: DIFF_MASK_COLOR,
+      ...(overlapIgnore ? { ignoreMask: overlapIgnore } : {}),
+    });
+    colors = markColorChanges(baseRows, headRows, overlapDiff, {
+      width: overlapWidth,
+      height: overlapHeight,
+      // A limit of 0 turns the size rules off, and this rule with them.
+      minPixels: minRegionPixels > 0 ? minRegionPixels : Infinity,
+      maskColor: DIFF_MASK_COLOR,
+      ignoreMask: overlapIgnore,
+    });
+  }
+  const overlapDiffPixels = clearDiffPixels + colors.addedPixels;
 
   if (!sharesCanvasRows && overlapDiffPixels > 0) {
     const rowBytes = overlapWidth * 4;
@@ -608,9 +638,6 @@ export function compareScreenshots(
   const overlapDiffRatio =
     comparedOverlapPixels > 0 ? overlapDiffPixels / comparedOverlapPixels : 0;
 
-  const visualThreshold = options.visualThreshold ?? DEFAULT_VISUAL_THRESHOLD;
-  const minRegionPixels = options.minRegionPixels ?? DEFAULT_VISUAL_MIN_REGION_PIXELS;
-
   const { regions, regionCount, maxRegionPixels, maxDenseRegionPixels } =
     overlapDiffPixels > 0
       ? findDiffRegions(
@@ -637,9 +664,15 @@ export function compareScreenshots(
   }
   const changed = changeReasons.length > 0;
 
+  // The shift check measures the moved rows with pixelmatch alone, so it gets that ratio.
   const verticalShift =
-    overlapDiffPixels > 0
-      ? detectVerticalShift(basePng, headPng, overlapDiffRatio, options.ignoreRects)
+    clearDiffPixels > 0
+      ? detectVerticalShift(
+          basePng,
+          headPng,
+          clearDiffPixels / comparedOverlapPixels,
+          options.ignoreRects,
+        )
       : undefined;
 
   const baseDataUrl = pngToDataUrl(baseBuffer);
@@ -664,6 +697,7 @@ export function compareScreenshots(
     maxRegionPixels,
     ...(ignoredPixels > 0 ? { ignoredPixels } : {}),
     ...(verticalShift ? { verticalShift } : {}),
+    ...(colors.colorChanges.length > 0 ? { colorChanges: colors.colorChanges } : {}),
     changeReasons,
     summary: describeVisualChange({
       changed,
@@ -678,6 +712,8 @@ export function compareScreenshots(
       headHeight,
       minRegionPixels,
       verticalShift,
+      differentPixels: colors.differentPixels,
+      colorChanges: colors.colorChanges,
     }),
   };
 }

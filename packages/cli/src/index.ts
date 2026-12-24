@@ -4,7 +4,6 @@ import { runScenario } from './scenario.js';
 import { runAudit } from './audit.js';
 import { runDoctor } from './doctor.js';
 import { runInit } from './init.js';
-import { spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +22,7 @@ import {
 import { addCaptureWarnings, withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
+import { openReportInBrowser } from './open-report.js';
 import { assertOutputFile, assertOutputFolder } from './output-folder.js';
 import {
   CliUsageError,
@@ -247,34 +247,6 @@ export function formatInspectJsonSummary(
   screenshotPaths: string[],
 ): string {
   return JSON.stringify(buildInspectJsonSummary(report, exitCode, screenshotPaths));
-}
-
-export function openReportInBrowser(reportHtmlPath: string): void {
-  const absolutePath = path.resolve(reportHtmlPath);
-  let command: string;
-  let args: string[];
-
-  if (process.platform === 'darwin') {
-    command = 'open';
-    args = [absolutePath];
-  } else if (process.platform === 'win32') {
-    command = 'cmd';
-    args = ['/c', 'start', '', absolutePath];
-  } else {
-    command = 'xdg-open';
-    args = [absolutePath];
-  }
-
-  try {
-    const child = spawn(command, args, {
-      detached: true,
-      stdio: 'ignore',
-    });
-    child.on('error', () => undefined);
-    child.unref();
-  } catch {
-    // Ignore browser launch errors so report generation succeeds cleanly.
-  }
 }
 
 export type CliIo = {

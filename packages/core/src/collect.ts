@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { chromium, type Browser, type Locator, type Page, type Response } from 'playwright';
 import { CAPTURE_GAP_MS, captureRounds, type CaptureRounds } from './capture-rounds.js';
 import { classifyConsoleSource, normalizeConsoleFingerprint } from './diff.js';
+import { answerWithin, closeContext, endWithin } from './time-limit.js';
 import { describeCaptureDrift } from './visual-diff.js';
 import type {
   ConsoleIssue,
@@ -636,21 +637,6 @@ async function measurePage(page: Page, masks: Mask[]): Promise<PageState> {
   return { layoutIssues, warnings, maskRects };
 }
 
-/** Gives up after `limitMs` or on an error, because a script can hold the page for good. */
-async function answerWithin<T>(work: Promise<T>, limitMs: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), limitMs);
-  });
-  try {
-    return await Promise.race([work, limit]);
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function collectPageSnapshot(
   browser: Browser,
   rawTargetUrl: string,
@@ -781,7 +767,7 @@ export async function collectPageSnapshot(
         const timeout = { timeout: remaining };
         if (step.action === 'press') {
           if (element) await element.press(step.key, timeout);
-          else await page.keyboard.press(step.key);
+          else await endWithin(page.keyboard.press(step.key), remaining);
         } else if (step.action === 'click') await element?.click(timeout);
         else if (step.action === 'hover') await element?.hover(timeout);
         else if (step.action === 'fill') await element?.fill(step.value, timeout);
@@ -796,20 +782,18 @@ export async function collectPageSnapshot(
       .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
       .catch(() => undefined);
 
-    // A page whose main thread never yields would hold every later step. This first script
-    // call is bounded, so such a page fails with an error that names it.
-    let respondTimer: ReturnType<typeof setTimeout> | undefined;
-    const noResponse = new Promise<never>((_resolve, reject) => {
-      respondTimer = setTimeout(
+    // A script that never yields holds every call into its page. Such a page fails with an error
+    // that names it.
+    const respondLimitMs = timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3;
+    const respond = <T>(work: Promise<T>): Promise<T> =>
+      endWithin(
+        work,
+        respondLimitMs,
         () =>
-          reject(
-            new Error(
-              `Failed to capture ${targetUrl}: the page did not respond within ${timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3} ms.`,
-            ),
+          new Error(
+            `Failed to capture ${targetUrl}: the page did not respond within ${respondLimitMs} ms.`,
           ),
-        timeoutMs + IMAGE_SETTLE_TIMEOUT_MS * 3,
       );
-    });
     // Content that appears only once it scrolls into view is missing from a full-page capture
     // unless the page is walked first. The walk is opt-in because it makes a page with endless
     // scrolling longer.
@@ -842,12 +826,7 @@ export async function collectPageSnapshot(
           { maxSteps: SCROLL_MAX_STEPS, pauseMs: SCROLL_PAUSE_MS },
         )
         .catch(() => false);
-      try {
-        scrollStoppedEarly = await Promise.race([walked, noResponse]);
-      } catch (error) {
-        clearTimeout(respondTimer);
-        throw error;
-      }
+      scrollStoppedEarly = await respond(walked);
       await page
         .waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 3000) })
         .catch(() => undefined);
@@ -859,32 +838,33 @@ export async function collectPageSnapshot(
       .map((selector) => ({ selector, locator: page.locator(selector) }));
     // Playwright waits for web fonts again before it captures, so a font request that never
     // completes ends here. The navigation timeout bounds that wait and the error names the page.
+    // It does not bound every moment of a capture, so the capture has the other limit as well.
     const capture = () =>
-      page.screenshot({
-        fullPage: true,
-        type: 'png',
-        animations: 'disabled',
-        caret: 'hide',
-        timeout: timeoutMs,
-        ...(masks.length > 0
-          ? { mask: masks.map(({ locator }) => locator), maskColor: MASK_COLOR }
-          : {}),
-      });
+      respond(
+        page
+          .screenshot({
+            fullPage: true,
+            type: 'png',
+            animations: 'disabled',
+            caret: 'hide',
+            timeout: timeoutMs,
+            ...(masks.length > 0
+              ? { mask: masks.map(({ locator }) => locator), maskColor: MASK_COLOR }
+              : {}),
+          })
+          .catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
+          }),
+      );
     const readAndCapture = async () => {
-      try {
-        await Promise.race([settleMedia(page, IMAGE_SETTLE_TIMEOUT_MS), noResponse]);
-      } finally {
-        clearTimeout(respondTimer);
-      }
+      await respond(settleMedia(page, IMAGE_SETTLE_TIMEOUT_MS));
       // Best effort only: a strict style-src CSP rejects injected styles. The screenshot call
       // disables animations and the caret on its own, so capture still stays stable.
-      await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
-      const state = await measurePage(page, masks);
-      const screenshot = await capture().catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`Failed to capture ${targetUrl}: ${reason}`, { cause: error });
-      });
-      return { state, screenshot };
+      const styled = page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
+      await respond(styled);
+      const state = await respond(measurePage(page, masks));
+      return { state, screenshot: await capture() };
     };
 
     /** The document that the latest state was read from. */
@@ -943,9 +923,10 @@ export async function collectPageSnapshot(
     while (lastAction >= 0 && isStateStep(steps[lastAction] as ScenarioStep)) lastAction -= 1;
     for (const step of steps.slice(lastAction + 1).filter(isStateStep)) {
       const element = page.locator('css=' + step.selector);
-      const confirmed = await (
-        step.action === 'visible' ? element.isVisible() : element.isHidden()
-      ).catch(() => false);
+      const confirmed = await answerWithin(
+        step.action === 'visible' ? element.isVisible() : element.isHidden(),
+        timeoutMs,
+      );
       if (!confirmed) {
         captureWarnings.push(
           step.action === 'visible'
@@ -1035,6 +1016,6 @@ export async function collectPageSnapshot(
       captureWarnings,
     };
   } finally {
-    await context.close();
+    await closeContext(context);
   }
 }

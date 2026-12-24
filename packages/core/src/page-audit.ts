@@ -1,6 +1,10 @@
 import type { Page } from 'playwright';
+import { endWithin } from './time-limit.js';
 
 export type DesignObservation = { id: string; selector: string; evidence: string; review: string };
+
+/** Reading a page takes less than a second. Later than this, a script holds it. */
+const READ_LIMIT_MS = 10_000;
 
 export async function waitForAuditPage(page: Page): Promise<string | undefined> {
   const deadline = Date.now() + 3000;
@@ -23,12 +27,9 @@ export async function waitForAuditPage(page: Page): Promise<string | undefined> 
       undefined,
       { timeout: Math.max(1, deadline - Date.now()), polling: 75 },
     );
-    try {
-      if ((await ready.jsonValue()) === 'broken')
-        return 'An image could not load or decode. Check the screenshot and image requests.';
-    } finally {
-      await ready.dispose();
-    }
+    const state = await endWithin(ready.jsonValue(), Math.max(1000, deadline - Date.now()));
+    if (state === 'broken')
+      return 'An image could not load or decode. Check the screenshot and image requests.';
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
     return 'Page did not settle within 3 seconds. Verify the screenshot and retry after the page loads.';
@@ -36,7 +37,7 @@ export async function waitForAuditPage(page: Page): Promise<string | undefined> 
 }
 
 export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
-  return page.evaluate(() => {
+  const read = page.evaluate(() => {
     const notes: DesignObservation[] = [];
     const box = (el: Element) => el.getBoundingClientRect();
     const visible = (el: Element) =>
@@ -124,4 +125,5 @@ export async function inspectDesign(page: Page): Promise<DesignObservation[]> {
     }
     return notes;
   });
+  return endWithin(read, READ_LIMIT_MS);
 }

@@ -28,6 +28,10 @@ for (let i = 0; i < redSquare.data.length; i += 4) {
 }
 const redSquareBytes = PNG.sync.write(redSquare);
 
+// Stops the page for good, as an endless loop does, but without load on the other checks.
+const holdScript =
+  '<script>function hold(){const request=new XMLHttpRequest();request.open("GET","/hold",false);request.send()}</script>';
+
 const PAGES = {
   '/spa': `<main>App</main><script>
     const hash = location.hash;
@@ -132,7 +136,13 @@ const PAGES = {
     '<body style="margin:0"><div style="height:200px">top</div><iframe src="/frame-inner" style="margin-left:100px;border:0;width:400px;height:200px"></iframe></body>',
   '/video':
     '<body style="margin:0"><video autoplay loop muted playsinline src="/clip.webm" style="display:block;width:320px;height:320px"></video></body>',
-  '/busy': '<body><p>busy</p><script>setTimeout(()=>{for(;;){}},300)</script></body>',
+  '/busy': `<body><p>busy</p>${holdScript}<script>setTimeout(hold,300)</script></body>`,
+  // Answers at first and hangs as soon as the capture adds its style.
+  '/busy-on-style': `<body><p>busy</p>${holdScript}<script>new MutationObserver((changes)=>{for(const {addedNodes} of changes)for(const node of addedNodes)if(node.nodeName==="STYLE")hold();}).observe(document,{childList:true,subtree:true})</script></body>`,
+  '/busy-on-key': `<body><p>busy</p>${holdScript}<script>addEventListener("keydown",hold)</script></body>`,
+  '/busy-links': '<body><a href="/busy">busy</a><a href="/after-busy">after</a></body>',
+  '/after-busy': `<body>${holdScript}<a href="/found-after-busy">more</a></body>`,
+  '/found-after-busy': '<body>found</body>',
   '/font':
     '<style>@font-face{font-family:Hang;src:url(/hang.woff2)}body{font-family:Hang,sans-serif}</style><body><p>text in a font that never loads</p></body>',
   '/drawer':
@@ -271,10 +281,8 @@ function startServer(variant) {
       response.end(videoClipBytes);
       return;
     }
-    if (pathname === '/hang.woff2') {
-      // Never answers: a font request that stays pending.
-      return;
-    }
+    // Never answers: a font request that stays pending, and the request that holds a page.
+    if (pathname === '/hang.woff2' || pathname === '/hold') return;
     const body = PAGES[`${pathname}-${variant}`] ?? PAGES[pathname];
     if (body === undefined) {
       response.writeHead(404);
@@ -346,12 +354,66 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
 
   part('an unresponsive page', async (browser) => {
     // A page whose main thread never yields fails with an error that names it.
-    await assert.rejects(
-      collectPageSnapshot(browser, `${origin}/busy`, viewport, 1000),
-      (error) =>
-        error.message ===
-        `Failed to capture ${origin}/busy: the page did not respond within 10000 ms.`,
-    );
+    const names = (path) => (error) =>
+      error.message ===
+      `Failed to capture ${origin}${path}: the page did not respond within 10000 ms.`;
+    // The limit of Playwright misses a page that stops at certain moments of a capture.
+    const hangsAt = (capture) =>
+      beforeCaptures(browser, (page, count) => {
+        if (count !== capture) return;
+        void page.evaluate(() => globalThis.hold()).catch(() => undefined);
+        return new Promise(() => undefined);
+      });
+    // A page that hangs after its first capture keeps that one, with a warning.
+    const later = async () => {
+      const { captureWarnings } = await collectPageSnapshot(
+        hangsAt(2),
+        `${origin}/after-busy`,
+        viewport,
+        1000,
+        { steps: [{ action: 'visible', selector: 'a' }] },
+      );
+      assert.deepEqual(
+        captureWarnings.map((warning) => warning.split('.')[0]),
+        ['The final visible step could not be confirmed after capture', 'A repeat capture failed'],
+      );
+    };
+    // The crawl reports the page and goes on with the next one.
+    const crawl = async () => {
+      const incomplete = [];
+      const routes = await discoverRoutes(origin, {
+        browser,
+        seedRoutes: ['/busy-links'],
+        timeoutMs: 2000,
+        onIncomplete: (route) => incomplete.push(route),
+      });
+      assert.deepEqual(
+        [routes, incomplete],
+        [['/busy-links', '/busy', '/after-busy', '/found-after-busy'], ['/busy']],
+      );
+    };
+    await Promise.all([
+      assert.rejects(
+        collectPageSnapshot(browser, `${origin}/busy`, viewport, 1000),
+        names('/busy'),
+      ),
+      assert.rejects(
+        collectPageSnapshot(browser, `${origin}/busy-on-style`, viewport, 1000),
+        names('/busy-on-style'),
+      ),
+      assert.rejects(
+        collectPageSnapshot(browser, `${origin}/busy-on-key`, viewport, 1000, {
+          steps: [{ action: 'press', key: 'Tab' }],
+        }),
+        (error) => error.failure?.reason === 'TIMEOUT' && error.failure.action === 'press',
+      ),
+      assert.rejects(
+        collectPageSnapshot(hangsAt(1), `${origin}/after-busy`, viewport, 1000),
+        names('/after-busy'),
+      ),
+      later(),
+      crawl(),
+    ]);
   });
 
   part('a pending font', async (browser) => {

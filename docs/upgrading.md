@@ -16,7 +16,9 @@ Diff images are now palette PNGs, which makes them much smaller. The pixels are 
 
 A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
 
-The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](cli.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree, and an interrupted run stops both servers and removes the worktree.
+The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](cli.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree.
+
+An interrupted comparison with `--base-ref` stops both servers and removes its worktree, also after a Ctrl+C in `npx` or `npm run`. It no longer calls `git worktree prune`, which dropped other worktrees of the project when their folder was on a drive that was not mounted. A temporary folder that cannot be deleted gives a warning on stderr. Earlier versions ended such a run with exit code 2 after the results were printed. When the server command fails in the project as well, the error says so and no longer suggests other packages for the base checkout.
 
 With pnpm 11 and 12, earlier versions could change the packages of your project during such a comparison. If a command or a package is missing since then, delete `node_modules` and run `pnpm install`.
 

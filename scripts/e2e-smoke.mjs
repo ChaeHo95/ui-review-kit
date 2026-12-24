@@ -546,27 +546,30 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
       return r.stdout;
     };
     git('init', '-q');
-    // The server ignores the polite signal and leaves the browser waiting for the page.
+    // The server ignores the polite signal and leaves the browser waiting for the page. With HANG
+    // it does not even answer the first request, so the comparison waits for it to start.
     writeFileSync(
       path.join(cwd, 'server.cjs'),
       `process.on('SIGTERM', () => {});
       require('node:http').createServer((request, response) => {
-        if (!/Chrome/.test(request.headers['user-agent'])) return response.end('ready');
+        const starts = !/Chrome/.test(request.headers['user-agent']);
+        if (starts && !process.env.HANG) return response.end('ready');
         require('node:fs').writeFileSync(process.env.MARKERS + '/' + process.pid, process.cwd());
       }).listen(process.env.PORT, '127.0.0.1');`,
     );
     git('add', '.');
     git('commit', '-qm', 'server');
-    for (const [signal, code] of [
-      ['SIGINT', 130],
-      ['SIGHUP', 129],
+    for (const [signal, code, env] of [
+      ['SIGINT', 130, {}],
+      ['SIGHUP', 129, {}],
+      ['SIGINT', 130, { HANG: '1' }],
     ]) {
-      const markers = path.join(tempDir, 'markers-' + signal);
+      const markers = path.join(tempDir, 'markers-' + signal + (env.HANG ?? ''));
       mkdirSync(markers);
       const cli = spawn(
         process.execPath,
         [cliBinPath, '--base-ref', 'HEAD', '--serve-cmd', 'node server.cjs', '--no-open'],
-        { cwd, env: { ...process.env, MARKERS: markers }, stdio: 'ignore' },
+        { cwd, env: { ...process.env, ...env, MARKERS: markers }, stdio: 'ignore' },
       );
       const exited = new Promise((resolve) => cli.once('exit', resolve));
       // A server names its folder in a file with its process id. The file is empty for a moment.
@@ -582,6 +585,9 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
       const folders = servers.map(folderOf);
       try {
         assert.equal(servers.length, 2, 'The browser did not reach both servers');
+        cli.kill(signal);
+        // One Ctrl+C in a terminal arrives twice with npm and npx, which pass the signal on.
+        await new Promise((resolve) => setTimeout(resolve, 50));
         cli.kill(signal);
         assert.equal(await exited, code);
         for (const pid of servers) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });

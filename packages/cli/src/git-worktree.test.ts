@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -7,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -301,6 +303,68 @@ describe('git worktree local auto-compare runner', () => {
     expect(countWorktrees(root)).toBe(1);
   }, 20000);
 
+  it('leaves a worktree of the project on a missing drive registered', async () => {
+    const root = createTempGitRepo();
+    const drive = mkdtempSync(path.join(os.tmpdir(), 'urk-drive-'));
+    tempDirs.push(drive, drive + '-unmounted');
+    runGit(['worktree', 'add', '--detach', path.join(drive, 'work')], root);
+    renameSync(drive, drive + '-unmounted');
+
+    await withGitWorktreeServers(
+      { cwd: root, baseRef: 'main', serveCmd: 'node server.mjs', readyTimeoutMs: 10000 },
+      // Without this file, Git refuses to remove the worktree of the comparison.
+      async ({ worktreeDir }) => rmSync(path.join(worktreeDir, '.git')),
+    );
+
+    expect(countWorktrees(root)).toBe(2);
+    renameSync(drive + '-unmounted', drive);
+    expect(runGit(['status', '--short'], path.join(drive, 'work'))).toBe('');
+  }, 20000);
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the result when the temporary folder is hard to delete',
+    async () => {
+      const root = createTempGitRepo();
+      const temp = mkdtempSync(path.join(os.tmpdir(), 'urk-temp-'));
+      tempDirs.push(temp);
+      vi.stubEnv('TMPDIR', temp);
+      const compare = (lock: (worktreeDir: string) => void) => {
+        const warnings: string[] = [];
+        return withGitWorktreeServers(
+          {
+            cwd: root,
+            baseRef: 'main',
+            serveCmd: 'node server.mjs',
+            readyTimeoutMs: 10000,
+            warn: (message) => warnings.push(message),
+          },
+          async ({ worktreeDir }) => {
+            // The cache of Go modules, for example, is read-only.
+            mkdirSync(path.join(worktreeDir, 'cache/module'), { recursive: true });
+            writeFileSync(path.join(worktreeDir, 'cache/module/file'), '');
+            chmodSync(path.join(worktreeDir, 'cache/module'), 0o555);
+            lock(worktreeDir);
+            return 'compared';
+          },
+        ).then((result) => ({ result, warnings }));
+      };
+
+      expect(await compare(() => {})).toEqual({ result: 'compared', warnings: [] });
+      expect(readdirSync(temp)).toEqual([]);
+
+      // Nothing can be removed from a folder without write access.
+      const blocked = await compare(() => chmodSync(temp, 0o555));
+      chmodSync(temp, 0o755);
+      const [left = ''] = readdirSync(temp);
+      expect(blocked.result).toBe('compared');
+      expect(blocked.warnings).toEqual([
+        expect.stringContaining(`"${path.join(temp, left)}" could not be deleted`),
+      ]);
+      expect(countWorktrees(root)).toBe(1);
+    },
+    20000,
+  );
+
   it('removes the worktree and signal listeners after setup fails', async () => {
     const cwd = createTempGitRepo();
     const listeners = () =>
@@ -337,6 +401,28 @@ describe('git worktree local auto-compare runner', () => {
     expect(countWorktrees(repoDir)).toBe(1);
   });
 
+  it('says when Git is missing or the server command is wrong', async () => {
+    const cwd = createTempGitRepo();
+    mkdirSync(path.join(cwd, 'node_modules'));
+    const failure = (serveCmd: string) =>
+      withGitWorktreeServers({ cwd, baseRef: 'main', serveCmd }, async () => undefined).catch(
+        (error: unknown) => classifyCliError(error).error,
+      );
+
+    // The same command ends in the project, so other packages would not help the base server.
+    expect(await failure('urk-no-such-command')).toMatchObject({
+      code: 'SERVER_START_FAILED',
+      hint: expect.stringContaining('also ends in your project'),
+    });
+
+    vi.stubEnv('PATH', path.join(cwd, 'node_modules'));
+    expect(await failure('node server.mjs')).toMatchObject({
+      code: 'SERVER_START_FAILED',
+      message: expect.stringContaining('Git could not be started'),
+      hint: expect.stringContaining('Install Git'),
+    });
+  }, 20000);
+
   it('throws ServerStartError with hint for an invalid baseRef or crashing serveCmd and leaves zero worktrees', async () => {
     const repoDir = createTempGitRepo();
 
@@ -362,13 +448,18 @@ describe('git worktree local auto-compare runner', () => {
     expect(classifiedBadRef.error.hint.length).toBeGreaterThan(0);
     expect(countWorktrees(repoDir)).toBe(1);
 
+    const brokenBase = [
+      "if(!require('node:fs').readFileSync('index.html','utf8').includes('Head'))",
+      "{console.error('Cannot find module missing-dep');process.exit(1)}",
+      "require('node:http').createServer((q,s)=>s.end()).listen(process.env.PORT)",
+    ].join('');
     let crashError: unknown;
     try {
       await withGitWorktreeServers(
         {
           cwd: repoDir,
           baseRef: 'main',
-          serveCmd: `"${process.execPath}" -e "console.error('Cannot find module missing-dep'); process.exit(1)"`,
+          serveCmd: `"${process.execPath}" -e "${brokenBase}"`,
           readyTimeoutMs: 5000,
         },
         async () => undefined,

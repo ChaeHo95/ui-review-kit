@@ -106,6 +106,14 @@ jobs:
 
       - name: Measure
         run: |
-          for i in 1 2 3 4 5 6 7 8; do
-            node scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT ${{ matrix.version }} $i pass" || { echo "RESULT ${{ matrix.version }} $i FAIL"; grep -E "!==|not ok|did not match" /tmp/log.txt; }
-          done
+          run() {
+            node --test-name-pattern="/^shows real reports without layout or console problems normal$/" scripts/tmp-${{ matrix.version }}.mjs > /tmp/log.txt 2>&1 && echo "RESULT $1 pass" || { echo "RESULT $1 FAIL"; grep -E "!==|did not match" /tmp/log.txt; }
+          }
+          for i in $(seq 20); do run "${{ matrix.version }} alone"; done
+          node scripts/e2e-scenario.mjs > /dev/null 2>&1 &
+          for i in $(seq 8); do run "${{ matrix.version }} beside"; done
+          wait
+          node scripts/e2e-smoke.mjs > /dev/null 2>&1 &
+          for i in $(seq 6); do run "${{ matrix.version }} beside"; done
+          wait
+          grep -cE "^ *(not )?ok" /tmp/log.txt

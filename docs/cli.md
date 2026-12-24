@@ -36,7 +36,11 @@ pnpm dlx ui-review-kit@0.11.0 \
 
 The CLI checks out the reference commit in a temporary worktree. It runs the same command there and in your current directory, so the head server sees uncommitted changes. Each server gets its own `PORT` and `{port}` value. The CLI stops the servers and removes the worktree after comparison.
 
-By default the base worktree links to existing `node_modules` directories at the repository root and in the current package. If the dependency versions differ, pass `--base-setup-cmd "pnpm install --frozen-lockfile"`. This runs in the base package before either server starts. Only run setup and server commands you trust.
+By default the base worktree uses the packages that are installed in your project. It gets `node_modules` folders of its own with a link to each package, so the base server keeps its cache to itself and your project does not change. A package of your workspace leads to its version at the base ref. If Next.js is installed, the worktree gets a copy, because Turbopack does not follow links out of the checkout. The copy takes a few seconds. On Windows it is not made, so pass `--base-setup-cmd` for Next.js there.
+
+Pass `--base-setup-cmd "pnpm install --frozen-lockfile"` when the base ref needs other dependency versions. If packages of your workspace need a build, add it to the command, for example `&& pnpm --filter @acme/ui build`. Otherwise base uses the current build, and every check lists a warning when such a package changed. The command runs in the base package before either server starts. Only run setup and server commands you trust.
+
+Stop a development server that already runs in the project. Next.js 16 and Vite 8.4 refuse to start a second one there. With Vite you can add `--bypass-lock` to the server command instead.
 
 The readiness check accepts HTTP 200 through 499. A 404 can therefore count as ready. Set `--ready-path /health` to choose another path. The default `--ready-timeout` is 30000 ms. Setup has a separate limit of four times that timeout or 120 seconds, whichever is longer.
 

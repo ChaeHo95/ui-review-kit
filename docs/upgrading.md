@@ -14,6 +14,10 @@ Diff images are now palette PNGs, which makes them much smaller. The pixels are 
 
 A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
 
+The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](cli.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree, and an interrupted run stops both servers and removes the worktree.
+
+With pnpm 11 and 12, earlier versions could change the packages of your project during such a comparison. If a command or a package is missing since then, delete `node_modules` and run `pnpm install`.
+
 ## Upgrade to 0.11.0
 
 Run `pnpm add -D ui-review-kit@0.11.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The exit codes, report schema `0.1`, the first four MCP tools with their inputs and the `audit --json` error shape stay the same.

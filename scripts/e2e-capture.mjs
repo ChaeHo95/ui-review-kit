@@ -667,16 +667,28 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
   });
 
   part('a page that never rests', async (browser) => {
-    // The repeats stop after three seconds, also when each capture takes long.
-    let captures = 0;
-    const slow = beforeCaptures(browser, async (page, count) => {
-      captures = count;
-      await page.evaluate(`document.body.style.background = 'rgb(0, 51, ${count})'`);
-      await new Promise((resolve) => setTimeout(resolve, 1300));
-    });
-    const restless = await collectPageSnapshot(slow, `${origin}/plain`, viewport, 15000);
-    assert.match(restless.captureWarnings.join(), /^Content changed between two captures/);
-    assert.equal(captures, 3);
+    // No capture begins after the first one that is three seconds late, also when each capture
+    // takes long. A page that has come to rest by then has no warning.
+    const changeUntil = async (lastChange) => {
+      let captures = 0;
+      const slow = beforeCaptures(browser, async (page, count) => {
+        captures = count;
+        const blue = Math.min(count, lastChange);
+        await page.evaluate(`document.body.style.background = 'rgb(0, 51, ${blue})'`);
+        await new Promise((resolve) => setTimeout(resolve, 1300));
+      });
+      const { captureWarnings } = await collectPageSnapshot(
+        slow,
+        `${origin}/plain`,
+        viewport,
+        15000,
+      );
+      return { captures, warnings: captureWarnings.map((text) => text.split(' at ')[0]) };
+    };
+    assert.deepEqual(await Promise.all([Infinity, 3].map(changeUntil)), [
+      { captures: 4, warnings: ['Content changed between two captures 250 ms apart'] },
+      { captures: 4, warnings: [] },
+    ]);
   });
 
   part('a page that opens another document during the capture', async (browser) => {

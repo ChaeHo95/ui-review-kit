@@ -21,7 +21,7 @@ A failed repeat capture leaves the screenshot before it available and adds a sta
 
 The collector captures each page again after 250 ms. If the two captures differ, it goes on until two captures in a row match, so a number that counts up or content behind a placeholder is compared in its final state. Layout checks and masks use that state too. When one side of a comparison still moves, both sides capture again, and the check uses the same capture of the sequence from both. Console messages and requests that come after that capture are not part of the check.
 
-The collector stops after three seconds. The check then uses the last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](auth.md#compare-roles-and-interactions) with a `visible` step waits for it.
+A page has three seconds to come to rest. If it still moves then, the check uses its last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](auth.md#compare-roles-and-interactions) with a `visible` step waits for it.
 
 A check lists these warnings under `captureWarnings`:
 

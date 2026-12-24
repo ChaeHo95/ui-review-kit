@@ -903,19 +903,19 @@ export async function collectPageSnapshot(
     // counts up, or content behind a placeholder, is then compared in its final state.
     const startedAt = Date.now();
     const rounds = options.rounds ?? captureRounds(1);
-    let latest: typeof first & ReturnType<typeof observe> & { drift?: string } = {
+    let latest: typeof first & ReturnType<typeof observe> & { failed?: boolean } = {
       ...first,
       ...observe(),
     };
     const captures = [latest];
     let goesOn = await rounds.next(0, { moved: true, last: false });
     for (let round = 1; goesOn; round += 1) {
+      const takenAt = Date.now();
       const again = await capture().catch(() => undefined);
       const observed = observe();
-      const drift = again
-        ? describeCaptureDrift(latest.screenshot, again, CAPTURE_GAP_MS)
-        : 'A repeat capture failed. Check the screenshot and rerun to verify stability.';
-      const moved = drift !== undefined || documents !== readDocument;
+      // Equal captures are equal files. Reading the pixels of a tall page would take longer than
+      // the pause between two captures.
+      const moved = !again?.equals(latest.screenshot) || documents !== readDocument;
       let { state, screenshot } = latest;
       if (again && moved) {
         // The new content gets the same treatment as the page that loaded first.
@@ -926,12 +926,14 @@ export async function collectPageSnapshot(
         state = (await answerWithin(measured, timeoutMs)) ?? state;
         screenshot = again;
       }
-      latest = { state, screenshot, ...observed, ...(drift !== undefined ? { drift } : {}) };
+      latest = { state, screenshot, ...observed, ...(again ? {} : { failed: true }) };
       captures.push(latest);
-      const last = !again || Date.now() - startedAt >= REPEAT_LIMIT_MS;
+      // The time of the capture itself does not count, so a slow machine sees the same states.
+      const last = !again || takenAt - startedAt >= REPEAT_LIMIT_MS;
       goesOn = await rounds.next(round, { moved, last });
     }
-    const compared = captures[rounds.chosen() ?? captures.length - 1] ?? latest;
+    const chosen = rounds.chosen() ?? captures.length - 1;
+    const compared = captures[chosen] ?? latest;
     const { state } = compared;
 
     const captureWarnings = [...state.warnings];
@@ -988,7 +990,11 @@ export async function collectPageSnapshot(
       );
     }
 
-    if (compared.drift) captureWarnings.push(compared.drift);
+    const before = captures[chosen - 1] ?? compared;
+    const drift = compared.failed
+      ? 'A repeat capture failed. Check the screenshot and rerun to verify stability.'
+      : describeCaptureDrift(before.screenshot, compared.screenshot, CAPTURE_GAP_MS);
+    if (drift) captureWarnings.push(drift);
     const dialogCount = compared.dialogKinds.length;
     if (dialogCount > 0) {
       const kinds = [...new Set(compared.dialogKinds)].join(', ');

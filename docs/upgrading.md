@@ -6,6 +6,8 @@ The `audit` command accepts [`--header "Name:Value"`](audit.md#choose-a-page-sta
 
 A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `viewports` lists in place of `route` and `viewport`, and a role accepts [`expectedStatus`](auth.md#expect-a-refusal). Existing plans, output folders and exit codes stay the same. A `failure` object also names its `route` and `viewport`. In `report.json`, a check of a role with an expected status has a new optional `documentStatus` field. The HTML report marks a check with an unexpected status as failed. Reports without the field look as before.
 
+A scenario role accepts [`headerEnv`](auth.md#compare-roles-and-interactions), a map from a header to the environment variable that holds its value. A scenario also writes `index.html` with links to the report of each role and returns its path as `indexHtmlPath`. A page of another tool with that name is never replaced.
+
 The stdio MCP server has two new tools, so a client now lists six. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
 
 A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](auth.md#compare-roles-and-interactions). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.

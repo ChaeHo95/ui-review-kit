@@ -392,6 +392,8 @@ describe('MCP server tools', () => {
         },
       ]);
       expect(existsSync(path.join(cwd, 'roles/member/report.html'))).toBe(true);
+      expect(payload.indexHtmlPath).toBe(path.join(cwd, 'roles/index.html'));
+      expect(readFileSync(payload.indexHtmlPath, 'utf8')).toContain('./member/report.html');
       expect(runReviewFn.mock.calls[0]?.[0]).not.toHaveProperty('colorScheme');
 
       writeFileSync(path.join(cwd, 'bad.json'), '{"roles":[]}');

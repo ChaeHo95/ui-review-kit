@@ -1,10 +1,7 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { escapeHtml as escape } from './escape-html.js';
 import type { AuditReport } from './audit.js';
-
-function escape(value: string) {
-  return value.replace(/[<>&"'\u2028\u2029]/g, (c) => '&#' + c.charCodeAt(0) + ';');
-}
 
 function rules(items: AuditReport['checks'][number]['accessibility']['violations']) {
   return items

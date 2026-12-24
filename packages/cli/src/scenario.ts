@@ -1,3 +1,4 @@
+import { validateHeaderValue } from 'node:http';
 import path from 'node:path';
 import {
   MissingChromiumError,
@@ -9,6 +10,7 @@ import { storageStateAdvice } from './audit.js';
 import { ConfigError, readConfigColorScheme } from './config.js';
 import type { CliIo, runCli } from './index.js';
 import { CliUsageError, parseColorScheme } from './parse-args.js';
+import { writeScenarioIndex } from './render-scenario-index.js';
 import { loadScenarioPlan, type ScenarioPlan, type ScenarioPlanFailure } from './scenario-plan.js';
 
 type ScenarioStep = ScenarioPlan['roles'][number]['steps'][number];
@@ -43,8 +45,36 @@ export type ScenarioResult = {
 };
 
 export type ScenarioOutcome =
-  | { ok: true; exitCode: 0 | 1 | 2; results: ScenarioResult[] }
+  | {
+      ok: true;
+      exitCode: 0 | 1 | 2;
+      results: ScenarioResult[];
+      indexHtmlPath?: string;
+      indexWarning?: string;
+    }
   | { ok: false; failure: ScenarioPlanFailure };
+
+// Reads the header values of a role. An error names the variable and never its value.
+function resolveHeaders(
+  headerEnv: Record<string, string>,
+  variables: Record<string, string | undefined>,
+): { headers: Record<string, string> } | { error: string } {
+  const headers: Record<string, string> = {};
+  for (const [name, variable] of Object.entries(headerEnv)) {
+    const value = variables[variable];
+    if (!value?.trim())
+      return { error: `The environment variable ${variable} in headerEnv is not set or is empty.` };
+    try {
+      validateHeaderValue(name, value);
+    } catch {
+      return {
+        error: `The environment variable ${variable} in headerEnv holds a character that HTTP headers do not allow.`,
+      };
+    }
+    headers[name] = value;
+  }
+  return { headers };
+}
 
 /** Runs a plan for the CLI and for `run_scenario`. Both paths are absolute. */
 export async function executeScenario(
@@ -60,6 +90,12 @@ export async function executeScenario(
   let exitCode: 0 | 1 | 2 = 0;
   for (const role of plan.roles) {
     const out = path.join(outDir, role.name);
+    const resolved = resolveHeaders(role.headerEnv ?? {}, io.env?.variables ?? process.env);
+    if ('error' in resolved) {
+      results.push({ role: role.name, exitCode: 2, error: resolved.error });
+      exitCode = 2;
+      continue;
+    }
     let message = '';
     let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
@@ -100,6 +136,7 @@ export async function executeScenario(
             const report = await (io.runReviewFn ?? runReview)({
               ...options,
               steps: role.steps,
+              ...(role.headerEnv ? { headers: resolved.headers } : {}),
               ...(role.expectedStatus !== undefined ? { expectedStatus: role.expectedStatus } : {}),
             });
             for (const { route, viewport, documentStatus } of report.results) {
@@ -168,7 +205,7 @@ export async function executeScenario(
     if (code === 2) exitCode = 2;
     else if (code === 1 && exitCode === 0) exitCode = 1;
   }
-  return { ok: true, exitCode, results };
+  return { ok: true, exitCode, results, ...writeScenarioIndex(results, outDir) };
 }
 
 export async function runScenario(
@@ -205,7 +242,7 @@ export async function runScenario(
     execute,
   );
   if (!outcome.ok) return fail(`${outcome.failure.message} ${outcome.failure.hint}`);
-  const { exitCode, results } = outcome;
-  io.stdout(JSON.stringify({ exitCode, results }));
-  return exitCode;
+  const { ok: _ok, ...output } = outcome;
+  io.stdout(JSON.stringify(output));
+  return outcome.exitCode;
 }

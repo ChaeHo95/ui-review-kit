@@ -241,42 +241,54 @@ describe('git worktree local auto-compare runner', () => {
 
   it('serves the base version of a workspace package and names one without a build', async () => {
     const root = createTempGitRepo();
-    const pack = (name: string, entry: string) => {
+    const pack = (name: string, exports: unknown, file: string) => {
       const dir = path.join(root, 'packages', name);
-      mkdirSync(path.join(dir, 'dist'), { recursive: true });
-      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ exports: entry }));
-      writeFileSync(path.join(dir, entry), `export default '${name} base'`);
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      const manifest = { name: `@acme/${name}`, type: 'module', exports };
+      writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
+      writeFileSync(path.join(dir, file), `export default '${name} base'`);
       mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
       symlinkSync(dir, path.join(root, 'node_modules/@acme', name), linkType);
       return dir;
     };
-    writeFileSync(path.join(root, '.gitignore'), 'node_modules\ndist\n');
-    const ui = pack('ui', './index.js');
-    const icons = pack('icons', './dist/index.js');
-    pack('unchanged', './dist/index.js');
+    writeFileSync(path.join(root, '.gitignore'), 'node_modules\ndist\n*.gen.js\n');
+    const ui = pack('ui', './index.js', 'index.js');
+    const icons = pack('icons', { './*': './dist/*.js' }, 'dist/all.js');
+    // macOS stores the parts of this name as they are given, and Git reports it composed.
+    const theme = pack('\u1107\u1165', './src/index.js', 'src/index.js');
+    pack('unchanged', './dist/index.js', 'dist/index.js');
     writeFileSync(path.join(icons, 'source.ts'), 'base');
+    writeFileSync(path.join(theme, 'src/tokens.gen.js'), "export default 'tokens'");
+    const names = ['ui', 'icons', '\u1107\u1165', 'unchanged'];
+    writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ dependencies: Object.fromEntries(names.map((n) => [`@acme/${n}`, '*'])) }),
+    );
     writeFileSync(
       path.join(root, 'app.mjs'),
       [
         "import ui from '@acme/ui';",
-        "import icons from '@acme/icons';",
+        "import icons from '@acme/icons/all';",
+        "import theme from '@acme/\u1107\u1165';",
         "import { createServer } from 'node:http';",
         'const pnpm = process.env.pnpm_config_verify_deps_before_run;',
-        'createServer((req, res) => res.end(JSON.stringify([ui, icons, pnpm]))).listen(process.env.PORT);',
+        'const page = JSON.stringify([ui, icons, theme, pnpm]);',
+        'createServer((req, res) => res.end(page)).listen(process.env.PORT);',
       ].join('\n'),
     );
     runGit(['add', '.'], root);
     runGit(['commit', '-m', 'packages'], root);
     writeFileSync(path.join(ui, 'index.js'), "export default 'ui head'");
-    writeFileSync(path.join(icons, 'dist/index.js'), "export default 'icons head'");
+    writeFileSync(path.join(icons, 'dist/all.js'), "export default 'icons head'");
     writeFileSync(path.join(icons, 'new.ts'), 'untracked change');
+    writeFileSync(path.join(theme, 'src/index.js'), "export default 'theme head'");
     vi.stubEnv('pnpm_config_verify_deps_before_run', undefined);
 
     const pages = await withGitWorktreeServers(
       { cwd: root, baseRef: 'HEAD', serveCmd: 'node app.mjs', readyTimeoutMs: 10000 },
       async ({ baseUrl, headUrl, warnings }) => {
-        expect(warnings).toEqual([
-          'The base checkout has no build of packages/icons, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.',
+        expect(warnings?.map((warning) => warning.normalize())).toEqual([
+          'The base checkout has no build of packages/icons, packages/\ubc84, so base uses the current one and changes in it can be missing here. Build it with --base-setup-cmd.',
         ]);
         return Promise.all([baseUrl, headUrl].map(async (url) => (await fetch(url)).json()));
       },
@@ -284,8 +296,35 @@ describe('git worktree local auto-compare runner', () => {
 
     // pnpm 11 and later would reinstall the packages of the project through the links of base.
     expect(pages).toEqual([
-      ['ui base', 'icons head', 'false'],
-      ['ui head', 'icons head', null],
+      ['ui base', 'icons head', '\u1107\u1165 base', 'false'],
+      ['ui head', 'icons head', 'theme head', null],
+    ]);
+  }, 20000);
+
+  it('names a submodule that base takes from the project', async () => {
+    const root = createTempGitRepo();
+    const library = createTempGitRepo();
+    writeFileSync(path.join(library, 'package.json'), '{"name":"library"}');
+    runGit(['add', 'package.json'], library);
+    runGit(['commit', '-m', 'package'], library);
+    runGit(['-c', 'protocol.file.allow=always', 'submodule', 'add', library, 'library'], root);
+    writeFileSync(path.join(root, 'package.json'), '{"dependencies":{"library":"*"}}');
+    mkdirSync(path.join(root, 'node_modules'));
+    symlinkSync(path.join(root, 'library'), path.join(root, 'node_modules/library'), linkType);
+    writeFileSync(path.join(root, '.gitignore'), 'node_modules\n');
+    runGit(['add', '.gitignore', 'package.json'], root);
+    runGit(['commit', '-m', 'submodule'], root);
+    const compare = () =>
+      withGitWorktreeServers(
+        { cwd: root, baseRef: 'HEAD', serveCmd: 'node server.mjs', readyTimeoutMs: 10000 },
+        async ({ warnings }) => warnings,
+      );
+    expect(await compare()).toEqual([]);
+
+    runGit(['checkout', '--detach', 'HEAD~1'], path.join(root, 'library'));
+    writeFileSync(path.join(root, 'library/package.json'), '{"name":"library"}');
+    expect(await compare()).toEqual([
+      'The base checkout has no files of library, so base uses the current ones and changes in them can be missing here. Get them with --base-setup-cmd.',
     ]);
   }, 20000);
 

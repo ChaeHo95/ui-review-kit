@@ -2,45 +2,57 @@
 
 ## Changes after 0.11.0
 
+The first part lists the runs that can end with another result than in 0.11.0. The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same.
+
+### Results that can differ
+
 A comparison now counts [faint color changes](checks.md#faint-color-changes), such as a page background from `#ffffff` to `#f3f4f6` or a button from `#2563eb` to `#1d4ed8`. Version 0.11.0 reported no difference for them, because each pixel changed by less than the Pixelmatch threshold. A run with `--fail-on visual` and a scenario can therefore exit 1 where they exited 0. The default policy only shows such a check as changed. Set `--visual-min-region-pixels 0` to count by `diffRatio` alone, as before. The pixel counts and ratios of recolored areas are higher than in older reports, so take a new baseline before you read a trend with `history`.
-
-`visual.colorChanges` is a new optional field that names recolored areas, for example `#2563eb` to `#1d4ed8`. `visual.summary`, the terminal, the Markdown summary and the report show the largest one. The summary now also says when pixels differ but none of them counts, where it used to say that there are no pixel differences.
-
-A comparison loads the base and head page of a check at the same time, which takes about half the time of loading them one after the other. Up to twice as many pages are open at once. Set `--concurrency 1` to load one page at a time. Scenarios still finish the base side before they start the head side.
 
 A page that still changes after its first capture is captured again until two captures in a row match, for up to about three seconds. Reports show such a page in its [final state](checks.md#screenshots), where they used to show the first capture with a warning. Pages that count up a number or fill a placeholder can therefore look different from an older report, and a page that never comes to rest takes longer. A mask over the moving part avoids the extra time.
 
 [The address of a build](checks.md#addresses-in-findings) no longer makes a finding new. A failed WebSocket, a broken image or another message that names the host, port or folder of its own build now matches between base and head. Earlier versions counted it as a new error, so an unchanged Next.js project could fail with `--base-ref`. In the other direction, an error about one more server is now a new error, for example `http://localhost:4002/health` next to a known error for port 4001. Earlier versions treated the two as the same message.
 
-Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
-
-A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
+The path of a target URL [now counts](cli.md#use-a-url-with-a-path). Earlier versions dropped it, so `inspect http://127.0.0.1:3000/pricing` checked `/`, and two previews such as `/pr-1/` and `/pr-2/` on one host were compared as the same page and passed. If you pass a URL with a path and `--routes` that start at the root of the host, remove the path from the URL. When both URLs of a comparison name the same page, the `routes` of a config file are not checked, and a note on stderr says so. The same rule applies to `inspect_url`, `compare_urls`, the action and scenario plans. A full address in `--routes` now ends with exit 2, and a page that answers with an HTTP error on both builds adds a warning.
 
 The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](cli.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. A build or generated files that Git ignores in such a package still come from your project, and a warning names the package when it changed. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree.
 
-An interrupted comparison with `--base-ref` stops both servers and removes its worktree, also after a Ctrl+C in `npx` or `npm run`. It no longer calls `git worktree prune`, which dropped other worktrees of the project when their folder was on a drive that was not mounted. A temporary folder that cannot be deleted gives a warning on stderr. Earlier versions ended such a run with exit code 2 after the results were printed. When the server command fails in the project as well, the error says so and no longer suggests other packages for the base checkout.
+The action now follows `failOn` and `crawl` of a config file when the inputs `fail-on` and `crawl` are not set. It used to pass `--fail-on regressions` in every run, so a job with `"failOn": "visual"` in the file can now fail on visual changes. If the package cannot be downloaded, the action reports exit code 2 instead of 1. It installs the browser with the Playwright version of the CLI, where it used to take the version of your project.
 
-With pnpm 11 and 12, earlier versions could change the packages of your project during such a comparison. If a command or a package is missing since then, delete `node_modules` and run `pnpm install`.
-
-The path of a target URL [now counts](cli.md#use-a-url-with-a-path). Earlier versions dropped it, so `inspect http://127.0.0.1:3000/pricing` checked `/`, and two previews such as `/pr-1/` and `/pr-2/` on one host were compared as the same page and passed. If you pass a URL with a path and `--routes` that start at the root of the host, remove the path from the URL. When both URLs of a comparison name the same page, the `routes` of a config file are not checked, and a note on stderr says so. The same rule applies to `inspect_url`, `compare_urls`, the action and scenario plans. A full address in `--routes` now ends with exit 2, and a page that answers with an HTTP error on both builds adds a warning.
+### Check your project once
 
 Errors about wrong arguments and config files no longer repeat [a value that can be a secret](auth.md#keep-credentials-out-of-reports). Earlier versions could print a header value, a password in a URL or the content of a sign-in state, for example when a header was passed without quotes. If that happened in a CI log, replace the secret. A header with an invalid name or a control character in its value now ends with exit 2. The browser sent such a request before, and a Node.js server answered it with an empty HTTP 400 page. A config file or scenario plan that starts with a byte order mark, as some editors on Windows write it, is now accepted.
 
-The action now follows `failOn` and `crawl` of a config file when the inputs `fail-on` and `crawl` are not set. It used to pass `--fail-on regressions` in every run, so a job with `"failOn": "visual"` in the file can now fail on visual changes. If the package cannot be downloaded, the action reports exit code 2 instead of 1. It installs the browser with the Playwright version of the CLI, where it used to take the version of your project.
+With pnpm 11 and 12, earlier versions could change the packages of your project during a comparison with `--base-ref` or `compare_git_ref`. If a command or a package is missing since then, delete `node_modules` and run `pnpm install`.
+
+### Speed and size
+
+A comparison loads the base and head page of a check at the same time, which takes about half the time of loading them one after the other. Up to twice as many pages are open at once. Set `--concurrency 1` to load one page at a time. Scenarios still finish the base side before they start the head side.
+
+Diff images are now palette PNGs, which makes them much smaller. The pixels are the same. A script that reads a `*-diff.png` file needs a PNG library that supports palettes, as nearly all do.
 
 A comparison with many large screenshots no longer ends with `Invalid string length` after all pages were captured. Its report [links the screenshots](reports.md#choose-an-output) in `images/`. `report.html` now holds the screenshot of an unchanged check once, which halves the file when nothing changed. `report.json` still has both.
+
+### Fixes
 
 A page with a script that never yields can no longer hold a run for good. Depending on the moment in which the page stopped, earlier versions waited without end in a comparison, an inspection, a crawl, a scenario or an audit. The run now ends with exit code 2 after a limit, and the error of a comparison, an inspection or a scenario names the page.
 
 A run whose `--out` or `--markdown-out` cannot hold the results now stops before it captures a page, for example when the path is a file or a directory has the name `report.html`. Ctrl+C while a run saves its results no longer loses them: the run finishes the save and then ends with exit code 130. Two runs that end at the same moment in one output directory no longer fail with `ENOENT` or mix their files. An unexpected error always ends with exit code 2. Version 0.11.0 could end `scenario` and `doctor` with a stack trace and exit code 1, which means a failed policy. `scenario`, `history` and `mcp-http` accept `--help`.
 
+A comparison with `--base-ref` or `compare_git_ref` that runs inside a Git hook of a linked worktree now starts the base server in the right directory. Earlier versions started it in the root of the repository when the project was in a subdirectory, and a `--base-setup-cmd` that called Git changed the index of the checkout.
+
+An interrupted comparison with `--base-ref` stops both servers and removes its worktree, also after a Ctrl+C in `npx` or `npm run`. It no longer calls `git worktree prune`, which dropped other worktrees of the project when their folder was on a drive that was not mounted. A temporary folder that cannot be deleted gives a warning on stderr. Earlier versions ended such a run with exit code 2 after the results were printed. When the server command fails in the project as well, the error says so and no longer suggests other packages for the base checkout.
+
 `layout.horizontalOverflow` in the JSON output has a new optional `details` list with one sentence for each element. Before, a dialog that runs past the screen looked like a page without overflow, because `scrollWidth` and `innerWidth` were equal. The terminal no longer counts console warnings as errors in the line of a check. `nextSteps` of a scenario role no longer says that the policy passed when the HTTP status is not the expected one. `get_visual_diff` finds routes such as `/docs/v1..v2`, and a route with non-Latin letters in its plain or percent-encoded form.
 
-The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. A screen reader now hears which check or tab a button or a shortcut brought up, and the keyboard focus stays on `Next check` at the last check. Run a comparison again to get a report with these changes.
+On Windows, a comparison now opens its report when a folder in the path has `&` or `^` in its name, such as `C:\work\R&D`.
+
+### Report and output fields
+
+`visual.colorChanges` is a new optional field that names recolored areas, for example `#2563eb` to `#1d4ed8`. `visual.summary`, the terminal, the Markdown summary and the report show the largest one. The summary now also says when pixels differ but none of them counts, where it used to say that there are no pixel differences.
 
 Reports now record the [color scheme](checks.md) of the captures in a new optional `colorScheme` field. The viewer shows it next to the viewports. The terminal and the Markdown summary name a dark scheme.
 
-On Windows, a comparison now opens its report when a folder in the path has `&` or `^` in its name, such as `C:\work\R&D`.
+The report viewer now shows selected buttons, tabs and checks in Windows high contrast mode, where they looked like all others before. Addresses wrap on small screens when a reader widens the text spacing, and the headings of the Network tab follow the order that screen readers expect. A screen reader now hears which check or tab a button or a shortcut brought up, and the keyboard focus stays on `Next check` at the last check. Run a comparison again to get a report with these changes.
 
 ## Upgrade to 0.11.0
 

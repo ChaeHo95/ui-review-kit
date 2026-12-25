@@ -1,4 +1,6 @@
-# Choose a version
+[ui-review-kit](../README.md) / [Guides](README.md) / Project
+
+# Upgrade notes
 
 ## Changes after 0.12.2
 
@@ -9,6 +11,8 @@ On Windows, a run now waits up to two seconds for a file that another program ha
 A temporary folder that cannot be deleted no longer turns a saved result into an error.
 
 A comparison now matches the captures of base and head by the time since each page loaded. Up to 0.12.2, it matched them by their number. When a busy computer held up one capture for two seconds or more, head could show a later state than base, and an unchanged page failed with a visual change or a console error that both builds have.
+
+The guides are now split by topic, and [their list](README.md) shows the order. The README is a summary. Links from earlier versions lead to the new pages.
 
 ## Upgrade to 0.12.2
 
@@ -24,7 +28,7 @@ If the results of a role in a scenario cannot be saved, its `error` now says why
 
 This patch keeps the exit codes, the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
 
-The [results page of a scenario](auth.md#compare-roles-and-interactions) names the failed checks of each role, such as `/workspace, mobile: 25,433 pixels differ (8.35%), 1 layout issue`. Version 0.12.0 only says that the role failed.
+The [results page of a scenario](scenarios.md) names the failed checks of each role, such as `/workspace, mobile: 25,433 pixels differ (8.35%), 1 layout issue`. Version 0.12.0 only says that the role failed.
 
 A screen reader now gets words where the report shows a symbol. It says "added" and "removed" for the keys of a JSON response and "Check 1 of 4" for the position. Each copy button in a list names what it copies, and a sentence with numbers in it is read as one piece. Before, the scope of a report was split into ten.
 
@@ -44,15 +48,15 @@ A page that still changes after its first capture is captured again until two ca
 
 [The address of a build](checks.md#addresses-in-findings) no longer makes a finding new. A failed WebSocket, a broken image or another message that names the host, port or folder of its own build now matches between base and head. Earlier versions counted it as a new error, so an unchanged Next.js project could fail with `--base-ref`. In the other direction, an error about one more server is now a new error, for example `http://localhost:4002/health` next to a known error for port 4001. Earlier versions treated the two as the same message.
 
-The path of a target URL [now counts](cli.md#use-a-url-with-a-path). Earlier versions dropped it, so `inspect http://127.0.0.1:3000/pricing` checked `/`, and two previews such as `/pr-1/` and `/pr-2/` on one host were compared as the same page and passed. If you pass a URL with a path and `--routes` that start at the root of the host, remove the path from the URL. When both URLs of a comparison name the same page, the `routes` of a config file are not checked, and a note on stderr says so. The same rule applies to `inspect_url`, `compare_urls`, the action and scenario plans. A full address in `--routes` now ends with exit 2, and a page that answers with an HTTP error on both builds adds a warning.
+The path of a target URL [now counts](compare.md#use-a-url-with-a-path). Earlier versions dropped it, so `inspect http://127.0.0.1:3000/pricing` checked `/`, and two previews such as `/pr-1/` and `/pr-2/` on one host were compared as the same page and passed. If you pass a URL with a path and `--routes` that start at the root of the host, remove the path from the URL. When both URLs of a comparison name the same page, the `routes` of a config file are not checked, and a note on stderr says so. The same rule applies to `inspect_url`, `compare_urls`, the action and scenario plans. A full address in `--routes` now ends with exit 2, and a page that answers with an HTTP error on both builds adds a warning.
 
-The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](cli.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. A build or generated files that Git ignores in such a package still come from your project, and a warning names the package when it changed. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree.
+The base checkout of `--base-ref` and `compare_git_ref` now has [packages of its own](compare.md#compare-your-working-tree-with-git). A change in a shared package of a workspace is found, where earlier versions compared the current package with itself. A build or generated files that Git ignores in such a package still come from your project, and a warning names the package when it changed. Base and head no longer share the cache of a development server. Next.js 16 works without a setup command. Checkout hooks no longer run in the temporary worktree.
 
 The action now follows `failOn` and `crawl` of a config file when the inputs `fail-on` and `crawl` are not set. It used to pass `--fail-on regressions` in every run, so a job with `"failOn": "visual"` in the file can now fail on visual changes. If the package cannot be downloaded, the action reports exit code 2 instead of 1. It installs the browser with the Playwright version of the CLI, where it used to take the version of your project.
 
 ### Check your project once
 
-Errors about wrong arguments and config files no longer repeat [a value that can be a secret](auth.md#keep-credentials-out-of-reports). Earlier versions could print a header value, a password in a URL or the content of a sign-in state, for example when a header was passed without quotes. If that happened in a CI log, replace the secret. A header with an invalid name or a control character in its value now ends with exit 2. The browser sent such a request before, and a Node.js server answered it with an empty HTTP 400 page. A config file or scenario plan that starts with a byte order mark, as some editors on Windows write it, is now accepted.
+Errors about wrong arguments and config files no longer repeat [a value that can be a secret](privacy.md#keep-credentials-out-of-reports). Earlier versions could print a header value, a password in a URL or the content of a sign-in state, for example when a header was passed without quotes. If that happened in a CI log, replace the secret. A header with an invalid name or a control character in its value now ends with exit 2. The browser sent such a request before, and a Node.js server answered it with an empty HTTP 400 page. A config file or scenario plan that starts with a byte order mark, as some editors on Windows write it, is now accepted.
 
 With pnpm 11 and 12, earlier versions could change the packages of your project during a comparison with `--base-ref` or `compare_git_ref`. If a command or a package is missing since then, delete `node_modules` and run `pnpm install`.
 
@@ -92,17 +96,17 @@ The exit codes, report schema `0.1`, the first four MCP tools with their inputs 
 
 The `audit` command accepts [`--header "Name:Value"`](audit.md#choose-a-page-state) for a page that needs a token or a preview header. Repeat the flag for more headers. The value stays out of the reports, the output and the error text. Audits without the flag behave as before.
 
-A [scenario plan](auth.md#compare-roles-and-interactions) accepts `routes` and `viewports` lists in place of `route` and `viewport`, and a role accepts [`expectedStatus`](auth.md#expect-a-refusal). Existing plans, output folders and exit codes stay the same. A `failure` object also names its `route` and `viewport`. In `report.json`, a check of a role with an expected status has a new optional `documentStatus` field. The HTML report marks a check with an unexpected status as failed. Reports without the field look as before.
+A [scenario plan](scenarios.md) accepts `routes` and `viewports` lists in place of `route` and `viewport`, and a role accepts [`expectedStatus`](scenarios.md#expect-a-refusal). Existing plans, output folders and exit codes stay the same. A `failure` object also names its `route` and `viewport`. In `report.json`, a check of a role with an expected status has a new optional `documentStatus` field. The HTML report marks a check with an unexpected status as failed. Reports without the field look as before.
 
-A scenario role accepts [`headerEnv`](auth.md#compare-roles-and-interactions), a map from a header to the environment variable that holds its value. A scenario also writes `index.html` with links to the report of each role and returns its path as `indexHtmlPath`. A page of another tool with that name is never replaced.
+A scenario role accepts [`headerEnv`](scenarios.md), a map from a header to the environment variable that holds its value. A scenario also writes `index.html` with links to the report of each role and returns its path as `indexHtmlPath`. A page of another tool with that name is never replaced.
 
-The stdio MCP server has three new tools, so a client now lists seven. [`audit_url`](agents.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. `compare_history` compares saved `report.json` files and only reads. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
+The stdio MCP server has three new tools, so a client now lists seven. [`audit_url`](mcp.md#tool-annotations) runs the accessibility and design review. `run_scenario` runs a saved scenario plan and declares `destructiveHint: true`, because its steps act on the target app. `compare_history` compares saved `report.json` files and only reads. The names, inputs and hints of the first four tools are unchanged. A tool call with a missing storage state file now gets a hint about its argument, where it used to name a CLI command.
 
-The tools that return JSON now declare an `outputSchema` and also return the result as [`structuredContent`](agents.md#connect-an-mcp-client). The text block is the same as before, so an existing client needs no change.
+The tools that return JSON now declare an `outputSchema` and also return the result as [`structuredContent`](mcp.md#read-the-result). The text block is the same as before, so an existing client needs no change.
 
 Two new commands help with setup. [`urk init`](cli.md#set-up-a-project) creates a config file, installs or refreshes the agent guide and prints an MCP client entry. `urk doctor` checks Node.js, Chromium, the config file and the version of the guide. The bundled guide now lists all seven tools, `headerEnv` and both commands, so refresh your copy.
 
-A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](auth.md#compare-roles-and-interactions). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.
+A scenario plan that cannot run now says what is wrong: a missing file, a JSON syntax error or the [field that breaks a rule](scenarios.md). Both the command and `run_scenario` return this text, and it repeats no value from the plan. A script that matches the earlier fixed `error` sentence needs an update.
 
 `get_visual_diff` accepts `kind: "audit"` and returns a screenshot of `audit_url` or the `audit` command. It needs `images/audit-index.json`, which an audit from this version writes, so run an older audit again.
 
@@ -110,13 +114,13 @@ A scenario plan that cannot run now says what is wrong: a missing file, a JSON s
 
 This patch keeps every contract of 0.10.2: the exit codes, report schema `0.1`, all MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.
 
-The two tools of the [shared report server](agents.md#share-a-read-only-report), `get_review_summary` and `get_visual_diff`, now state all four [annotation hints](agents.md#tool-annotations). They declare `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true` and `openWorldHint: false`. Version 0.10.2 left the hints out, so a client could fall back to the protocol defaults and treat these tools as destructive. Your client may now ask for approval less often when an agent calls them. Tool names, inputs and responses are unchanged, and so are the hints of the four stdio tools.
+The two tools of the [shared report server](mcp.md#share-a-read-only-report), `get_review_summary` and `get_visual_diff`, now state all four [annotation hints](mcp.md#tool-annotations). They declare `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true` and `openWorldHint: false`. Version 0.10.2 left the hints out, so a client could fall back to the protocol defaults and treat these tools as destructive. Your client may now ask for approval less often when an agent calls them. Tool names, inputs and responses are unchanged, and so are the hints of the four stdio tools.
 
 ## Changes in 0.10.2
 
 This patch keeps every contract of 0.10.1: the exit codes, report schema `0.1`, the four MCP tools with their inputs and the `audit --json` error shape. A workflow that pins the action to `v0.10` gets this version without a change.
 
-The MCP tool `compare_git_ref` now declares [`destructiveHint: true`](agents.md#tool-annotations). It runs `serveCmd` and `baseSetupCmd` in a shell, and version 0.10.1 declared `false`, so a client that trusts the hint could run those commands without approval. Your client may now ask for approval again when an agent calls `compare_git_ref`. The hints of the other three tools, all tool names and all inputs are unchanged.
+The MCP tool `compare_git_ref` now declares [`destructiveHint: true`](mcp.md#tool-annotations). It runs `serveCmd` and `baseSetupCmd` in a shell, and version 0.10.1 declared `false`, so a client that trusts the hint could run those commands without approval. Your client may now ask for approval again when an agent calls `compare_git_ref`. The hints of the other three tools, all tool names and all inputs are unchanged.
 
 ## Changes in 0.10.1
 
@@ -130,7 +134,7 @@ The dialog layout check now also reports content past the left edge of the viewp
 
 The Markdown summary keeps its table intact when a route holds a backtick. A route without one renders as before.
 
-The four MCP tools now state every [annotation hint](agents.md#tool-annotations). The check tools declare `destructiveHint: false`, so a client that treated the missing hint as destructive may ask for approval less often. Tool names and inputs are unchanged.
+The four MCP tools now state every [annotation hint](mcp.md#tool-annotations). The check tools declare `destructiveHint: false`, so a client that treated the missing hint as destructive may ask for approval less often. Tool names and inputs are unchanged.
 
 ## Changes in 0.10.0
 
@@ -140,7 +144,7 @@ The crawler no longer follows links to sign-out or destructive paths such as `/l
 
 A check now lists a [capture warning](checks.md) when the page opens a native dialog, opens a new tab or window, or receives HTTP 401 or 403 on its own requests. Warnings do not change the exit code.
 
-A scenario plan accepts four more [step kinds](auth.md#compare-roles-and-interactions): `hidden`, `hover`, `fill` and `press`. Plans with `click` and `visible` steps run as before. A plan may now end with `hidden` steps after its last `visible` step.
+A scenario plan accepts four more [step kinds](scenarios.md): `hidden`, `hover`, `fill` and `press`. Plans with `click` and `visible` steps run as before. A plan may now end with `hidden` steps after its last `visible` step.
 
 The layout check now reports an open dialog whose content runs past the right edge of the viewport as a [horizontal overflow](checks.md). A page that passed with such a dialog open, for example on a mobile viewport, now fails the default policy.
 
@@ -154,9 +158,9 @@ The CLI keeps report schema `0.1` and exit codes 0, 1 and 2. Pages still render 
 
 The `audit` and `scenario` commands now accept [`--color-scheme dark`](checks.md). An audit then runs the axe rules, including color contrast, on the dark theme. Both commands read `colorScheme` from `ui-review-kit.config.json` in the working directory and ignore every other key. They now stop with exit code 2 when that file is not a JSON object or holds another `colorScheme` value. The `v0.9` action adds the optional [`color-scheme` input](ci.md#set-the-inputs-of-the-action).
 
-The bundled agent guide is about 40% shorter. It keeps the check loop, the tool choice, the exit codes and the error codes. The role review steps and the design review procedure moved to the [agent reference](agents.md). The [source helper scope](agents.md#source-evidence-helper-scope-and-boundaries) is now fixed: the helper code is unchanged, and it gains no new parsers or syntax.
+The bundled agent guide is about 40% shorter. It keeps the check loop, the tool choice, the exit codes and the error codes. The role review steps and the design review procedure moved to the [agent reference](agents.md). The [source helper scope](design-evidence.md#source-evidence-helper-scope-and-boundaries) is now fixed: the helper code is unchanged, and it gains no new parsers or syntax.
 
-A user name and password in a `--base`, `--head` or inspect URL no longer appear in `report.json`, `report.html`, standard output or error messages. The browser [signs in with them](auth.md#keep-credentials-out-of-reports), so a page behind HTTP Basic authentication can now load its own requests. Remove any report that an earlier version wrote from such a URL.
+A user name and password in a `--base`, `--head` or inspect URL no longer appear in `report.json`, `report.html`, standard output or error messages. The browser [signs in with them](privacy.md#keep-credentials-out-of-reports), so a page behind HTTP Basic authentication can now load its own requests. Remove any report that an earlier version wrote from such a URL.
 
 A broken image whose address carries a changing query string, such as a signature or a cache key, no longer counts as a new layout issue on every comparison. The finding now [names the address without the query string](checks.md).
 
@@ -166,7 +170,7 @@ A [live demo report](https://chaeho95.github.io/ui-review-kit/) shows the offlin
 
 Pages still render their light theme by default. Add [`--color-scheme dark`](checks.md), the `colorScheme` config key or the `colorScheme` tool field to capture the dark theme, and use a separate output directory for each scheme.
 
-The [source helper](agents.md#check-design-tokens-and-shared-components) now lists fewer tokens. It reports the tokens that the edited lines define, use or scope, tokens whose declaration competes with an edited declaration of the same selector and property, and every token in a file whose `@import`, `@use` or `@layer` order statement changed. Version 0.7.19 listed every token in an edited stylesheet. If a script counts the entries in `tokens`, review it. The helper also reads `.scss` and `.less` files and follows `export *` statements with one providing module, so `uses` and `components[].reexports` can hold more entries. Field names are unchanged.
+The [source helper](design-evidence.md) now lists fewer tokens. It reports the tokens that the edited lines define, use or scope, tokens whose declaration competes with an edited declaration of the same selector and property, and every token in a file whose `@import`, `@use` or `@layer` order statement changed. Version 0.7.19 listed every token in an edited stylesheet. If a script counts the entries in `tokens`, review it. The helper also reads `.scss` and `.less` files and follows `export *` statements with one providing module, so `uses` and `components[].reexports` can hold more entries. Field names are unchanged.
 
 In the report viewer, every button is now at least 24 pixels tall.
 
@@ -182,21 +186,21 @@ The MCP server now tells agents which tools write files and how to retrieve scre
 
 If Chromium is missing, run the install command from the error in the same environment as the CLI or MCP server. The command uses the installed Playwright version. For [role checks](auth.md), read the affected role's `error` field. For [audits](audit.md), read the top-level `error` string.
 
-For inspections and comparisons, read `nextSteps` first. When a check has [capture warnings](agents.md), confirm the page, role and coverage before you act on the findings. The exit codes and policy rules stay the same.
+For inspections and comparisons, read `nextSteps` first. When a check has [capture warnings](checks.md#warnings-about-a-capture), confirm the page, role and coverage before you act on the findings. The exit codes and policy rules stay the same.
 
 ## Fixes in 0.7.16
 
-The stdio server now returns a text error for image frames over 10 MiB so you can retry on the same connection. Request a smaller region or open the saved report. If your client supports larger frames, [set the server limit](agents.md#handle-large-screenshots) with `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES`. Overlay requests reuse the decoded mask in memory. Saved images stay intact.
+The stdio server now returns a text error for image frames over 10 MiB so you can retry on the same connection. Request a smaller region or open the saved report. If your client supports larger frames, [set the server limit](mcp.md#handle-large-screenshots) with `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES`. Overlay requests reuse the decoded mask in memory. Saved images stay intact.
 
-Run the [source helper](agents.md#check-design-tokens-and-shared-components) again to find uses of removed CSS tokens and trace named component re-exports. For a [role check](auth.md) that times out after a click, check the affected build and step before you retry.
+Run the [source helper](design-evidence.md) again to find uses of removed CSS tokens and trace named component re-exports. For a [role check](auth.md) that times out after a click, check the affected build and step before you retry.
 
 ## Fixes in 0.7.15
 
-Rerun the [design policy](agents.md#check-a-design-policy) for controls that use a namespace alias such as `const Save = UI.Button`. The helper now links `Save` to the original import. Check nested properties and re-exports manually. For cropped base, head and diff images, `get_visual_diff` now reads only the first 24 bytes of each screenshot it needs solely for dimensions.
+Rerun the [design policy](design-evidence.md#check-a-design-policy) for controls that use a namespace alias such as `const Save = UI.Button`. The helper now links `Save` to the original import. Check nested properties and re-exports manually. For cropped base, head and diff images, `get_visual_diff` now reads only the first 24 bytes of each screenshot it needs solely for dimensions.
 
 ## Fixes in 0.7.14
 
-Rerun [role scenarios](auth.md) if the screen can change after a step succeeds. Check both screenshots when the CLI cannot confirm the final landmark after capture. The [design helper](agents.md#check-a-design-policy) now follows direct top-level `const` aliases and accepts token names such as `--강조색`. The [typography checks](audit.md) use rendered paragraph text and exclude hidden copy.
+Rerun [role scenarios](auth.md) if the screen can change after a step succeeds. Check both screenshots when the CLI cannot confirm the final landmark after capture. The [design helper](design-evidence.md#check-a-design-policy) now follows direct top-level `const` aliases and accepts token names such as `--강조색`. The [typography checks](audit.md) use rendered paragraph text and exclude hidden copy.
 
 ## Fixes in 0.7.13
 
@@ -204,11 +208,11 @@ Rerun [visual comparisons](checks.md) that use wide masks. The shift check measu
 
 ## Fixes in 0.7.12
 
-Rerun [role checks](auth.md) for apps that use hash routes. A change such as `#/workspace` to `#/sign-in` adds a warning to captures and audits. The [design policy helper](agents.md#check-a-design-policy) stops if the hash route changes. It also checks `currentColor` against the correct reference color and recognizes literal JSX IDs inside TypeScript `satisfies` expressions.
+Rerun [role checks](auth.md) for apps that use hash routes. A change such as `#/workspace` to `#/sign-in` adds a warning to captures and audits. The [design policy helper](design-evidence.md#check-a-design-policy) stops if the hash route changes. It also checks `currentColor` against the correct reference color and recognizes literal JSX IDs inside TypeScript `satisfies` expressions.
 
 ## Fixes in 0.7.11
 
-Check the [MCP connection](agents.md#connect-an-mcp-client) after you restart. The tools now name the fields to change when you [retry a failed call](agents.md#retry-a-failed-tool-call). The image tool reads each PNG once per overlay or crop request. Existing reports and screenshots still work.
+Check the [MCP connection](mcp.md#connect-a-client) after you restart. The tools now name the fields to change when you [retry a failed call](mcp.md#retry-a-failed-tool-call). The image tool reads each PNG once per overlay or crop request. Existing reports and screenshots still work.
 
 ## Fixes in 0.7.10
 
@@ -220,11 +224,11 @@ On phones, the tabs show counts below their labels and the Network table keeps t
 
 ## Fixes in 0.7.8
 
-After you refresh the helper, rerun [design policy checks](agents.md#check-a-design-policy). The helper follows aliases that depend on token definitions in edited files. It recognizes more literal JSX IDs and uses each element's color scheme for `light-dark()`. Confirm the active declaration before you report a mismatch.
+After you refresh the helper, rerun [design policy checks](design-evidence.md#check-a-design-policy). The helper follows aliases that depend on token definitions in edited files. It recognizes more literal JSX IDs and uses each element's color scheme for `light-dark()`. Confirm the active declaration before you report a mismatch.
 
 ## Fixes in 0.7.7
 
-Review [the final screen for each role](auth.md#verify-the-final-screen). Scenarios with no steps or a final click now add a capture warning to JSON and HTML. Exit codes stay the same. End each role with a `visible` step for an element unique to the expected screen.
+Review [the final screen for each role](scenarios.md#verify-the-final-screen). Scenarios with no steps or a final click now add a capture warning to JSON and HTML. Exit codes stay the same. End each role with a `visible` step for an element unique to the expected screen.
 
 ## Fixes in 0.7.6
 
@@ -232,7 +236,7 @@ Keep your current masks and thresholds. Identical PNGs reuse the decoded buffer 
 
 ## Fixes in 0.7.5
 
-Rerun [role scenarios](auth.md#compare-roles-and-interactions) that open a new document after a click. HTTP 401 and 403 warnings now reflect the main document at capture time. Earlier versions could miss an access denial or keep a warning after access returned. If a sign-in page returns HTTP 200 at the same URL, check a visible element specific to the role.
+Rerun [role scenarios](scenarios.md) that open a new document after a click. HTTP 401 and 403 warnings now reflect the main document at capture time. Earlier versions could miss an access denial or keep a warning after access returned. If a sign-in page returns HTTP 200 at the same URL, check a visible element specific to the role.
 
 ## Fixes in 0.7.4
 
@@ -241,7 +245,7 @@ Rerun [role scenarios](auth.md#compare-roles-and-interactions) that open a new d
 ## Fixes in 0.7.3
 
 - Refresh the [source helper](agents.md#install-the-agent-guide) to trace CSS aliases across files. Confirm which theme and fallback the browser uses.
-- Recheck [component policies](agents.md#check-a-design-policy) for delayed controls. Verify the final page after sign-in and inspect hidden or ambiguous targets marked `unverified`.
+- Recheck [component policies](design-evidence.md#check-a-design-policy) for delayed controls. Verify the final page after sign-in and inspect hidden or ambiguous targets marked `unverified`.
 - Check [audit screenshots](audit.md) for images below the viewport. Review image warnings and scroll manually if your app creates content on scroll.
 
 ## Fixes in 0.7.2
@@ -254,22 +258,22 @@ Rerun [role scenarios](auth.md#compare-roles-and-interactions) that open a new d
 - Keep the previous [page review](audit.md) if a viewport fails. A successful rerun removes surplus audit images from the previous report. Give concurrent runs separate output folders.
 - Check each viewport for a warning if network requests or fonts take longer than three seconds. Read the error hint on exit 2 before you retry.
 - Review long screenshots with the keyboard and open online rule guides from the [offline report](audit.md#navigate-the-offline-report).
-- Recheck [component policies](agents.md#check-a-design-policy) after you refresh the helper. A nested JSX member can now return `unverified`. The typography check uses rendered lines and the report lists up to 20 design observations per viewport.
+- Recheck [component policies](design-evidence.md#check-a-design-policy) after you refresh the helper. A nested JSX member can now return `unverified`. The typography check uses rendered lines and the report lists up to 20 design observations per viewport.
 
 ## Features from 0.7.0
 
 - Run [a page review](audit.md) to check accessibility with axe and inspect design observations in an offline report. The new command adds the axe Playwright adapter as a runtime dependency.
-- Check [failed scenario steps](auth.md#compare-roles-and-interactions) by build and role. The JSON includes a recovery hint.
-- Refresh the [design policy helper](agents.md#check-a-design-policy) to handle JSX ID overrides and literal expressions.
+- Check [failed scenario steps](scenarios.md) by build and role. The JSON includes a recovery hint.
+- Refresh the [design policy helper](design-evidence.md#check-a-design-policy) to handle JSX ID overrides and literal expressions.
 
 ## Features from 0.6.0
 
-| Task                                     | New in 0.6.0                                                                                         |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Check a shared component and color token | [Connect a literal JSX ID to a visible element](agents.md#check-a-design-policy)                     |
-| Compare roles and interact with a page   | [Run a scenario with separate state files and ordered steps](auth.md#compare-roles-and-interactions) |
-| Compare past runs                        | [Measure coverage changes and matched visual changes](reports.md#compare-report-history)             |
-| Review a report from another machine     | [Share a read-only snapshot over MCP](agents.md#share-a-read-only-report)                            |
+| Task                                     | New in 0.6.0                                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Check a shared component and color token | [Connect a literal JSX ID to a visible element](design-evidence.md#check-a-design-policy) |
+| Compare roles and interact with a page   | [Run a scenario with separate state files and ordered steps](scenarios.md)                |
+| Compare past runs                        | [Measure coverage changes and matched visual changes](reports.md#compare-report-history)  |
+| Review a report from another machine     | [Share a read-only snapshot over MCP](mcp.md#share-a-read-only-report)                    |
 
 ## Earlier releases
 
@@ -290,4 +294,4 @@ Version 0.4 counts a dense region or a size change of at least 100 pixels as a v
 
 Base and head PNGs now keep their original dimensions. Use the diff image dimensions for the comparison canvas. Each page gets a second capture to detect movement, so allow extra time in CI.
 
-[Back to the guides](../README.md#guides)
+[Previous: Troubleshooting](troubleshooting.md) | [All guides](README.md) | [Next: Development](development.md)

@@ -1,6 +1,8 @@
+[ui-review-kit](../README.md) / [Guides](README.md) / Check and compare
+
 # Review accessibility and design
 
-[Install the CLI and Chromium](../README.md#install), then start your app. Replace the URL with the page you want to review.
+`audit` runs axe-core on one page and lists places where the design may need a second look. [Install the CLI and Chromium](getting-started.md#install), then start your app. Replace the URL with the page you want to review.
 
 ```bash
 pnpm exec urk audit http://localhost:3000/pricing \
@@ -17,7 +19,7 @@ Use a separate output folder for each run you want to keep. A completed audit re
 
 Run `pnpm exec urk audit --help` to check the options. Concurrent audits need separate `--out` directories. A second audit exits with code 2 if the first still owns the directory. If a process stops abruptly, use a fresh folder. Check for an active run and preserve any files you need before you remove a leftover `.audit-in-progress` directory.
 
-An agent with an MCP connection can call [`audit_url`](agents.md#connect-an-mcp-client) for the same review and see each capture with `get_visual_diff` and `kind: "audit"`.
+An agent with an MCP connection can call [`audit_url`](mcp.md#choose-a-tool) for the same review and see each capture with `get_visual_diff` and `kind: "audit"`.
 
 ## Navigate the offline report
 
@@ -65,3 +67,5 @@ Treat each observation as a prompt. Compare the primary action, visual hierarchy
 4. Repeat for each role and for empty, loading, error and expanded states. Save notes separately. The offline checklist has no persistent storage.
 
 Use the [W3C evaluation guidance](https://www.w3.org/WAI/test-evaluate/tools/selecting/) to plan manual tests beyond the automated scan.
+
+[Previous: Read a report](reports.md) | [All guides](README.md) | [Next: Check pages behind a sign-in](auth.md)

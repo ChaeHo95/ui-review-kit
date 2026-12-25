@@ -1,6 +1,20 @@
+[ui-review-kit](../README.md) / [Guides](README.md) / Reference
+
 # What the checks measure
 
-Use the [page review guide](audit.md) for accessibility checks and design observations.
+| Area           | What the result lists                                                                             | Fails a run by default                       |
+| -------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Screenshots    | Changed pixels and areas, recolored parts, content that moved, a page that grew or shrank         | No, add `--fail-on visual`                   |
+| Layout         | Content that runs past the edge of the screen, also inside a dialog, and images that did not load | Yes                                          |
+| Console        | Errors, uncaught exceptions and hydration warnings                                                | Yes                                          |
+| Network        | `fetch` and XHR calls that answer with HTTP 400 or higher                                         | Yes                                          |
+| JSON responses | Top-level keys that an API added or removed                                                       | No                                           |
+| Accessibility  | Violations of the axe-core rules, and rules that a person has to check                            | No, add `--fail-on accessibility` to `audit` |
+| Design         | Headings no larger than the text, tight line spacing, uneven lists                                | Never, only `audit` lists it                 |
+
+A comparison counts only what is new. An error that the old version logs as well stays visible in the report and does not fail the run.
+
+`audit` makes the last two checks. Its own guide, [Review accessibility and design](audit.md), describes them. This page covers the others.
 
 ## Screenshots
 
@@ -15,13 +29,17 @@ Content that a script adds when the page scrolls is missing by default. Add `--s
 
 Pages render their light theme by default. Add `--color-scheme dark` to ask each page for its dark theme through `prefers-color-scheme`. Both sides of a comparison use the same scheme. The report names it next to the viewports. To review both themes, run once per scheme with a separate `--out` directory. A site that switches themes with a class or a stored preference needs that state set another way, such as `--storage-state`. The `audit` and `scenario` commands accept the same flag and the `colorScheme` config key. The design policy helper has no scheme option.
 
+### Wait until the page is at rest
+
 The base and head pages of a check load at the same time and are compared at the same time after they loaded, so a server that answers later does not change the result. A clock then shows another time on that side. Cover it with `--mask`. Scenario steps can change data that both sides share, so a scenario loads base first and then head. A comparison with `--concurrency 1` also loads one page at a time. Each side then decides alone when it is at rest.
 
 A failed repeat capture leaves the screenshot before it available and adds a stability warning. The collector also reports incomplete link discovery and unreadable JSON objects in `captureWarnings`. These warnings do not change the exit policy.
 
 The collector captures each page again after 250 ms. If the two captures differ, it goes on until two captures in a row match, so a number that counts up or content behind a placeholder is compared in its final state. Layout checks and masks use that state too. When one side of a comparison still moves, both sides capture again. The check uses the first two captures that show both pages at rest at the same time after they loaded. This also holds when a busy computer needs seconds for one capture. Console messages and requests that come after these captures are not part of the check.
 
-A page has three seconds to come to rest. If it still moves then, the check uses its last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](auth.md#compare-roles-and-interactions) with a `visible` step waits for it.
+A page has three seconds to come to rest. If it still moves then, the check uses its last capture and lists a warning with the position of the moving content, for example an animated image or a canvas drawing. Cover that area with `--mask`, because it differs in every comparison. Content that appears later than the captures is not part of the check. A [scenario](scenarios.md) with a `visible` step waits for it.
+
+### Warnings about a capture
 
 A check lists these warnings under `captureWarnings`:
 
@@ -41,6 +59,8 @@ A check lists these warnings under `captureWarnings`:
 A warning that only one side raised starts with `Head only:` or `Base only:`. The terminal summary, the Markdown summary and the report show the same warnings.
 
 A page with a web font request that never completes, or a script that never yields, stops the run with a `Failed to capture` error that names the page. Fonts and text rendering differ between operating systems, so capture base and head on the same machine.
+
+### Count a visual change
 
 Each check carries `visual.summary`, a plain sentence such as `1 region changed: 10,000 px at x=600, y=4000, 100x100.` The terminal summary, the Markdown summary, the `--json` output, MCP results and the Visual tab all show that sentence, so a person and an agent read the same explanation.
 
@@ -106,4 +126,17 @@ The collector groups fetch and XHR responses by method and pathname. The folder 
 
 The crawler follows rendered links on the same origin, removes queries and fragments, and skips common static assets. When you list routes, or when base and head have different paths, it stays in the folder that the target names. It never follows a link whose path has a segment such as `logout`, `sign-out`, `delete`, `remove`, `destroy` or `unsubscribe`, so a signed-in crawl does not end its own session or change data. To check such a page, name it in `--routes`. List routes explicitly when a page requires a button click or form submission to reach it.
 
-[Back to the guides](../README.md#guides)
+## Speed
+
+Comparing two pages of the [demo app](development.md) at two screen sizes takes 2.8 seconds on an Apple M3 Pro (median of six runs on 2026-12-25). Version 0.11.0 needed 4.4 seconds for the same pages. The HTML report of this run is 1,350 KiB.
+
+## Limits
+
+- The checks run in Chromium only. Firefox and Safari can render the same page in another way.
+- Both versions have to run during the comparison. The tool keeps no approved screenshots from earlier runs.
+- Content that never comes to rest, such as an animated image or a canvas, can differ in every run. Cover it with `--mask`.
+- JSON responses are compared by their top-level keys. Changes in nested fields are not reported.
+- A saved storage state has cookies and `localStorage`, but no `sessionStorage`. Use a header for an app that keeps its token there.
+- On Windows, a comparison of a Next.js project with a branch needs `--base-setup-cmd`.
+
+[Previous: Config file](configuration.md) | [All guides](README.md) | [Next: Private data](privacy.md)

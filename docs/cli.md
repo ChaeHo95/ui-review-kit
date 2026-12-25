@@ -1,6 +1,20 @@
-# CLI and configuration
+[ui-review-kit](../README.md) / [Guides](README.md) / Reference
 
-Use the [page review guide](audit.md) for accessibility checks and design observations.
+# Commands and options
+
+`urk` is the short name of `ui-review-kit`. Put `pnpm exec` or `npx` in front of each command, or see [the other ways to start it](getting-started.md#install).
+
+| Command                                | Use                                                    | Guide                                              |
+| -------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| `urk --base-ref REF --serve-cmd CMD`   | Compare your working tree with a branch, tag or commit | [Compare two versions](compare.md)                 |
+| `urk --base URL --head URL`            | Compare two running servers                            | [Compare two versions](compare.md)                 |
+| `urk inspect URL`                      | Check one running app                                  | [Get started](getting-started.md)                  |
+| `urk audit URL`                        | Review the accessibility and design of one page        | [Review accessibility and design](audit.md)        |
+| `urk scenario PLAN.json --out DIR`     | Compare what each role sees after clicks and input     | [Compare screens by role](scenarios.md)            |
+| `urk history OLD.json NEW.json`        | Count what changed between saved reports               | [Read a report](reports.md#compare-report-history) |
+| `urk init` and `urk doctor`            | Set up a project and check the setup                   | [Set up a project](#set-up-a-project)              |
+| `urk mcp`                              | Start the MCP server for an AI agent                   | [MCP server](mcp.md)                               |
+| `urk mcp-http REPORT.json --port PORT` | Let an MCP client read one saved report                | [Share a report](mcp.md#share-a-read-only-report)  |
 
 ## Set up a project
 
@@ -23,96 +37,72 @@ pnpm exec urk doctor
 
 A project without a config file passes, because the file is optional. If your agent uses the MCP tools alone, you can ignore the warning about the guide. Both commands accept `--json`. In `doctor`, read `checks[].status`, `message` and `fix`.
 
-## Compare your working tree with Git
+## Exit codes
 
-Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.
+| Command                 | `0`                                    | `1`                                                        | `2`                                                           |
+| ----------------------- | -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
+| A comparison, `inspect` | The run met the policy of `--fail-on`. | The run found something that the policy forbids.           | The run did not finish.                                       |
+| `audit`                 | The audit finished.                    | It found a violation and `--fail-on accessibility` is set. | The audit did not finish.                                     |
+| `scenario`              | Every role passed.                     | A role has a change, a new issue or another HTTP status.   | At least one role was not verified, or the plan is not valid. |
+| `history`               | The reports were compared.             | Not used.                                                  | A report is missing or not valid.                             |
 
-```bash
-pnpm dlx ui-review-kit@0.12.2 \
-  --base-ref main \
-  --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
-  --routes /pricing --no-open --json
-```
+[Set up a project](#set-up-a-project) has the codes of `init` and `doctor`. A run that you stop with Ctrl+C ends with 130.
 
-The CLI checks out the reference commit in a temporary worktree. It runs the same command there and in your current directory, so the head server sees uncommitted changes. Each server gets its own `PORT` and `{port}` value. The CLI stops the servers and removes the worktree after comparison.
+## Options of a check
 
-By default the base worktree uses the packages that are installed in your project. It gets `node_modules` folders of its own with a link to each package, so the base server keeps its cache to itself and your project does not change. A package of your workspace leads to its version at the base ref. If Next.js is installed, the worktree gets a copy, because Turbopack does not follow links out of the checkout. The copy takes a few seconds. On Windows it is not made, so pass `--base-setup-cmd` for Next.js there.
+These options belong to `inspect` and to both kinds of comparison. A [config file](configuration.md) can set most of them.
 
-Pass `--base-setup-cmd "pnpm install --frozen-lockfile"` when the base ref needs other dependency versions. If packages of your workspace need a build, add it to the command, for example `&& pnpm --filter @acme/ui build`. Otherwise base uses the current build and the other files that Git ignores in these packages, and every check lists a warning when such a package changed. The package in which you run the comparison always makes its own build, for example with `--serve-cmd "pnpm build && pnpm preview --port {port}"`. The setup command runs in the base package before either server starts. Only run setup and server commands you trust.
+### What to open
 
-Stop a development server that already runs in the project. Next.js 16 and Vite 8.4 refuse to start a second one there. With Vite you can add `--bypass-lock` to the server command instead.
+| Option                                  | Default                                       | What it does                                                                                                  |
+| --------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--base`, `--head`                      | None                                          | The URLs of two servers to compare                                                                            |
+| `--base-ref`, `--serve-cmd`             | None                                          | A branch, tag or commit to compare with the working tree, and the command that starts each version            |
+| `--base-setup-cmd`                      | None                                          | A command that prepares the temporary checkout before its server starts                                       |
+| `--ready-path`, `--ready-timeout`       | `/`, 30000 ms                                 | The path that must answer before the check starts, and how long to wait for it                                |
+| `--url`                                 | None                                          | The page for `inspect`, if you do not write it after the command                                              |
+| `--routes`                              | The page of the URL, or `/` with `--base-ref` | Comma-separated paths below the [path of the URL](compare.md#use-a-url-with-a-path)                           |
+| `--crawl`, `--no-crawl`, `--max-routes` | Off, 10 pages                                 | Follow links on the same site from the target or head page                                                    |
+| `--viewports`                           | `desktop,mobile`                              | `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024` |
+| `--storage-state`                       | Signed out                                    | A Playwright storage state file with a [saved sign-in](auth.md)                                               |
+| `--header`                              | None                                          | An extra header for each request, such as `--header "X-Preview:staging"`. Repeat it for more headers          |
 
-The readiness check accepts HTTP 200 through 499. A 404 can therefore count as ready. Set `--ready-path /health` to choose another path. The default `--ready-timeout` is 30000 ms. Setup has a separate limit of four times that timeout or 120 seconds, whichever is longer.
+### How to capture
 
-## Use a URL with a path
+| Option                              | Default  | What it does                                                                                                       |
+| ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--color-scheme`                    | `light`  | Ask each page for its `light` or `dark` theme                                                                      |
+| `--scroll-page`, `--no-scroll-page` | Off      | Scroll each page to the bottom before the capture, so content that loads on scroll is included                     |
+| `--mask`                            | None     | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements                         |
+| `--timeout`                         | 15000 ms | The limit for each navigation and each screenshot                                                                  |
+| `--concurrency`                     | 2        | The number of checks at the same time. A comparison loads base and head together. Use 1 to load one page at a time |
 
-Without `--routes`, a command checks the page that the URL names. `inspect http://127.0.0.1:3000/pricing` checks `/pricing`, and so does a comparison when both URLs name that page. The `routes` of a config file are then not checked, and a note on stderr says so.
+### What to do with the result
 
-With `--routes`, the path of the URL comes before each route. This command compares `/pr-1/pricing` with `/pr-2/pricing` on one host:
+| Option                          | Default                           | What it does                                                                                                                 |
+| ------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-on`                     | `regressions`                     | `regressions`, `none` or, for comparisons, `visual`. See [Choose what fails a run](compare.md#choose-what-fails-a-run)       |
+| `--visual-min-region-pixels`    | 100                               | The size at which one dense changed region or one faint color change counts. 0 counts by `diffRatio` alone. Comparisons only |
+| `--out`                         | `.ui-review-kit`                  | The folder for the reports and images                                                                                        |
+| `--markdown-out`                | None                              | A Markdown summary for a pull request. Comparisons only                                                                      |
+| `--open`, `--no-open`           | On in a local terminal, off in CI | Open the report in the browser. Comparisons only                                                                             |
+| `--json`                        | Off                               | Print one JSON object with the result or the error                                                                           |
+| `--config`, `-c`, `--no-config` | `ui-review-kit.config.json`       | Use another config file or none                                                                                              |
 
-```bash
-pnpm dlx ui-review-kit@0.12.2 \
-  --base https://preview.example.com/pr-1/ \
-  --head https://preview.example.com/pr-2/ \
-  --routes /,/pricing --no-open
-```
+`--help` or `-h` shows the usage, and `--version` or `-v` shows the versions of the CLI and the report schema.
 
-Two different paths are the folders of two previews, so the `routes` of a config file are opened below them as well. A URL can also name the file of a start page: the routes of `/pr-1/index.html` are in `/pr-1/`.
+## Options of the other commands
 
-A route that already starts with the path is opened as it is. If your routes start at the root of the host, leave the path out of the URL.
+| Command    | Options                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit`    | `--out`, `--viewports`, `--storage-state`, `--header`, `--color-scheme` and `--json` as above, and `--fail-on none` (the default) or `--fail-on accessibility` |
+| `scenario` | `--out`, which is required, and `--color-scheme`. It always prints JSON                                                                                        |
+| `history`  | None. It takes two or more `report.json` files and always prints JSON                                                                                          |
+| `mcp-http` | `--port`, which is required. The token comes from the variable `UI_REVIEW_KIT_MCP_TOKEN`                                                                       |
+| `mcp`      | None. The variable `UI_REVIEW_KIT_MCP_MAX_IMAGE_FRAME_BYTES` sets the [limit for one image](mcp.md#handle-large-screenshots)                                   |
+| `init`     | `--config`, `--skill` and `--mcp` select single steps. `--force` replaces existing files, and `--json` prints JSON                                             |
+| `doctor`   | `--json`                                                                                                                                                       |
 
-## Configure repeat runs
+Relative paths start at the working directory. A path inside a config file or a scenario plan starts at the folder of that file.
 
-Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.12.2` to use it, or add `--routes /pricing --no-crawl` to check one route.
-
-```json
-{
-  "$schema": "https://raw.githubusercontent.com/chaeho95/ui-review-kit/main/packages/cli/ui-review-kit.schema.json",
-  "base": "http://127.0.0.1:4173",
-  "head": "http://127.0.0.1:4174",
-  "routes": ["/", "/pricing"],
-  "viewports": ["desktop", "mobile", "tablet:768x1024"],
-  "mask": [".timestamp"],
-  "out": ".ui-review-kit",
-  "markdownOut": ".ui-review-kit/summary.md",
-  "failOn": "regressions",
-  "open": false
-}
-```
-
-CLI flags override file values. The CLI uses its defaults for options you omit. Paths for `out`, `markdownOut` and `storageState` in the file resolve relative to that file. CLI paths resolve from the working directory.
-
-Set `visualMinRegionPixels` in the file to change the size at which one dense changed region or one repeated [faint color change](checks.md#faint-color-changes) counts as a visual change. The default is 100. Use 0 to count visual changes by `diffRatio` alone. The `--visual-min-region-pixels` flag and the MCP comparison tools take the same value. Set `scrollPage` to `true` to scroll each page before the capture; `--scroll-page` and the MCP check tools take the same option.
-
-Use `baseRef` and `serveCmd` in place of `base` and `head` for a Git comparison. Combining the two modes in one file gives exit code 2. Inspect still requires a target URL.
-
-## CLI reference
-
-| Option                                  | Behavior                                                                                                                                                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspect`, `--url`                      | Pass one target after `inspect` or supply it with `--url`.                                                                                                  |
-| `--base`, `--head`                      | Compare two HTTP or HTTPS servers.                                                                                                                          |
-| `--base-ref`, `--serve-cmd`             | Compare a branch, tag or commit with the working tree.                                                                                                      |
-| `--base-setup-cmd`                      | Prepare the temporary checkout before startup.                                                                                                              |
-| `--ready-path`, `--ready-timeout`       | Poll `/` for up to 30000 ms by default.                                                                                                                     |
-| `--routes`                              | Comma-separated paths below the [path of the URL](#use-a-url-with-a-path). The default is the page that the URL names.                                      |
-| `--crawl`, `--no-crawl`, `--max-routes` | Discover links from the target or head page. The default is off. The default cap is 10 routes.                                                              |
-| `--scroll-page`, `--no-scroll-page`     | Scroll each page to the bottom before the capture so content that loads on scroll is included. The default is off.                                          |
-| `--color-scheme`                        | Ask each page for its `light` or `dark` theme. The default is `light`. The `audit` and `scenario` commands accept it too.                                   |
-| `--viewports`                           | Use `desktop` (1440x900), `mobile` (375x812), a size such as `1280x800` or a named size such as `tablet:768x1024`. Both presets run by default.             |
-| `--mask`                                | Cover comma-separated CSS selectors in screenshots. Layout checks still see those elements.                                                                 |
-| `--storage-state`                       | Load a Playwright storage state file for a signed-in session.                                                                                               |
-| `--header`                              | Send an extra header on each request. Repeat for more headers, for example `--header "X-Preview:staging"`. The `audit` command accepts it too.              |
-| `--concurrency`                         | Run up to two route and viewport checks at once by default. A comparison loads base and head together. Use 1 to load one page at a time.                    |
-| `--visual-min-region-pixels`            | Set the size at which one dense changed region or one faint color change counts. The default is 100. Use 0 to count by `diffRatio` alone. Comparisons only. |
-| `--timeout`                             | Allow 15000 ms per navigation and per screenshot by default.                                                                                                |
-| `--out`, `--markdown-out`               | Set the output directory and optional Markdown file. The default directory is `.ui-review-kit`.                                                             |
-| `--fail-on`                             | Choose `regressions`, `none` or, for comparisons, `visual`.                                                                                                 |
-| `--open`, `--no-open`                   | Control whether the browser opens the comparison. The default is on in a local interactive terminal and off in CI.                                          |
-| `--config`, `-c`, `--no-config`         | Select a JSON file or skip automatic config discovery.                                                                                                      |
-| `--json`                                | Print a compact summary or error on stdout.                                                                                                                 |
-| `--help`, `-h`, `--version`, `-v`       | Show usage or the CLI and schema versions.                                                                                                                  |
-
-Keep credentials out of URLs. Store authentication files outside version control and use a test account. Screenshots can include whatever that account sees.
-
-[Back to the guides](../README.md#guides)
+[Previous: Check design tokens and components](design-evidence.md) | [All guides](README.md) | [Next: Config file](configuration.md)

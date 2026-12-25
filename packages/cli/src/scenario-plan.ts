@@ -131,7 +131,7 @@ export type ScenarioPlanFailure = {
 
 const MAX_PROBLEMS = 3;
 const stepFields = new Set(['action', 'selector', 'value', 'key']);
-const FORMAT_HINT = 'The plan format is in docs/auth.md.';
+const FORMAT_HINT = 'The plan format is in docs/scenarios.md.';
 
 // Turns ['roles', 1, 'name'] into roles[1].name. A header name comes from the plan, so the path
 // stops at headerEnv. Every other string is a key of the schema.

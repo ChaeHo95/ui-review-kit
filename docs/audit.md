@@ -13,7 +13,7 @@ Open `review/pricing/audit.html` offline to compare each screenshot with the fin
 
 This review covers the pricing page of the [demo app](development.md#build-the-live-demo-pages). You can [open it in your browser](https://chaeho95.github.io/ui-review-kit/audit/). axe-core found one color contrast violation on `.eyebrow-badge`, and the warning above the screenshot belongs to an image that did not load.
 
-Use a separate output folder for each run you want to keep. A completed audit replaces the previous reports and removes surplus images listed in the previous audit. If a viewport fails, the previous reports and captures stay in place. Check the exit code before you use them.
+Use a separate output folder for each run you want to keep. A completed audit replaces the previous reports and removes surplus images listed in the previous audit. If a viewport fails, the previous reports and captures stay in place. If the new files cannot be saved, the previous ones go back. When another program blocks that as well, the error names the folder that holds them. Check the exit code before you use the reports.
 
 Run `pnpm exec urk audit --help` to check the options. Concurrent audits need separate `--out` directories. A second audit exits with code 2 if the first still owns the directory. If a process stops abruptly, use a fresh folder. Check for an active run and preserve any files you need before you remove a leftover `.audit-in-progress` directory.
 

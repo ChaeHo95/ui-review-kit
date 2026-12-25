@@ -114,24 +114,17 @@ function saveEvidence(imagesDir: string, indexName: string, suffixes: string[], 
   finishBeforeStop(() => replaceEvidence(imagesDir, indexName, suffixes, stage));
 }
 
-// Finish all writes before replacing the last complete set. Keep backups on the same volume.
-function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[], stage: Stage) {
-  removeLeftovers(imagesDir);
-  const work = mkdtempSync(path.join(imagesDir, '.review-'));
-  const files = new Map<string, string>();
+/** The folder that the message names holds the only copy of earlier files, so it has to stay. */
+export class RestoreError extends AggregateError {}
+
+/**
+ * Moves finished files into place and the files that they replace into `work`. If a step fails, it
+ * puts everything back, or throws a RestoreError when that fails as well.
+ */
+export function swapFiles(work: string, files: Map<string, string>, targets: Iterable<string>) {
   const backups = new Map<string, string>();
   const installed: string[] = [];
-  let keep = false;
-  let release: (() => void) | undefined;
   try {
-    stage((file, content) => {
-      const temp = path.join(work, 'new-' + files.size);
-      writeContent(temp, content);
-      files.set(file, temp);
-    });
-    release = lockFolder(imagesDir);
-    const targets = new Set(files.keys());
-    addPreviousImages(imagesDir, indexName, suffixes, targets);
     for (const file of targets) {
       const info = lstatSync(file, { throwIfNoEntry: false });
       if (!info) continue;
@@ -139,7 +132,9 @@ function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[
         if (files.has(file)) throw new Error('Expected a regular output file: ' + file);
         continue;
       }
-      const backup = path.join(work, 'old-' + backups.size);
+      // The number keeps names apart. The end of a long name is enough to recognize the file.
+      const name = `old-${backups.size}-${path.basename(file).slice(-200)}`;
+      const backup = path.join(work, name);
       renameSync(file, backup);
       backups.set(file, backup);
     }
@@ -152,13 +147,35 @@ function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[
       for (const file of installed) unlinkSync(file);
       for (const [file, backup] of backups) renameSync(backup, file);
     } catch (restoreError) {
-      keep = true;
-      throw new AggregateError(
+      throw new RestoreError(
         [error, restoreError],
-        'Could not restore every file. Recover backups from ' + work,
+        `The results could not be saved, and earlier files could not be put back. They are in "${work}", and their names start with "old-".`,
         { cause: restoreError },
       );
     }
+    throw error;
+  }
+}
+
+// Finish all writes before replacing the last complete set. Keep backups on the same volume.
+function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[], stage: Stage) {
+  removeLeftovers(imagesDir);
+  const work = mkdtempSync(path.join(imagesDir, '.review-'));
+  const files = new Map<string, string>();
+  let keep = false;
+  let release: (() => void) | undefined;
+  try {
+    stage((file, content) => {
+      const temp = path.join(work, 'new-' + files.size);
+      writeContent(temp, content);
+      files.set(file, temp);
+    });
+    release = lockFolder(imagesDir);
+    const targets = new Set(files.keys());
+    addPreviousImages(imagesDir, indexName, suffixes, targets);
+    swapFiles(work, files, targets);
+  } catch (error) {
+    keep = error instanceof RestoreError;
     throw error;
   } finally {
     release?.();

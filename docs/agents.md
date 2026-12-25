@@ -12,7 +12,7 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 ## Install the agent guide
 
-Version 0.12.0 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.0/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run this command at the root of your app.
+Version 0.12.1 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.1/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run this command at the root of your app.
 
 ```bash
 pnpm exec urk init --skill
@@ -24,7 +24,7 @@ Antigravity CLI and the desktop app can read this [workspace skill](https://anti
 
 ## Check design tokens and shared components
 
-Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.0/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
+Give the agent access to the matching source checkout and the running app. The [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.1/SKILL.md#check-design-tokens-and-shared-components) explains how to trace styles and imports, then verify their effect in the browser. The CLI and MCP tools capture runtime evidence. The agent checks project conventions in the source.
 
 In a trusted Git checkout, the agent can run the source helper to collect CSS custom property definitions and references, plus static JSX imports and uses with file and line numbers. It compares the working tree with HEAD by default. Pass the review base for committed changes. For example, after you install the workspace skill, run this command from your project root.
 
@@ -118,7 +118,7 @@ End each role's scenario plan with a `visible` step for its expected screen. If 
 
 ## Connect an MCP client
 
-Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.12.0` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.12.0`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client. For a client that reads an `mcpServers` file, `pnpm exec urk init --mcp` prints the entry with absolute paths.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.12.1` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.12.1`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client. For a client that reads an `mcpServers` file, `pnpm exec urk init --mcp` prints the entry with absolute paths.
 
 ```bash
 # Antigravity CLI
@@ -204,7 +204,7 @@ If your client can launch pnpm and you want the published CLI, use this `mcpServ
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit@0.12.0", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.12.1", "mcp"]
     }
   }
 }
@@ -228,7 +228,7 @@ For example, after a mobile comparison, call `get_visual_diff` with `{"route":"/
 
 Every tool except `get_visual_diff` declares an `outputSchema` and returns its JSON twice: as `structuredContent` and as the text block that earlier versions returned. The schema names the main fields and allows others, so read it as a minimum. An error result has the text block only.
 
-Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.0/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.1/SKILL.md) for the repair loop and error codes.
 
 ### Handle large screenshots
 

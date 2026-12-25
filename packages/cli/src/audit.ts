@@ -1,14 +1,6 @@
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import path from 'node:path';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
   closeContext,
@@ -34,7 +26,7 @@ import { assertOutputs } from './output-folder.js';
 import { CliUsageError, parseColorScheme, parseViewports } from './parse-args.js';
 import { renderAudit, renderAuditSummary } from './render-audit.js';
 import { finishBeforeStop } from './stop-signals.js';
-import { AUDIT_INDEX, imageKey } from './write-images.js';
+import { AUDIT_INDEX, imageKey, RestoreError, swapFiles } from './write-images.js';
 
 /** The analysis of a page with 60,000 elements takes more than a minute. */
 const AXE_LIMIT_MS = 300_000;
@@ -72,7 +64,7 @@ const hints = {
   config: 'Check "colorScheme" in ui-review-kit.config.json. Use "light" or "dark".',
   url: 'Provide an HTTP or HTTPS URL without credentials.',
   viewport: 'Check --viewports. Use desktop, mobile, WxH or name:WxH.',
-  busy: 'Another audit is using this output directory. If none is running, delete the folder .audit-in-progress in it or use a different --out directory.',
+  busy: 'Another audit is using this output directory. If none is running, the folder .audit-in-progress in it is left from a stopped run, and files that start with "old-" are earlier results. Delete the folder or use a different --out directory.',
   output: 'Check available space and write access to the output directory.',
   browser: 'Check the Playwright installation and install Chromium.',
   state: 'Check the storage state file and Chromium context settings.',
@@ -190,6 +182,7 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
       progress.step = 'busy';
     throw error;
   }
+  let keep = false;
   try {
     const report = await collectAudit(
       target,
@@ -205,8 +198,11 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
     );
     progress.step = 'output';
     return { report, text: finishBeforeStop(() => publishAudit(report, stage, target)) };
+  } catch (error) {
+    keep = error instanceof RestoreError;
+    throw error;
   } finally {
-    rmSync(stage, { recursive: true, force: true });
+    if (!keep) rmSync(stage, { recursive: true, force: true });
   }
 }
 async function collectAudit(
@@ -334,33 +330,20 @@ function publishAudit(report: AuditReport, stage: string, target: URL) {
     report.reportHtmlPath,
     report.reportJsonPath,
   ];
-  const obsolete = previousImages(report);
   mkdirSync(path.join(out, 'images'), { recursive: true });
-  const saved = new Map<string, string>();
-  const installed: string[] = [];
-  try {
-    for (const file of [...files, ...obsolete]) {
-      if (!existsSync(file)) continue;
-      if (!lstatSync(file).isFile()) throw Error('Expected a regular file');
-      const backup = path.join(stage, 'old-' + saved.size);
-      renameSync(file, backup);
-      saved.set(file, backup);
-    }
-    for (const file of files) {
-      renameSync(path.join(stage, path.basename(file)), file);
-      installed.push(file);
-    }
-  } catch (error) {
-    for (const file of installed) rmSync(file, { force: true });
-    for (const [file, backup] of saved) renameSync(backup, file);
-    throw error;
-  }
+  const staged = files.map((file): [string, string] => [
+    file,
+    path.join(stage, path.basename(file)),
+  ]);
+  swapFiles(stage, new Map(staged), [...files, ...previousImages(report)]);
   return text;
 }
 
 export function auditErrorText(cause: unknown, progress: AuditProgress): string {
   if (cause instanceof MissingChromiumError) return cause.message;
   if (cause instanceof StorageStateError) return storageStateAdvice(cause);
+  // It names the folder with the earlier results.
+  if (cause instanceof RestoreError) return cause.message;
   // Its text names only the path. The errors of other steps can repeat a value from the command.
   if (progress.step === 'output' && cause instanceof CliUsageError) return cause.message;
   return hints[progress.step];

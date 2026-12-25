@@ -184,6 +184,32 @@ test(name, { concurrency }, async (t) => {
     const help = await promisify(execFile)(process.execPath, [cli, 'audit', '--help'], { cwd });
     assert.match(help.stdout, /--fail-on none\|accessibility/);
   });
+  part('failed-save', async ({ cwd, invoke }) => {
+    const stopMoves = (pattern) => ({
+      NODE_OPTIONS: '--import=' + new URL('stop-moves.mjs', import.meta.url),
+      STOP_MOVES: pattern,
+    });
+    const review = path.join(cwd, 'review');
+    const contents = (folder, names) =>
+      names.sort().map((name) => readFileSync(path.join(folder, name), 'base64'));
+    const saved = ['audit.json', 'audit.html', 'images/audit-1.png', 'images/audit-index.json'];
+    const run = (env) => invoke('/bad', ['--viewports', 'desktop'], 2, env);
+    await invoke('/', ['--viewports', 'desktop'], 0);
+    const earlier = contents(review, saved);
+    const failed = await run(stopMoves('in-progress.audit\\.json$'));
+    assert.match(failed.error, /write access to the output directory/);
+    assert.deepEqual(contents(review, saved), earlier);
+    assert.deepEqual(readdirSync(review).sort(), ['audit.html', 'audit.json', 'images']);
+    // If the earlier files cannot go back either, their only copy has to stay.
+    const stuck = await run(stopMoves('in-progress.(audit\\.json|old-.+)$'));
+    const work = path.join(review, '.audit-in-progress');
+    assert.ok(stuck.error.includes(work), stuck.error);
+    const kept = readdirSync(work).filter((name) => name.startsWith('old-'));
+    assert.deepEqual(contents(work, kept).sort(), earlier.sort());
+    // The next audit does not touch them and says what they are.
+    assert.match((await run()).error, /"old-" are earlier results/);
+    assert.deepEqual(contents(work, kept).sort(), earlier);
+  });
   part('ready', async ({ invoke }) => {
     const { PNG } = createRequire(realpathSync(cli))('pngjs');
     const lateImage = await invoke('/lazy', ['--viewports', 'mobile'], 0);

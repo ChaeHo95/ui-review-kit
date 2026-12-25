@@ -102,6 +102,7 @@ export async function executeScenario(
     let message = '';
     let roleError = 'Check the state file, target page and ordered steps.';
     let failure: ScenarioStepError['failure'] | undefined;
+    let reviewed = false;
     const statusMismatches: StatusMismatch[] = [];
     const reviewCode = await execute(
       [
@@ -165,6 +166,7 @@ export async function executeScenario(
                 ];
               }
             }
+            reviewed = true;
             return report;
           } catch (error) {
             if (error instanceof ScenarioStepError) failure = error.failure;
@@ -177,6 +179,8 @@ export async function executeScenario(
     );
     // An unexpected status fails the role even when both builds look the same.
     const code = reviewCode === 0 && statusMismatches.length > 0 ? 1 : reviewCode;
+    // After the review only the files are left to write, so the error is about them.
+    if (code === 2 && reviewed) roleError = JSON.parse(message).error.message;
     results.push({
       role: role.name,
       ...(code === 2 && failure

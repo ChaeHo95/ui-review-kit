@@ -68,6 +68,6 @@ An audit that stops with `Another audit is using this output directory` found th
 
 ## Get help
 
-To report a wrong result, [open an issue](https://github.com/chaeho95/ui-review-kit/issues/new) with the output of `urk --version`, your operating system and the smallest page that shows it. Leave tokens and private screenshots out. The [development guide](development.md) explains how to run the demo and the tests. The code is under the [MIT license](https://github.com/chaeho95/ui-review-kit/blob/main/LICENSE).
+To report a wrong result, [open an issue](https://github.com/chaeho95/ui-review-kit/issues/new) with the output of `urk --version`, your operating system and the smallest page that shows it. Leave tokens and private screenshots out. For a security problem, use the [private form](https://github.com/chaeho95/ui-review-kit/security/policy) instead. The [development guide](development.md) explains how to run the demo and the tests. The code is under the [MIT license](https://github.com/chaeho95/ui-review-kit/blob/main/LICENSE).
 
 [Previous: Private data](privacy.md) | [All guides](README.md) | [Next: Upgrade notes](upgrading.md)

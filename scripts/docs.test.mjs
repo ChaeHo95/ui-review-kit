@@ -9,6 +9,7 @@ const { version } = JSON.parse(read('packages/cli/package.json'));
 const files = [
   'README.md',
   'SKILL.md',
+  '.github/SECURITY.md',
   ...readdirSync('docs')
     .filter((name) => name.endsWith('.md'))
     .map((name) => 'docs/' + name),
@@ -156,6 +157,12 @@ test('the reference pages list every option, config key and error code', () => {
 test('the hint of a damaged plan names the page with the plan format', () => {
   const page = read('packages/cli/src/scenario-plan.ts').match(/docs\/[a-z-]+\.md/)[0];
   assert.ok(read(page).includes('"roles": ['), page);
+});
+
+test('a security problem has a private way to the maintainer', () => {
+  assert.ok(read('.github/SECURITY.md').includes(`](${project}/security/advisories/new)`));
+  for (const file of ['README.md', 'docs/troubleshooting.md'])
+    assert.ok(read(file).includes(`](${project}/security/policy)`), file);
 });
 
 // An agent that reads only the bundled guide must not have to guess a flag or a field name.

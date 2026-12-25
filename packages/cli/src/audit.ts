@@ -1,6 +1,6 @@
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import path from 'node:path';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
   closeContext,
@@ -20,6 +20,7 @@ import {
 } from '@ui-review-kit/core';
 import type { AxeBuilder } from '@axe-core/playwright';
 import type { CliIo } from './index.js';
+import { discard } from './busy-files.js';
 import { readConfigColorScheme } from './config.js';
 import { parseHeaderEntry } from './cli-args/validators.js';
 import { assertOutputs } from './output-folder.js';
@@ -202,7 +203,7 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
     keep = error instanceof RestoreError;
     throw error;
   } finally {
-    if (!keep) rmSync(stage, { recursive: true, force: true });
+    if (!keep) discard(stage);
   }
 }
 async function collectAudit(

@@ -6,13 +6,13 @@ import {
   lstatSync,
   openSync,
   renameSync,
-  rmSync,
   readFileSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import type { InspectReport, ReviewReport } from '@ui-review-kit/core';
+import { busyDeadline, discard, retryBusy } from './busy-files.js';
 import { lockFolder, removeLeftovers, REPORT_FILES } from './output-folder.js';
 import { linkLargeImages, reportHtmlParts, reportJsonParts } from './render-html.js';
 import { finishBeforeStop } from './stop-signals.js';
@@ -124,6 +124,8 @@ export class RestoreError extends AggregateError {}
 export function swapFiles(work: string, files: Map<string, string>, targets: Iterable<string>) {
   const backups = new Map<string, string>();
   const installed: string[] = [];
+  let deadline = busyDeadline();
+  const move = (from: string, to: string) => retryBusy(() => renameSync(from, to), deadline);
   try {
     for (const file of targets) {
       const info = lstatSync(file, { throwIfNoEntry: false });
@@ -135,17 +137,18 @@ export function swapFiles(work: string, files: Map<string, string>, targets: Ite
       // The number keeps names apart. The end of a long name is enough to recognize the file.
       const name = `old-${backups.size}-${path.basename(file).slice(-200)}`;
       const backup = path.join(work, name);
-      renameSync(file, backup);
+      move(file, backup);
       backups.set(file, backup);
     }
     for (const [file, temp] of files) {
-      renameSync(temp, file);
+      move(temp, file);
       installed.push(file);
     }
   } catch (error) {
+    deadline = busyDeadline();
     try {
-      for (const file of installed) unlinkSync(file);
-      for (const [file, backup] of backups) renameSync(backup, file);
+      for (const file of installed) retryBusy(() => unlinkSync(file), deadline);
+      for (const [file, backup] of backups) move(backup, file);
     } catch (restoreError) {
       throw new RestoreError(
         [error, restoreError],
@@ -179,7 +182,7 @@ function replaceEvidence(imagesDir: string, indexName: string, suffixes: string[
     throw error;
   } finally {
     release?.();
-    if (!keep) rmSync(work, { recursive: true, force: true });
+    if (!keep) discard(work);
   }
 }
 

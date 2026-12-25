@@ -158,20 +158,24 @@ The [shared report server](#share-a-read-only-report) has two tools, `get_review
 
 ### Approval prompts
 
-These clients ran against version 0.12.0 on macOS on 2026-12-25. The five check tools are all tools except `get_visual_diff` and `compare_history`.
+These clients ran on macOS on 2026-12-25, Antigravity CLI against version 0.12.1 and the others against 0.12.0. The five check tools are all tools except `get_visual_diff` and `compare_history`.
 
 | Client                                                                                | Asked before                                                                              | Ran without asking                   |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------ |
 | Codex CLI 0.180.0, `approval_policy = "on-request"`                                   | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
 | Codex inside ChatGPT for macOS 26.1218.51550, same policy                             | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
 | Claude Code 2.1.357, permission mode `default`                                        | `inspect_url`, `compare_git_ref`, `run_scenario`, `get_visual_diff` and `compare_history` | None                                 |
+| Antigravity CLI 1.6.4, auto mode                                                      | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
+| Antigravity CLI 1.6.4, default mode                                                   | `compare_git_ref`, `run_scenario`, `get_visual_diff` and `compare_history`                | None                                 |
 | Codex CLI 0.180.0, `approval_policy = "never"`, `sandbox_mode = "danger-full-access"` | None                                                                                      | `compare_git_ref`, `run_scenario`    |
 
 The last row shows that a hint does not stop a client that never asks. It starts `serveCmd` or the steps of a plan at once, so check the approval setting of your client before you give an agent these tools.
 
 The request in Codex holds every argument, so you can read `serveCmd` before you accept. For `run_scenario` it holds only the path of the plan. Open the file to see the steps. Codex can remember an approval for the session or for good. Approve `compare_git_ref` one call at a time, because the next call can hold another command.
 
-If you refuse, the agent gets an error such as `user rejected MCP tool call`, and the check stays unverified.
+The question in Antigravity CLI names only the server and the tool. Press `ctrl+o` to read `serveCmd` and the other arguments before you answer.
+
+If you refuse, the agent gets an error such as `user rejected MCP tool call`, and the check stays unverified. Antigravity CLI ends the turn and waits for your next message.
 
 ### Verify a noninteractive run
 

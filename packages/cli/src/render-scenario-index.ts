@@ -1,26 +1,50 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isCountedConsoleError, type ConsoleIssue } from '@ui-review-kit/core';
 import { escapeHtml } from './escape-html.js';
+import type { AgentCheckEvidence } from './json-output.js';
+import { counted } from './render-audit.js';
 import type { ScenarioResult } from './scenario.js';
 
 // Marks a page of this tool, so a run never replaces another index.html in the same folder.
 const GENERATOR = '<meta name="generator" content="ui-review-kit scenario">';
 const LABELS = ['Passed', 'Failed', 'Not verified'] as const;
 
-function countWarnings(review: unknown): number {
-  if (typeof review !== 'object' || review === null || !('checks' in review)) return 0;
-  const { checks } = review;
-  if (!Array.isArray(checks)) return 0;
-  return checks.reduce(
-    (total: number, check: { captureWarnings?: unknown }) =>
-      total + (Array.isArray(check?.captureWarnings) ? check.captureWarnings.length : 0),
-    0,
-  );
+function readChecks(review: unknown): Partial<AgentCheckEvidence>[] {
+  if (typeof review !== 'object' || review === null || !('checks' in review)) return [];
+  return Array.isArray(review.checks) ? review.checks : [];
+}
+
+/** Says what a check found, with counts only. The report has the messages and the pictures. */
+function describeFindings(check: Partial<AgentCheckEvidence>): string[] {
+  const { visual, layout, console: messages = [], network } = check;
+  const overflow = layout?.horizontalOverflow?.offendingSelectors.length ?? 0;
+  const layoutIssues = overflow + (layout?.brokenImages.length ?? 0);
+  const errors = messages.filter((entry) => isCountedConsoleError(entry as ConsoleIssue)).length;
+  const regressions = network?.regressions.length ?? 0;
+  const found = [
+    ...(visual?.changed
+      ? [
+          `${visual.diffPixels.toLocaleString('en-US')} pixels differ (${(visual.diffRatio * 100).toFixed(2)}%)`,
+        ]
+      : []),
+    ...(layoutIssues ? [counted(layoutIssues, 'layout issue')] : []),
+    ...(errors ? [counted(errors, 'console error')] : []),
+    ...(regressions ? [counted(regressions, 'network regression')] : []),
+  ];
+  return found.length ? [`${check.route}, ${check.viewport}: ${found.join(', ')}`] : [];
+}
+
+function renderList(title: string, lines: string[]): string {
+  if (lines.length === 0) return '';
+  const items = lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+  return `<h3>${title} (${lines.length})</h3><ul>${items}</ul>`;
 }
 
 function renderRole(result: ScenarioResult): string {
   const { role, exitCode, failure, statusMismatches = [], error } = result;
-  const warnings = countWarnings(result.review);
+  const checks = readChecks(result.review);
+  const warnings = checks.reduce((total, check) => total + (check.captureWarnings?.length ?? 0), 0);
   const lines = [
     ...(error ? [error] : []),
     ...(failure
@@ -48,11 +72,10 @@ function renderRole(result: ScenarioResult): string {
       ? '<p>This run saved no report for the role.</p>'
       : `<p><a href="./${encodeURIComponent(role)}/report.html">Open the ${escapeHtml(role)} report</a></p>`;
   return `<section><h2>${escapeHtml(role)}</h2><p class="s${exitCode}"><strong>${LABELS[exitCode]}</strong> (exit code ${exitCode})</p>
-${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}${
-    mismatches.length
-      ? `<h3>Unexpected HTTP status (${mismatches.length})</h3><ul>${mismatches.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
-      : ''
-  }${link}</section>`;
+${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}${renderList(
+    'Failed checks',
+    exitCode === 1 ? checks.flatMap(describeFindings) : [],
+  )}${renderList('Unexpected HTTP status', mismatches)}${link}</section>`;
 }
 
 export function renderScenarioIndex(results: ScenarioResult[]): string {

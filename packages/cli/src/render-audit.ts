@@ -14,7 +14,7 @@ function rules(items: AuditReport['checks'][number]['accessibility']['violations
     .join('');
 }
 
-function counted(count: number, name: string) {
+export function counted(count: number, name: string) {
   return `${count} ${name}${count === 1 ? '' : 's'}`;
 }
 

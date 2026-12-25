@@ -28,7 +28,17 @@ async function writeClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ value, label }: { value: string; label: string }) {
+/** A list repeats the button. With `listed`, each name also holds the start of what it copies. */
+export function CopyButton({
+  value,
+  label,
+  listed = false,
+}: {
+  value: string;
+  label: string;
+  listed?: boolean;
+}) {
+  const name = `Copy ${label}${listed ? ` ${value.slice(0, 80)}` : ''}`;
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -47,8 +57,8 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     <button
       type="button"
       className={`copy-button ${state === 'copied' ? 'copy-button--done' : ''}`}
-      aria-label={`Copy ${label}`}
-      title={`Copy ${label}`}
+      aria-label={name}
+      title={name}
       onClick={handleClick}
     >
       {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}

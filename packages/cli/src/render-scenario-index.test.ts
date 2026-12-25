@@ -45,6 +45,42 @@ describe('renderScenarioIndex', () => {
     expect(html).toContain('2 capture warnings. Read them in the report.');
   });
 
+  it('says why a role failed', () => {
+    const visual = { changed: true, diffPixels: 25433, diffRatio: 0.0835 };
+    const page = renderScenarioIndex([
+      {
+        role: 'admin',
+        exitCode: 1,
+        review: {
+          checks: [
+            {
+              route: '/<b>w',
+              viewport: 'mobile',
+              visual,
+              layout: {
+                horizontalOverflow: { offendingSelectors: ['dialog'] },
+                brokenImages: ['a'],
+              },
+              console: [
+                { source: 'console', level: 'error', message: 'secret message' },
+                { source: 'console', level: 'warning', message: 'w' },
+              ],
+              network: { regressions: [{ pathname: '/api' }] },
+            },
+            { route: '/same', viewport: 'mobile', visual: { ...visual, changed: false } },
+          ],
+        },
+      },
+    ]);
+    expect(page).toContain('<h3>Failed checks (1)</h3>');
+    expect(page).toContain(
+      '/&#60;b&#62;w, mobile: 25,433 pixels differ (8.35%), 2 layout issues, 1 console error, 1 network regression',
+    );
+    expect(page).not.toContain('/same');
+    expect(page).not.toContain('secret message');
+    expect(html).not.toContain('Failed checks');
+  });
+
   it('escapes dynamic text and loads nothing', () => {
     expect(html).toContain('/&#60;b&#62;x');
     expect(html).toContain('HTTP 200, expected 403');

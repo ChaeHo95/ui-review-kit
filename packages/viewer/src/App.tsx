@@ -569,12 +569,12 @@ export function App({ report }: { report?: ViewerReport }) {
                   </button>
                   <h2 title={activeResult.route}>{activeResult.route}</h2>
                   <span className="viewport-tag">
-                    {activeResult.viewport}
-                    {activeViewportPreset &&
-                    activeResult.viewport !==
-                      `${activeViewportPreset.width}x${activeViewportPreset.height}`
-                      ? ` ${activeViewportPreset.width}x${activeViewportPreset.height}`
-                      : ''}
+                    {activeResult.viewport +
+                      (activeViewportPreset &&
+                      activeResult.viewport !==
+                        `${activeViewportPreset.width}x${activeViewportPreset.height}`
+                        ? ` ${activeViewportPreset.width}x${activeViewportPreset.height}`
+                        : '')}
                   </span>
                   <span className={`status-badge status-badge--${activeEntry.status}`}>
                     {activeEntry.status.toUpperCase()}
@@ -583,7 +583,10 @@ export function App({ report }: { report?: ViewerReport }) {
                     <span className="status-badge status-badge--fail">{activeMismatch}</span>
                   )}
                   <span className="topbar-spacer" />
-                  <span className="check-position">
+                  <span className="spoken">
+                    {`Check ${activePosition + 1} of ${visibleItems.length}`}
+                  </span>
+                  <span className="check-position" aria-hidden="true">
                     {activePosition + 1} / {visibleItems.length}
                   </span>
                   <StepButton

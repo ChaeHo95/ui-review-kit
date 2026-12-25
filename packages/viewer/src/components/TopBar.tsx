@@ -37,6 +37,12 @@ export function TopBar({
 }: TopBarProps) {
   const { summary } = report;
   const viewportNames = report.viewports.map((preset) => preset.name).join(', ');
+  const { routes, viewports, colorScheme } = report;
+  const scope =
+    `${routes.length} ${routes.length === 1 ? 'route' : 'routes'} x ` +
+    `${viewports.length} ${viewports.length === 1 ? 'viewport' : 'viewports'}` +
+    (viewportNames ? ` (${viewportNames})` : '') +
+    (colorScheme ? `, ${colorScheme} color scheme` : '');
 
   const metrics: Array<{
     label: string;
@@ -94,12 +100,10 @@ export function TopBar({
         <span className={`status-badge status-badge--${status}`}>{status.toUpperCase()}</span>
         {statusMismatches > 0 && (
           <span className="status-badge status-badge--fail">
-            {statusMismatches} status {statusMismatches === 1 ? 'mismatch' : 'mismatches'}
+            {`${statusMismatches} status ${statusMismatches === 1 ? 'mismatch' : 'mismatches'}`}
           </span>
         )}
-        <span className="policy-result">
-          {policyLabel} ({policy})
-        </span>
+        <span className="policy-result">{`${policyLabel} (${policy})`}</span>
         <span className="topbar-spacer" />
         <button
           type="button"
@@ -135,10 +139,7 @@ export function TopBar({
         </span>
         <span className="meta-pair" title={viewportNames}>
           <span className="meta-label">Scope</span>
-          {report.routes.length} {report.routes.length === 1 ? 'route' : 'routes'} x{' '}
-          {report.viewports.length} {report.viewports.length === 1 ? 'viewport' : 'viewports'}
-          {viewportNames ? ` (${viewportNames})` : ''}
-          {report.colorScheme && `, ${report.colorScheme} color scheme`}
+          {scope}
         </span>
         <span className="meta-pair generated-at">
           <span className="meta-label">Generated</span>

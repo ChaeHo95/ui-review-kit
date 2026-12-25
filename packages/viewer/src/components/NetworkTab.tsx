@@ -23,7 +23,7 @@ function PathCell({ path }: { path: string }) {
     <td>
       <span className="path-cell">
         <code className="path-code">{path}</code>
-        <CopyButton value={path} label="path" />
+        <CopyButton value={path} label="path" listed />
       </span>
     </td>
   );
@@ -44,8 +44,8 @@ export function NetworkDiffTables({
   networkDiff: RouteDiffResult['networkDiff'];
   compact?: boolean;
 }) {
-  // The compact tables sit below a heading of the Issues tab.
-  const Heading = compact ? 'h4' : 'h3';
+  // The compact tables sit below an h4 of the Issues tab.
+  const Heading = compact ? 'h5' : 'h3';
   const { responseKeysChanged, added, removed } = networkDiff;
   // Regressions first so the rows that need action are at the top of the table.
   const statusChanged = [...networkDiff.statusChanged].sort(
@@ -126,12 +126,16 @@ export function NetworkDiffTables({
                       <div className="key-chip-group">
                         {item.addedKeys.map((key) => (
                           <span key={`add:${key}`} className="key-chip key-chip--added">
-                            + {key}
+                            <span aria-hidden="true">+ </span>
+                            <span className="spoken">added </span>
+                            {key}
                           </span>
                         ))}
                         {item.removedKeys.map((key) => (
                           <span key={`rem:${key}`} className="key-chip key-chip--removed">
-                            - {key}
+                            <span aria-hidden="true">- </span>
+                            <span className="spoken">removed </span>
+                            {key}
                           </span>
                         ))}
                       </div>

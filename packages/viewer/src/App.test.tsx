@@ -213,6 +213,116 @@ describe('@ui-review-kit/viewer App', () => {
     expect(scope()).toContain('dark color scheme');
   });
 
+  /** The text of an element without the parts that assistive technology does not get. */
+  function spokenText(element: Element | null | undefined): string {
+    const copy = element?.cloneNode(true) as Element | undefined;
+    copy?.querySelectorAll('[aria-hidden="true"]').forEach((part) => part.remove());
+    return copy?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  it('gives a screen reader words where the page shows a symbol', () => {
+    render(SAMPLE_REPORT);
+    expect(spokenText(container.querySelector('.detail-title-row'))).toContain('Check 1 of 2');
+    click(routeItems()[1]);
+    expect(spokenText(container.querySelector('.detail-title-row'))).toContain('Check 2 of 2');
+    click(tabByLabel('Network'));
+    expect(spokenText(container.querySelector('.key-chip--added'))).toBe('added error');
+    expect(spokenText(container.querySelector('.key-chip--removed'))).toBe('removed currency');
+  });
+
+  /** Sentences in several text nodes. VoiceOver stops at each node, so it reads them in pieces. */
+  function splitSentences(): string[] {
+    // These elements are read by their name, which joins the pieces.
+    const named = 'button, h1, h2, h3, h4, h5, summary, [role="img"], [aria-hidden="true"]';
+    return [...container.querySelectorAll('*')]
+      .filter((element) => {
+        if (element.closest(named)) return false;
+        let pieces = 0;
+        return [...element.childNodes].some((node) => {
+          if (node.nodeType !== Node.TEXT_NODE) pieces = 0;
+          else if (node.textContent?.trim()) pieces += 1;
+          return pieces > 1;
+        });
+      })
+      .map((element) => element.textContent ?? '');
+  }
+
+  it('keeps each sentence in one piece for a screen reader', () => {
+    const screenshots = {
+      ...pricingResult.screenshots,
+      baseWidth: 375,
+      baseHeight: 901,
+      headWidth: 532,
+      headHeight: 812,
+      width: 532,
+      height: 901,
+      ignoredPixels: 1200,
+      overlapDiffPixels: 220_536,
+      overlapDiffRatio: 0.7243,
+      paddingDiffPixels: 160_859,
+      colorChanges: [{ base: '#ffffff', head: '#f1f5f9', pixels: 128_352 }],
+      verticalShift: {
+        fromY: 120,
+        deltaY: 40,
+        comparedRows: 780,
+        alignedDiffPixels: 312,
+        alignedDiffRatio: 0.0003,
+      },
+    };
+    render({
+      ...SAMPLE_REPORT,
+      colorScheme: 'dark',
+      results: [
+        {
+          ...pricingResult,
+          screenshots,
+          captureWarnings: ['One warning.'],
+          documentStatus: { expected: 403, base: 403, head: 200 },
+        },
+      ],
+    });
+    for (const mode of ['Slider', 'Side by side', 'Overlay', 'Blink', 'Onion']) {
+      click(buttonByText(mode));
+      expect(splitSentences(), mode).toEqual([]);
+    }
+    for (const tab of ['Issues', 'Layout', 'Console', 'Network']) {
+      click(tabByLabel(tab));
+      expect(splitSentences(), tab).toEqual([]);
+    }
+  });
+
+  it('puts the tables of the Issues tab one heading level below their group', () => {
+    render(SAMPLE_REPORT);
+    click(routeItems()[1]);
+    click(tabByLabel('Issues'));
+    const group = [...container.querySelectorAll('.issue-group')].find((item) =>
+      item.textContent?.startsWith('Network regressions'),
+    );
+    expect([...(group?.querySelectorAll('h3, h4, h5') ?? [])].map((item) => item.tagName)).toEqual([
+      'H4',
+      'H5',
+    ]);
+  });
+
+  it('names what each copy button of a list copies', () => {
+    render(SAMPLE_REPORT);
+    click(routeItems()[1]);
+    for (const [tab, name] of [
+      ['Layout', 'Copy selector div.pricing-wide-banner'],
+      ['Network', 'Copy path /api/plans'],
+    ] as const) {
+      click(tabByLabel(tab));
+      expect(container.querySelector(`button[aria-label="${name}"]`)).not.toBeNull();
+    }
+    click(tabByLabel('Console'));
+    const names = [...container.querySelectorAll('.issue-card .copy-button')].map(
+      (button) => button.getAttribute('aria-label') ?? '',
+    );
+    expect(names.length).toBeGreaterThan(1);
+    expect(new Set(names).size).toBe(names.length);
+    expect(Math.max(...names.map((name) => name.length))).toBeLessThanOrEqual(101);
+  });
+
   it('tells a screen reader what changed away from the focus', () => {
     vi.useFakeTimers();
     try {
@@ -606,13 +716,13 @@ describe('@ui-review-kit/viewer App', () => {
     // Region navigation cycles through regions and marks the active one.
     expect(container.textContent).toContain('2 regions');
     click(buttonByLabel('Next changed region'));
-    expect(container.textContent).toContain('Region 1/2');
+    expect(container.textContent).toContain('Region 1 of 2');
     pressKey(']');
-    expect(container.textContent).toContain('Region 2/2');
+    expect(container.textContent).toContain('Region 2 of 2');
     expect(container.querySelectorAll('.region-box--active')).toHaveLength(2);
     expect(container.querySelector('.minimap-mark--active')).not.toBeNull();
     pressKey('[');
-    expect(container.textContent).toContain('Region 1/2');
+    expect(container.textContent).toContain('Region 1 of 2');
   });
 
   it('supports slider presets and pixel-level keyboard steps, plus dimension and overflow summaries', () => {
@@ -643,7 +753,7 @@ describe('@ui-review-kit/viewer App', () => {
 
     expect(container.textContent).toContain('Overflow: +160px');
     expect(container.textContent).toContain('1440px viewport');
-    expect(container.textContent).toContain('Size: 1440x900 -> 1600x820');
+    expect(container.textContent).toContain('Size: 1440x900 to 1600x820');
     expect(container.textContent).toContain('Overlap diff: 2.12% (25,000 px)');
     expect(container.textContent).toContain('Padding share: 75.0% (75,000 px)');
 
@@ -835,7 +945,7 @@ describe('@ui-review-kit/viewer App', () => {
     click(routeItems()[1]);
     // A label on an element without a role is not exposed reliably.
     expect(container.querySelector('.dimension-summary-bar')?.getAttribute('role')).toBe('group');
-    expect(container.textContent).toContain('Size: 375x901 -> 532x812');
+    expect(container.textContent).toContain('Size: 375x901 to 532x812');
     expect(container.textContent).toContain('Padding share: 0.0% (0 px)');
     expect(container.textContent).not.toContain('Overlap diff');
     expect(container.textContent).not.toContain('NaN');
@@ -864,7 +974,7 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.textContent).toContain(
       'Content from y=120px moved down by 40px. Re-aligned, only 0.03% of those 780 rows differ (312 px).',
     );
-    expect(container.textContent).toContain('Capture is incomplete.');
+    expect(container.querySelector('.notice--warn strong')?.textContent).toBe('Capture warning');
     expect(container.querySelector('.route-item .route-partial')?.getAttribute('title')).toContain(
       'Inner scroll container',
     );
@@ -901,15 +1011,15 @@ describe('@ui-review-kit/viewer App', () => {
     expect(container.querySelector('.overflow-meter')?.getAttribute('aria-label')).toBe(
       '165px past the 375px viewport',
     );
-    click(container.querySelector('button[aria-label="Copy selector"]'));
+    click(container.querySelector('button[aria-label^="Copy selector"]'));
     await act(async () => {
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenLastCalledWith('div.pricing-wide-banner');
-    expect(container.querySelector('button[aria-label="Copy selector"]')?.textContent).toBe(
+    expect(container.querySelector('button[aria-label^="Copy selector"]')?.textContent).toBe(
       'Copied',
     );
-    click(container.querySelector('button[aria-label="Copy image URL"]'));
+    click(container.querySelector('button[aria-label^="Copy image URL"]'));
     await act(async () => {
       await Promise.resolve();
     });
@@ -1005,9 +1115,11 @@ describe('@ui-review-kit/viewer App', () => {
     );
     expect(rows[0]?.textContent).toContain('200\u2192500');
     expect(rows[1]?.classList.contains('diff-row--regression')).toBe(false);
-    expect(container.querySelector('.key-chip--added')?.textContent).toBe('+ error');
-    expect(container.querySelector('.key-chip--removed')?.textContent).toBe('- currency');
-    expect(container.querySelectorAll('button[aria-label="Copy path"]').length).toBeGreaterThan(3);
+    expect(container.querySelector('.key-chip--added')?.textContent).toBe('+ added error');
+    expect(container.querySelector('.key-chip--removed')?.textContent).toBe('- removed currency');
+    expect(container.querySelectorAll('button[aria-label^="Copy path /"]').length).toBeGreaterThan(
+      3,
+    );
   });
 
   it('renders clean empty states on routes without layout, console, or network issues', () => {

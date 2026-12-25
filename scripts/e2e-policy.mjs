@@ -6,10 +6,11 @@ import { once } from 'node:events';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deleteFolder } from './delete-folder.mjs';
 
 test('checks a project policy against a live page and a static JSX import', async (t) => {
   const cwd = mkdtempSync(path.resolve('node_modules/policy-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  t.after(() => deleteFolder(cwd));
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync(
     'git',

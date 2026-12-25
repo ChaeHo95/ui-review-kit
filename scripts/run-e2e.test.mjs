@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { deleteFolder } from './delete-folder.mjs';
 import { E2E_SCRIPTS, parseConcurrency, runE2e } from './run-e2e.mjs';
 
 function fixture(t, files) {
@@ -69,4 +72,13 @@ test('runs scripts at the same time in separate temporary folders', async (t) =>
   const dirs = ['a', 'b'].map((name) => readFileSync(path.join(cwd, `${name}.txt`), 'utf8'));
   assert.notEqual(dirs[0], dirs[1]);
   for (const dir of dirs) assert.equal(existsSync(dir), false);
+});
+
+test('deletes a folder that a program still uses', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'run-e2e-'));
+  const script = "console.log('ready'); setTimeout(() => {}, 500)";
+  const program = spawn(process.execPath, ['-e', script], { cwd: folder });
+  await once(program.stdout, 'data');
+  await deleteFolder(folder);
+  assert.equal(existsSync(folder), false);
 });

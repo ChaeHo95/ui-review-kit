@@ -2,19 +2,13 @@
 // package to check a published version. The default is the local build.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deleteFolder } from './delete-folder.mjs';
 
 const installed = realpathSync(
   process.argv[2] ?? fileURLToPath(new URL('../packages/cli', import.meta.url)),
@@ -143,5 +137,5 @@ try {
     server.closeAllConnections();
   }
   await client.close();
-  rmSync(cwd, { recursive: true, force: true });
+  await deleteFolder(cwd);
 }

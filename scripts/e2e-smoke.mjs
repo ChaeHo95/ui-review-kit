@@ -1,4 +1,5 @@
 import { checkAgentRecheck, checkRoleViews, checkGitReview } from './check-review-fixtures.mjs';
+import { deleteFolder } from './delete-folder.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -135,9 +136,9 @@ function runCli(args, { cwd = repoRoot, env = process.env } = {}) {
 const concurrency = availableParallelism() >= 8 ? 5 : 2;
 
 test('runs the built CLI and its MCP server on the demo app', { concurrency }, async (t) => {
-  t.after(() => {
+  t.after(async () => {
     for (const server of demoServers) server.kill('SIGTERM');
-    rmSync(tempDir, { recursive: true, force: true });
+    await deleteFolder(tempDir);
   });
   const [baseUrl, headUrl] = await Promise.all([startDemoServer('base'), startDemoServer('head')]);
 

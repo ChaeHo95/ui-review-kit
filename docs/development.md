@@ -57,7 +57,7 @@ The Pages workflow publishes the pages from `main` when the viewer, the core pac
 
 ## Keep the supported Node.js versions
 
-The published CLI supports Node.js 20 and later, while this repository uses 22. Both packages install the types of Node.js 20, so `pnpm run check` fails when the code calls an API that only a later version has.
+The published CLI supports Node.js 20 and later, while this repository uses 22. Both packages install the types of Node.js 20, so `pnpm run check` fails when the code calls an API that only a later version has. The CI job `node-versions` builds with 22 and then runs the end-to-end scripts on 20, 24 and 26. To repeat that on your computer, build first, switch the version and run `node scripts/run-e2e.mjs`.
 
 ## Check rendering changes
 

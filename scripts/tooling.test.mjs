@@ -153,6 +153,22 @@ test('ESLint ignores generated output and nothing else', async () => {
   assert.equal(JSON.parse(read('package.json')).scripts.lint, 'eslint . --max-warnings=0');
 });
 
+test('CI runs the CLI on the oldest Node.js version that the package supports', () => {
+  const major = (range) => Number(/\d+/.exec(range)[0]);
+  const oldest = major(JSON.parse(read('packages/cli/package.json')).engines.node);
+  const matrix = /^ {8}node: \[([\d, ]+)\]$/m.exec(read('.github/workflows/ci.yml'));
+  assert.ok(matrix, 'The CI workflow names no Node.js versions');
+  const tested = matrix[1].split(',').map(Number);
+  assert.equal(tested[0], oldest);
+  // The job of the repository itself covers the version in .nvmrc.
+  assert.ok(!tested.includes(major(read('.nvmrc'))));
+  for (const name of ['core', 'cli']) {
+    const { devDependencies } = JSON.parse(read(`packages/${name}/package.json`));
+    assert.equal(major(devDependencies['@types/node']), oldest, name);
+  }
+  assert.match(read('packages/cli/src/doctor.ts'), new RegExp(`MIN_NODE_MAJOR = ${oldest};`));
+});
+
 test('lint-staged lints and formats code and formats the other text files', () => {
   assert.deepEqual(JSON.parse(read('package.json'))['lint-staged'], {
     '*.{js,mjs,cjs,ts,tsx}': ['eslint --max-warnings=0', 'prettier --write'],

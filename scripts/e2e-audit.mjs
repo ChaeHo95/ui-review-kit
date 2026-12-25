@@ -123,11 +123,11 @@ test(name, { concurrency }, async (t) => {
   const setup = (t) => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    const invoke = async (route, flags, code) => {
+    const invoke = async (route, flags, code, env = {}) => {
       const response = await promisify(execFile)(
         process.execPath,
         [cli, 'audit', origin + route, '--out', 'review', '--json', ...flags],
-        { cwd, timeout: 45000 },
+        { cwd, timeout: 45000, env: { ...process.env, ...env } },
       ).catch((e) => e);
       assert.equal(response.code ?? 0, code, response.stderr);
       assert.doesNotMatch(response.stdout + response.stderr, /private-fixture|data:image|base64/);
@@ -329,18 +329,20 @@ test(name, { concurrency }, async (t) => {
   });
   part('state-file', async ({ cwd, invoke }) => {
     // A damaged sign-in state stops the audit before a browser starts and says what is wrong.
+    // No browser is installed here, so a check that came later would report that instead.
+    const noBrowser = { PLAYWRIGHT_BROWSERS_PATH: path.join(cwd, 'no-browsers') };
+    assert.match((await invoke('/', [], 2, noBrowser)).error, /playwright.* install/i);
     for (const [content, problem] of [
       ['', /is empty/],
       ['{"cookies":[{"name":"sid","value":"private-fixture"', /not valid JSON/],
       ['{"cookies":"private-fixture"}', /"cookies" and "origins"/],
     ]) {
       writeFileSync(path.join(cwd, 'private-fixture.json'), content);
-      const started = Date.now();
-      const failed = await invoke('/', ['--storage-state', 'private-fixture.json'], 2);
+      const flags = ['--storage-state', 'private-fixture.json'];
+      const failed = await invoke('/', flags, 2, noBrowser);
       assert.equal(failed.exitCode, 2);
       assert.match(failed.error, problem);
       assert.match(failed.error, /Save the signed-in state again/);
-      assert.ok(Date.now() - started < 5000);
     }
   });
   part('expired-cookie', async ({ cwd, invoke }) => {

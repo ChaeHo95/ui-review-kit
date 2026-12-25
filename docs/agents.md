@@ -156,6 +156,23 @@ The five check tools open the target pages and write a report and images to the 
 
 The [shared report server](#share-a-read-only-report) has two tools, `get_review_summary` and its own `get_visual_diff`. Both read the saved report and declare the same four read-only hints.
 
+### Approval prompts
+
+These clients ran against version 0.12.0 on macOS on 2026-12-25. The five check tools are all tools except `get_visual_diff` and `compare_history`.
+
+| Client                                                                                | Asked before                                                                              | Ran without asking                   |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------ |
+| Codex CLI 0.180.0, `approval_policy = "on-request"`                                   | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
+| Codex inside ChatGPT for macOS 26.1218.51550, same policy                             | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
+| Claude Code 2.1.357, permission mode `default`                                        | `inspect_url`, `compare_git_ref`, `run_scenario`, `get_visual_diff` and `compare_history` | None                                 |
+| Codex CLI 0.180.0, `approval_policy = "never"`, `sandbox_mode = "danger-full-access"` | None                                                                                      | `compare_git_ref`, `run_scenario`    |
+
+The last row shows that a hint does not stop a client that never asks. It starts `serveCmd` or the steps of a plan at once, so check the approval setting of your client before you give an agent these tools.
+
+The request in Codex holds every argument, so you can read `serveCmd` before you accept. For `run_scenario` it holds only the path of the plan. Open the file to see the steps. Codex can remember an approval for the session or for good. Approve `compare_git_ref` one call at a time, because the next call can hold another command.
+
+If you refuse, the agent gets an error such as `user rejected MCP tool call`, and the check stays unverified.
+
 ### Verify a noninteractive run
 
 Start with one route and a fresh output directory. Ask the agent to use `inspect_url` and retrieve the screenshot with `get_visual_diff`. Confirm that the file exists and that the agent can describe a detail visible in the screenshot. A policy failure with exit code 1 still provides evidence.
@@ -170,7 +187,7 @@ If a client cannot ask for approval, check for canceled tool calls before you tr
 
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the seven tools below.
 
-These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url`, `run_scenario` and `compare_history` are newer and have no desktop client run yet. Other clients and operating systems are untested.
+These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url`, `run_scenario` and `compare_history` are newer. The Codex program inside the ChatGPT app ran all seven tools of version 0.12.0, without the window of the app. Other clients and operating systems are untested.
 
 | Desktop client    | Version       | How to register the server                                            |
 | ----------------- | ------------- | --------------------------------------------------------------------- |

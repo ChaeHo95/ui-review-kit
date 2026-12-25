@@ -59,6 +59,8 @@ The Pages workflow publishes the pages from `main` when the viewer, the core pac
 
 The published CLI supports Node.js 20 and later, while this repository uses 22. Both packages install the types of Node.js 20, so `pnpm run check` fails when the code calls an API that only a later version has. The CI job `node-versions` builds with 22 and then runs the end-to-end scripts on 20, 24 and 26. To repeat that on your computer, build first, switch the version and run `node scripts/run-e2e.mjs`.
 
+The CI job `windows-e2e` runs the unit tests and the end-to-end scripts on Windows. It skips the tests that need a Unix shell, signals or file permissions, among them the tests of the action.
+
 ## Check rendering changes
 
 After the build, run these checks from the repository root.

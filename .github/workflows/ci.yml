@@ -72,6 +72,25 @@ jobs:
       - run: pnpm --filter ui-review-kit test git-worktree base-packages open-report --testTimeout=20000
       - run: node --test scripts/design-evidence.test.mjs
 
+  # Windows has rules of its own for paths, signals and files that another program has open.
+  windows-e2e:
+    runs-on: windows-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: '0'
+      - run: pnpm run build
+      - run: pnpm --filter ui-review-kit exec playwright install chromium
+      - run: pnpm run test
+      - run: node scripts/run-e2e.mjs
+
   # The repository builds with the version in .nvmrc. The published CLI supports these as well.
   node-versions:
     runs-on: ubuntu-latest

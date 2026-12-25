@@ -18,7 +18,7 @@ Give the reviewer `reportHtmlPath` for a comparison or `screenshotPath` for an i
 
 ## Install the agent guide
 
-Version 0.12.2 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.2/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run this command at the root of your app.
+Version 0.12.3 includes a [guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.3/SKILL.md) and a source helper for agents. After you install the package as a development dependency, run this command at the root of your app.
 
 ```bash
 pnpm exec urk init --skill

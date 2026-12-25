@@ -13,17 +13,17 @@ Most clients read an entry like this one.
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit@0.12.2", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.12.3", "mcp"]
     }
   }
 }
 ```
 
-In Claude Code, run `claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.2 mcp`. In Codex, replace `claude` with `codex`. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
+In Claude Code, run `claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.3 mcp`. In Codex, replace `claude` with `codex`. The server reserves stdout for JSON-RPC and sends diagnostics to stderr.
 
 ### Use the version of your project
 
-Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.12.2` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.12.2`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client. For a client that reads an `mcpServers` file, `pnpm exec urk init --mcp` prints the entry with absolute paths.
+Use the project installation when possible. Run `pnpm add -D ui-review-kit@0.12.3` and install Chromium before the first check. Confirm that `pnpm exec urk --version` prints `v0.12.3`. Restart the client after an upgrade. From the project root, register one local stdio server in your chosen client. For a client that reads an `mcpServers` file, `pnpm exec urk init --mcp` prints the entry with absolute paths.
 
 ```bash
 # Antigravity CLI
@@ -95,7 +95,7 @@ Keep the JSON indexes in the images directory with the PNGs. Each index maps the
 
 Every tool except `get_visual_diff` declares an `outputSchema` and returns its JSON twice: as `structuredContent` and as the text block that earlier versions returned. The schema names the main fields and allows others, so read it as a minimum. An error result has the text block only.
 
-Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.2/SKILL.md) for the repair loop and error codes.
+Read the [agent guide](https://github.com/chaeho95/ui-review-kit/blob/v0.12.3/SKILL.md) for the repair loop and error codes.
 
 ## Tool annotations
 

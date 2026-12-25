@@ -1,6 +1,6 @@
 {
   "name": "ui-review-kit",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "description": "Compare two versions of a web app in Chromium. One offline HTML report shows changed pixels, layout issues, console errors and failed requests. CLI, GitHub action and MCP server.",
   "keywords": [
     "ui-review",

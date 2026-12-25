@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -86,12 +87,13 @@ function countWorktrees(repoDir: string): number {
   return output.split('\n').filter((line) => line.startsWith('worktree ')).length;
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
-      rmSync(dir, { recursive: true, force: true });
+      // `rmSync` fails at once on Windows while a server that was stopped still has the folder open.
+      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
     }
   }
 });

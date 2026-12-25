@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { availableParallelism, tmpdir } from 'node:os';
+import { deleteFolder } from './delete-folder.mjs';
 
 // Each part writes to its own folder and mostly waits for pages, so a few can run at once.
 const concurrency = availableParallelism() >= 8 ? 5 : 2;
@@ -122,7 +123,7 @@ test(name, { concurrency }, async (t) => {
   const origin = 'http://127.0.0.1:' + server.address().port;
   const setup = (t) => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'page-audit-'));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    t.after(() => deleteFolder(cwd));
     const invoke = async (route, flags, code, env = {}) => {
       const response = await promisify(execFile)(
         process.execPath,

@@ -1,4 +1,5 @@
 import { checkReportHttp } from './check-report-http.mjs';
+import { deleteFolder } from './delete-folder.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -90,7 +91,7 @@ test(name, { concurrency }, async (t) => {
   // Every part has its own folder, because each run writes the same plan and output names.
   const setup = (t) => {
     const cwd = mkdtempSync(path.resolve('node_modules/scenario-'));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    t.after(() => deleteFolder(cwd));
     writeFileSync(
       path.join(cwd, 'state.json'),
       JSON.stringify({

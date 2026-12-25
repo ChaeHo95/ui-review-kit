@@ -40,7 +40,8 @@ On Windows, a Next.js project always needs `--base-setup-cmd`. [Compare your wor
 ## A page looks signed out
 
 - The session in the state file has ended. Save it again.
-- The app keeps its token in `localStorage` and the check uses another port, or it keeps the token in `sessionStorage`. [Use the state](auth.md#use-the-state) describes both cases.
+- The state was saved at another address. A cookie of `localhost` does not work at `127.0.0.1`, and a token in `localStorage` works only on its own port. A warning in `captureWarnings` names both cases.
+- The app keeps its session in IndexedDB or in `sessionStorage`. [Use the state](auth.md#use-the-state) says what works for each.
 - The account has no access to this page. Compare the screenshot with the [expected screen](auth.md#confirm-the-screen).
 
 ## Every run shows a difference

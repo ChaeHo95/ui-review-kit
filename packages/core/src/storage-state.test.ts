@@ -5,6 +5,7 @@ import { afterAll, expect, it } from 'vitest';
 import {
   assertStorageState,
   expiredCookieWarning,
+  otherAddressWarning,
   readStorageState,
   runInspect,
   runReview,
@@ -63,6 +64,7 @@ const NOW = 1_800_000_000;
 // A saved file also holds a name and a value for each cookie. The check must ignore them.
 const state = (cookies: StorageStateCookie[]): ParsedStorageState => ({
   cookies: cookies.map((cookie) => ({ name: 'sid', value: 'private-fixture', ...cookie })),
+  origins: [],
 });
 const app = 'http://app.example.test/workspace';
 
@@ -114,6 +116,9 @@ it('matches a leading-dot domain on the host and its subdomains only', () => {
   expect(expiredCookieWarning(exact, ['http://app.example.test/'], NOW)).toBeUndefined();
   const secure = state([{ domain: 'example.test', path: '/', expires: NOW - 1, secure: true }]);
   expect(expiredCookieWarning(secure, ['https://example.test/'], NOW)).toBeDefined();
+  // Chromium sends a secure cookie over plain HTTP to this computer, so it counts there.
+  const local = state([{ domain: 'localhost', path: '/', expires: NOW - 1, secure: true }]);
+  expect(expiredCookieWarning(local, ['http://localhost:3000/'], NOW)).toBeDefined();
 });
 
 it('counts a cookie once when both builds match it', () => {
@@ -134,5 +139,126 @@ it('reads the cookie fields from a saved file and drops names and values', () =>
   );
   expect(readStorageState(file)).toEqual({
     cookies: [{ domain: 'a.test', path: '/', expires: 5 }],
+    origins: [],
   });
+});
+
+/** Reads a file with these cookies and stored items, as a run does. */
+function saved(cookies: object[], storage: Record<string, Record<string, string>> = {}) {
+  const file = path.join(dir, 'saved.json');
+  const origins = Object.entries(storage).map(([origin, items]) => ({
+    origin,
+    localStorage: Object.entries(items).map(([name, value]) => ({ name, value })),
+  }));
+  writeFileSync(file, JSON.stringify({ cookies, origins }));
+  return readStorageState(file);
+}
+const cookieFor = (domain: string) => ({
+  name: 'sid',
+  value: 'private-fixture',
+  domain,
+  path: '/',
+});
+const token = { access_token: 'private-fixture' };
+const dev = 'http://127.0.0.1:3000';
+const page = 'http://127.0.0.1:54321/workspace';
+
+const TOKEN_ELSEWHERE =
+  'Storage state has a sign-in token in localStorage for another port or name of this host. localStorage belongs to one address, so the page can appear signed out. Check servers at the addresses where you signed in.';
+const NOTHING_HERE =
+  'Storage state has no cookie or localStorage for this address, so the page can appear signed out. Sign in at the host that the check opens and save the state again. localhost and 127.0.0.1 are different hosts.';
+
+it('warns about a token that was saved at another port or name of the same host', () => {
+  for (const [origin, target] of [
+    [dev, page],
+    ['http://localhost:3000', page],
+    [dev, 'http://localhost:3000/'],
+    ['http://[::1]:3000', page],
+    ['https://app.test', 'https://app.test:8443/'],
+    ['http://app.test', 'https://app.test/'],
+  ] as const)
+    expect(otherAddressWarning(saved([], { [origin]: token }), target)).toBe(TOKEN_ELSEWHERE);
+  // A cookie of the host does not replace the token that the app reads.
+  expect(otherAddressWarning(saved([cookieFor('127.0.0.1')], { [dev]: token }), page)).toBe(
+    TOKEN_ELSEWHERE,
+  );
+});
+
+it('knows a token by its name, as a JWT and as a field of a stored object', () => {
+  // Built from its parts, because a secret scanner reports a whole token in the source.
+  const jwt = ['{"alg":"HS256"}', '{"sub":"private-fixture"}', 'signature']
+    .map((part) => Buffer.from(part).toString('base64url'))
+    .join('.');
+  const cookie = cookieFor('127.0.0.1');
+  const tokens: Record<string, string>[] = [
+    { accessToken: 'private-fixture' },
+    { 'sb-project-auth-token': '{"access_token": "private-fixture"}' },
+    { session: jwt },
+    { user: JSON.stringify({ name: 'Ada', token: 'private-fixture' }) },
+    {
+      'persist:root': JSON.stringify({ auth: JSON.stringify({ accessToken: 'private-fixture' }) }),
+    },
+    { '@@auth0spajs@@::app': JSON.stringify({ body: { id_token: jwt } }) },
+  ];
+  for (const items of tokens)
+    expect(otherAddressWarning(saved([cookie], { [dev]: items }), page)).toBe(TOKEN_ELSEWHERE);
+  // An app that signs in with a cookie also stores items such as these.
+  const others: Record<string, string>[] = [
+    { theme: 'dark' },
+    { 'nextauth.message': '{"event":"session","data":{"trigger":"getSession"}}' },
+    { csrfToken: 'private-fixture' },
+    { form: '{"xsrf-token":"private-fixture"}' },
+    { token_expires_at: '2026-12-25T00:00:00Z' },
+    { token: '' },
+    { user: JSON.stringify({ name: 'Ada', token: null }) },
+    { note: 'The word token in a text' },
+  ];
+  for (const items of others)
+    expect(otherAddressWarning(saved([cookie], { [dev]: items }), page)).toBeUndefined();
+});
+
+it('warns when nothing in the state belongs to the address', () => {
+  for (const [state, target] of [
+    // The start message of a dev server names localhost, and a check often opens 127.0.0.1.
+    [saved([cookieFor('localhost')]), page],
+    [saved([cookieFor('localhost')], { 'http://localhost:3000': { theme: 'dark' } }), page],
+    [saved([cookieFor('pr-1.app.test')]), 'https://pr-2.app.test/'],
+    [saved([], { 'https://app.test': token }), page],
+    // The window was closed before the sign-in, or the app keeps its session in IndexedDB.
+    [saved([]), page],
+  ] as const)
+    expect(otherAddressWarning(state, target)).toBe(NOTHING_HERE);
+});
+
+it('accepts a state that belongs to the address, and none', () => {
+  const { origin } = new URL(page);
+  for (const [state, target] of [
+    [saved([cookieFor('127.0.0.1')]), page],
+    [saved([], { [origin]: token }), page],
+    [saved([], { [origin]: token, [dev]: token }), page],
+    [saved([], { [origin]: { session: 'private-fixture' }, [dev]: token }), page],
+    // An expired cookie has a warning of its own.
+    [saved([{ ...cookieFor('127.0.0.1'), expires: 1 }]), page],
+    // Chromium sends a secure cookie to its own host over plain HTTP if that is this computer.
+    [saved([{ ...cookieFor('127.0.0.1'), secure: true }]), page],
+    [saved([{ ...cookieFor('127.0.0.1'), path: '/api' }]), page],
+    // A sign-in service keeps its own token, and the app has a cookie.
+    [saved([cookieFor('.app.test')], { 'https://login.app.test': token }), 'https://www.app.test/'],
+    [undefined, page],
+  ] as const)
+    expect(otherAddressWarning(state, target)).toBeUndefined();
+});
+
+it('keeps every part of the file out of the result and of the warning', () => {
+  const state = saved([cookieFor('localhost')], { 'http://localhost:3000': token });
+  expect(state).toEqual({
+    cookies: [{ domain: 'localhost', path: '/' }],
+    origins: [{ origin: 'http://localhost:3000', hasToken: true }],
+  });
+  expect(otherAddressWarning(state, page)).not.toMatch(/private-fixture|access_token|sid|3000/);
+  // A damaged entry is ignored, as a damaged cookie is.
+  const file = path.join(dir, 'odd.json');
+  const origins = [null, 5, {}, { origin: 'no url' }, { origin: dev, localStorage: 'x' }];
+  writeFileSync(file, JSON.stringify({ cookies: [], origins }));
+  expect(readStorageState(file).origins).toEqual([{ origin: dev, hasToken: false }]);
 });

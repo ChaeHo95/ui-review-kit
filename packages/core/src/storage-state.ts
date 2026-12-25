@@ -30,7 +30,22 @@ export type StorageStateCookie = {
   secure?: boolean;
 };
 
-export type ParsedStorageState = { cookies: StorageStateCookie[] };
+/** An address with stored items. The items are dropped. */
+export type StorageStateOrigin = { origin: string; hasToken: boolean };
+
+export type ParsedStorageState = {
+  cookies: StorageStateCookie[];
+  origins: StorageStateOrigin[];
+};
+
+/**
+ * A JWT, or a name that ends in "token" with a text behind it. The quotes have backslashes where
+ * an app stores JSON as text. A CSRF token does not count, because it belongs to a cookie sign-in.
+ */
+const SIGN_IN_TOKEN = /eyJ[\w-]+\.eyJ[\w-]+\.|(?<![cx]srf[-_]?)token\\*"\s*:\s*\\*"[^"\\]/i;
+
+/** The names of this computer. A cookie and `localStorage` still belong to only one of them. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 const isList = (value: unknown): value is unknown[] | undefined =>
   value === undefined || Array.isArray(value);
@@ -76,6 +91,17 @@ export function readStorageState(filePath: string): ParsedStorageState {
         },
       ];
     }),
+    origins: (origins ?? []).flatMap((item) => {
+      if (typeof item !== 'object' || item === null) return [];
+      const { origin, localStorage } = item as Record<string, unknown>;
+      if (typeof origin !== 'string' || !URL.canParse(origin)) return [];
+      const hasToken =
+        Array.isArray(localStorage) &&
+        localStorage.some((entry: { name?: unknown; value?: unknown } | null) =>
+          SIGN_IN_TOKEN.test(JSON.stringify({ [String(entry?.name)]: entry?.value })),
+        );
+      return [{ origin: new URL(origin).origin, hasToken }];
+    }),
   };
 }
 
@@ -87,17 +113,21 @@ export function assertStorageState(filePath: string | undefined): void {
   if (filePath !== undefined) readStorageState(filePath);
 }
 
-function cookieApplies(cookie: StorageStateCookie, target: URL): boolean {
-  if (cookie.domain === undefined) return false;
-  // A cookie marked secure is never sent over plain HTTP, so it cannot explain a signed-out
-  // page there (RFC 6265, section 5.4).
-  if (cookie.secure === true && target.protocol !== 'https:') return false;
+function cookieIsForHost(cookie: StorageStateCookie, target: URL): boolean {
+  const domain = cookie.domain?.toLowerCase();
   const host = target.hostname.toLowerCase();
-  const domain = cookie.domain.toLowerCase();
-  const hostMatches = domain.startsWith('.')
+  if (domain === undefined) return false;
+  return domain.startsWith('.')
     ? host === domain.slice(1) || host.endsWith(domain)
     : host === domain;
-  if (!hostMatches) return false;
+}
+
+function cookieApplies(cookie: StorageStateCookie, target: URL): boolean {
+  if (!cookieIsForHost(cookie, target)) return false;
+  // Chromium sends a cookie marked secure over plain HTTP only to this computer. Elsewhere it
+  // cannot explain a signed-out page.
+  const isTrusted = target.protocol === 'https:' || LOOPBACK_HOSTS.has(target.hostname);
+  if (cookie.secure === true && !isTrusted) return false;
   const cookiePath = cookie.path;
   if (cookiePath === undefined || cookiePath === '' || cookiePath === '/') return true;
   const { pathname } = target;
@@ -128,4 +158,25 @@ export function expiredCookieWarning(
   ).length;
   if (expired === 0) return undefined;
   return `Storage state has ${expired === 1 ? '1 expired cookie' : `${expired} expired cookies`} for the target site. Sign in again and save the state with Playwright storageState() if the page appears signed out.`;
+}
+
+/**
+ * A warning when the saved sign-in cannot work at the address of the target. Both sides of a
+ * comparison then show the same signed-out screen, and the check passes. The text holds no part
+ * of the file.
+ */
+export function otherAddressWarning(
+  state: ParsedStorageState | undefined,
+  targetUrl: string,
+): string | undefined {
+  if (!state || !URL.canParse(targetUrl)) return undefined;
+  const target = new URL(targetUrl);
+  if (state.origins.some(({ origin }) => origin === target.origin)) return undefined;
+  const isSameHost = ({ hostname }: URL) =>
+    hostname === target.hostname ||
+    (LOOPBACK_HOSTS.has(hostname) && LOOPBACK_HOSTS.has(target.hostname));
+  if (state.origins.some(({ origin, hasToken }) => hasToken && isSameHost(new URL(origin))))
+    return 'Storage state has a sign-in token in localStorage for another port or name of this host. localStorage belongs to one address, so the page can appear signed out. Check servers at the addresses where you signed in.';
+  if (state.cookies.some((cookie) => cookieIsForHost(cookie, target))) return undefined;
+  return 'Storage state has no cookie or localStorage for this address, so the page can appear signed out. Sign in at the host that the check opens and save the state again. localhost and 127.0.0.1 are different hosts.';
 }

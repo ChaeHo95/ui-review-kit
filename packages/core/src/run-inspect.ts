@@ -1,4 +1,4 @@
-import { expiredCookieWarning, readStorageState } from './storage-state.js';
+import { expiredCookieWarning, otherAddressWarning, readStorageState } from './storage-state.js';
 import {
   DEFAULT_COLOR_SCHEME,
   collectPageSnapshot,
@@ -151,6 +151,8 @@ export async function runInspect(options: RunInspectOptions): Promise<InspectRep
         head: removeAddress,
       }).newConsoleIssues;
       const failedRequests = collectFailedRequests(snapshot.networkRequests);
+      const otherAddress = otherAddressWarning(savedState, task.targetUrl);
+      if (otherAddress) snapshot.captureWarnings.unshift(otherAddress);
       const expired = expiredCookieWarning(savedState, [task.targetUrl]);
       if (expired) snapshot.captureWarnings.unshift(expired);
       if (incomplete.has(task.route))

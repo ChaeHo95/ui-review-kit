@@ -85,9 +85,11 @@ export type { ScenarioStep } from './collect.js';
 export {
   assertStorageState,
   expiredCookieWarning,
+  otherAddressWarning,
   readStorageState,
   StorageStateError,
   type ParsedStorageState,
   type StorageStateCookie,
+  type StorageStateOrigin,
   type StorageStateProblem,
 } from './storage-state.js';

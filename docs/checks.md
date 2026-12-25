@@ -52,6 +52,8 @@ A check lists these warnings under `captureWarnings`:
 | `The page opened N native dialogs ...`                    | An `alert`, `confirm` or `prompt` was dismissed. A confirm or prompt received Cancel.                     |
 | `The page opened N new tabs or windows ...`               | Only the original page is captured. Check the new page with its own route.                                |
 | `Storage state has N expired cookies ...`                 | The saved sign-in state is stale for this site. Save it again if the page looks signed out.               |
+| `Storage state has a sign-in token in localStorage ...`   | The token belongs to another port or name of this host. See [where a state works](auth.md#use-the-state). |
+| `Storage state has no cookie or localStorage ...`         | Nothing in the state belongs to this address. Sign in at the host that the check opens.                   |
 | `An open dialog (...) extends Npx below the viewport ...` | A fixed dialog is cut off and cannot be scrolled. Check its lowest controls.                              |
 | `The main document returned HTTP 404 ...`                 | The address is wrong or the server failed. Both builds can show the same error page, so the check passes. |
 | `Requests from the page returned HTTP 401 or 403 ...`     | The page may show a signed-out shell. Check the sign-in state and role.                                   |

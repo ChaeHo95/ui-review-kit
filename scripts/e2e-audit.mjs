@@ -398,6 +398,21 @@ test(name, { concurrency }, async (t) => {
     );
     assert.doesNotMatch(session.checks[0].warning ?? '', /expired/);
   });
+  part('other-address', async ({ cwd, invoke }) => {
+    // A token in localStorage does not work at another port, and the audit names no part of it.
+    const localStorage = [{ name: 'access_token', value: 'private-fixture' }];
+    const origins = [{ origin: 'http://localhost:3000', localStorage }];
+    writeFileSync(path.join(cwd, 'token.json'), JSON.stringify({ cookies: [], origins }));
+    const flags = ['--viewports', 'desktop', '--storage-state', 'token.json'];
+    const audit = await invoke('/', flags, 0);
+    assert.match(
+      audit.checks[0].warning,
+      /^Storage state has a sign-in token in localStorage for /,
+    );
+    const html = readFileSync(audit.reportHtmlPath, 'utf8');
+    assert.match(html, /a sign-in token in localStorage for another port/);
+    assert.doesNotMatch(html + JSON.stringify(audit), /private-fixture|access_token/);
+  });
   part('color-scheme', async ({ cwd, invoke }) => {
     const desktop = ['--viewports', 'desktop'];
     const strict = [...desktop, '--fail-on', 'accessibility'];

@@ -86,6 +86,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       // Versions after 0.7.19 list only the tokens that an edit can affect.
       await checkAgentReview(cwd, {
         tokens: major > 0 || minor > 7 || (minor === 7 && patch >= 20),
+        savedState: major > 0 || minor > 12 || (minor === 12 && patch >= 3),
       });
       if (workflows)
         for (const fixture of [
@@ -170,6 +171,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
               ...(fixture === 'e2e-audit.mjs' &&
               (major > 0 || minor > 10 || (minor === 10 && patch >= 1))
                 ? ['expired-cookie']
+                : []),
+              ...(fixture === 'e2e-audit.mjs' &&
+              (major > 0 || minor > 12 || (minor === 12 && patch >= 3))
+                ? ['other-address']
                 : []),
               ...(fixture === 'e2e-audit.mjs' && (major > 0 || minor >= 11) ? ['header'] : []),
               ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-scenario.mjs') &&

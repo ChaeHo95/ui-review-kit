@@ -158,7 +158,7 @@ The [shared report server](#share-a-read-only-report) has two tools, `get_review
 
 ### Approval prompts
 
-These clients ran on macOS on 2026-12-25, Antigravity CLI against version 0.12.1 and the others against 0.12.0. The five check tools are all tools except `get_visual_diff` and `compare_history`.
+These clients ran on macOS on 2026-12-25, Codex and Claude Code against version 0.12.0 and the others against 0.12.1. The five check tools are all tools except `get_visual_diff` and `compare_history`. The desktop apps of Antigravity and Claude got only `compare_git_ref` and `run_scenario`.
 
 | Client                                                                                | Asked before                                                                              | Ran without asking                   |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------ |
@@ -167,13 +167,15 @@ These clients ran on macOS on 2026-12-25, Antigravity CLI against version 0.12.1
 | Claude Code 2.1.357, permission mode `default`                                        | `inspect_url`, `compare_git_ref`, `run_scenario`, `get_visual_diff` and `compare_history` | None                                 |
 | Antigravity CLI 1.6.4, auto mode                                                      | The five check tools                                                                      | `get_visual_diff`, `compare_history` |
 | Antigravity CLI 1.6.4, default mode                                                   | `compare_git_ref`, `run_scenario`, `get_visual_diff` and `compare_history`                | None                                 |
+| Antigravity for macOS 2.43.1, auto mode                                               | `compare_git_ref`, `run_scenario`                                                         | None                                 |
+| Claude for macOS 20.3155.1, automatic permission mode                                 | None                                                                                      | `compare_git_ref`, `run_scenario`    |
 | Codex CLI 0.180.0, `approval_policy = "never"`, `sandbox_mode = "danger-full-access"` | None                                                                                      | `compare_git_ref`, `run_scenario`    |
 
-The last row shows that a hint does not stop a client that never asks. It starts `serveCmd` or the steps of a plan at once, so check the approval setting of your client before you give an agent these tools.
+The last two rows show that a hint does not stop a client with such a setting. It starts `serveCmd` or the steps of a plan at once, so check the approval setting of your client before you give an agent these tools.
 
 The request in Codex holds every argument, so you can read `serveCmd` before you accept. For `run_scenario` it holds only the path of the plan. Open the file to see the steps. Codex can remember an approval for the session or for good. Approve `compare_git_ref` one call at a time, because the next call can hold another command.
 
-The question in Antigravity CLI names only the server and the tool. Press `ctrl+o` to read `serveCmd` and the other arguments before you answer.
+The question in Antigravity CLI names only the server and the tool. Press `ctrl+o` to read `serveCmd` and the other arguments before you answer. The Antigravity app shows them above the question.
 
 If you refuse, the agent gets an error such as `user rejected MCP tool call`, and the check stays unverified. Antigravity CLI ends the turn and waits for your next message.
 
@@ -191,7 +193,7 @@ If a client cannot ask for approval, check for canceled tool calls before you tr
 
 For a desktop client that launches outside the project, use absolute paths. Run `node -p "process.execPath"` and `node -p "require('node:path').resolve('node_modules/ui-review-kit/dist/index.js')"` in the project root. Use the first path as `command` and the second as the first argument, followed by `"mcp"`. Set an absolute `out` and pass the repository path as `cwd` to `compare_git_ref`. Check that the client lists the seven tools below.
 
-These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url`, `run_scenario` and `compare_history` are newer. The Codex program inside the ChatGPT app ran all seven tools of version 0.12.0, without the window of the app. Other clients and operating systems are untested.
+These desktop clients ran the first four tools against version 0.7.18 on macOS. `audit_url`, `run_scenario` and `compare_history` are newer. The Codex program inside the ChatGPT app ran all seven tools of version 0.12.0, without the window of the app. On 2026-12-25 Claude 20.3155.1, Antigravity 2.43.1 and ChatGPT 26.1218.51550 started version 0.12.1 after the same registration, and Claude ran `compare_git_ref` and `run_scenario` with it. Other clients and operating systems are untested.
 
 | Desktop client    | Version       | How to register the server                                            |
 | ----------------- | ------------- | --------------------------------------------------------------------- |

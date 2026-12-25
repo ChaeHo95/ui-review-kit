@@ -42,9 +42,9 @@ export function LayoutIssueCard({ issue, muted = false }: { issue: LayoutIssue; 
     <article className={`issue-card ${muted ? 'issue-card--muted' : ''}`}>
       <div className="issue-card-header">
         <span className={`pill ${muted ? 'pill--neutral' : 'pill--danger'}`}>{issue.type}</span>
-        {overflow && <span className="overflow-amount">+{overflow.overflowPx}px</span>}
+        {overflow && <span className="overflow-amount">{`+${overflow.overflowPx}px`}</span>}
         <code className="issue-selector">{issue.selector}</code>
-        <CopyButton value={issue.selector} label="selector" />
+        <CopyButton value={issue.selector} label="selector" listed />
       </div>
       {overflow && (
         <div
@@ -61,7 +61,7 @@ export function LayoutIssueCard({ issue, muted = false }: { issue: LayoutIssue; 
       {brokenUrl ? (
         <div className="issue-url-row">
           <code className="issue-url">{brokenUrl}</code>
-          <CopyButton value={brokenUrl} label="image URL" />
+          <CopyButton value={brokenUrl} label="image URL" listed />
         </div>
       ) : (
         <p className="issue-detail">{issue.detail}</p>
@@ -101,7 +101,7 @@ export function ConsoleIssueCard({
             {expanded ? 'Collapse' : `Show all ${lines.length} lines`}
           </button>
         )}
-        <CopyButton value={issue.message} label="console message" />
+        <CopyButton value={issue.message} label="console message" listed />
       </div>
       <pre className={`console-message ${isLong && !expanded ? 'console-message--clamped' : ''}`}>
         {lines.length > 1 ? (

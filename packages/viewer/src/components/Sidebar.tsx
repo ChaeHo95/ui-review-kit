@@ -145,7 +145,7 @@ export const Sidebar = memo(function Sidebar({
         )}
 
         <p className="sidebar-count" aria-live="polite">
-          {items.length} of {counts.all} checks
+          {`${items.length} of ${counts.all} checks`}
         </p>
       </div>
 

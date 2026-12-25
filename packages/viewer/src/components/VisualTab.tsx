@@ -187,12 +187,12 @@ function Shot({
       )}
       {missingBottom * zoom >= 24 && (
         <span className="padding-label" style={{ top: height * zoom + 6, left: 8 }}>
-          Not in {side} (+{missingBottom}px)
+          {`Not in ${side} (+${missingBottom}px)`}
         </span>
       )}
       {missingRight * zoom >= 120 && (
         <span className="padding-label" style={{ top: 8, left: width * zoom + 6 }}>
-          Not in {side} (+{missingRight}px)
+          {`Not in ${side} (+${missingRight}px)`}
         </span>
       )}
     </div>
@@ -255,7 +255,7 @@ function RegionBoxes({
 function OverflowGuide({ expectedWidth, zoom }: { expectedWidth: number; zoom: number }) {
   return (
     <div className="overflow-guide" style={{ left: expectedWidth * zoom }} aria-hidden="true">
-      <span className="overflow-guide-label">{expectedWidth}px viewport</span>
+      <span className="overflow-guide-label">{`${expectedWidth}px viewport`}</span>
     </div>
   );
 }
@@ -853,7 +853,7 @@ export function VisualTab({
             {'\u2212'}
           </StepButton>
           <span className="zoom-readout" aria-live="polite">
-            {Math.round(zoom * 100)}%
+            {`${Math.round(zoom * 100)}%`}
           </span>
           <StepButton
             className="tool-button tool-button--icon"
@@ -896,7 +896,7 @@ export function VisualTab({
             </button>
             <span className="zoom-readout" aria-live="polite">
               {activeRegion >= 0
-                ? `Region ${activeRegion + 1}/${regions.length}`
+                ? `Region ${activeRegion + 1} of ${regions.length}`
                 : `${regions.length} ${regions.length === 1 ? 'region' : 'regions'}`}
             </span>
             <button
@@ -931,7 +931,7 @@ export function VisualTab({
         <div className="visual-controls">
           {mode === 'slider' && (
             <>
-              <span className="split-readout">Split: {splitPercent}%</span>
+              <span className="split-readout">{`Split: ${splitPercent}%`}</span>
               <div className="slider-presets" role="group" aria-label="Slider split presets">
                 {SLIDER_PRESETS.map((preset) => (
                   <button
@@ -1000,7 +1000,7 @@ export function VisualTab({
               </button>
               <label className="opacity-control">
                 <span>
-                  Opacity: {settings.overlayBackground === 'mask' ? 100 : overlayOpacity}%
+                  {`Opacity: ${settings.overlayBackground === 'mask' ? 100 : overlayOpacity}%`}
                 </span>
                 <input
                   type="range"
@@ -1044,7 +1044,7 @@ export function VisualTab({
 
           {mode === 'onion' && (
             <label className="opacity-control">
-              <span>Head opacity: {settings.onionOpacity}%</span>
+              <span>{`Head opacity: ${settings.onionOpacity}%`}</span>
               <input
                 type="range"
                 min={0}
@@ -1071,15 +1071,13 @@ export function VisualTab({
         </div>
 
         <div className="visual-stats">
-          {overflowPx > 0 && <span className="overflow-badge">Overflow: +{overflowPx}px</span>}
-          <span>Pixel diff: {formatDiffPercent(screenshots.diffRatio)}</span>
-          <span>Changed pixels: {screenshots.diffPixels.toLocaleString()}</span>
-          <span>
-            Canvas: {canvasWidth} x {canvasHeight}
-          </span>
+          {overflowPx > 0 && <span className="overflow-badge">{`Overflow: +${overflowPx}px`}</span>}
+          <span>{`Pixel diff: ${formatDiffPercent(screenshots.diffRatio)}`}</span>
+          <span>{`Changed pixels: ${screenshots.diffPixels.toLocaleString()}`}</span>
+          <span>{`Canvas: ${canvasWidth} x ${canvasHeight}`}</span>
           {screenshots.ignoredPixels !== undefined && screenshots.ignoredPixels > 0 && (
             <span title="Pixels covered by mask selectors are left out of the comparison.">
-              Masked: {screenshots.ignoredPixels.toLocaleString()} px
+              {`Masked: ${screenshots.ignoredPixels.toLocaleString()} px`}
             </span>
           )}
         </div>
@@ -1091,20 +1089,16 @@ export function VisualTab({
           role="group"
           aria-label="Dimension and overlap diff summary"
         >
-          <span>
-            Size: {baseWidth}x{baseHeight} -&gt; {headWidth}x{headHeight}
-          </span>
+          <span>{`Size: ${baseWidth}x${baseHeight} to ${headWidth}x${headHeight}`}</span>
           {screenshots.overlapDiffRatio !== undefined &&
             screenshots.overlapDiffPixels !== undefined && (
               <span>
-                Overlap diff: {formatDiffPercent(screenshots.overlapDiffRatio)} (
-                {screenshots.overlapDiffPixels.toLocaleString()} px)
+                {`Overlap diff: ${formatDiffPercent(screenshots.overlapDiffRatio)} (${screenshots.overlapDiffPixels.toLocaleString()} px)`}
               </span>
             )}
           {screenshots.paddingDiffPixels !== undefined && (
             <span>
-              Padding share: {paddingSharePercent}% (
-              {screenshots.paddingDiffPixels.toLocaleString()} px)
+              {`Padding share: ${paddingSharePercent}% (${screenshots.paddingDiffPixels.toLocaleString()} px)`}
             </span>
           )}
         </div>
@@ -1119,11 +1113,12 @@ export function VisualTab({
       ) : (
         shift && (
           <p className="notice notice--info" role="note">
-            <strong>Mostly a vertical shift.</strong> Content from y={shift.fromY}px moved{' '}
-            {shift.deltaY > 0 ? 'down' : 'up'} by {Math.abs(shift.deltaY)}px. Re-aligned, only{' '}
-            {formatDiffPercent(shift.alignedDiffRatio)} of those{' '}
-            {shift.comparedRows.toLocaleString()} rows differ (
-            {shift.alignedDiffPixels.toLocaleString()} px).
+            <strong>Mostly a vertical shift.</strong>
+            {` Content from y=${shift.fromY}px moved ${shift.deltaY > 0 ? 'down' : 'up'} by ` +
+              `${Math.abs(shift.deltaY)}px. Re-aligned, only ` +
+              `${formatDiffPercent(shift.alignedDiffRatio)} of those ` +
+              `${shift.comparedRows.toLocaleString()} rows differ ` +
+              `(${shift.alignedDiffPixels.toLocaleString()} px).`}
           </p>
         )
       )}
@@ -1135,7 +1130,8 @@ export function VisualTab({
               <span className="diff-swatch" style={{ backgroundColor: base }} aria-hidden="true" />
               <code>{base}</code> to{' '}
               <span className="diff-swatch" style={{ backgroundColor: head }} aria-hidden="true" />
-              <code>{head}</code> ({pixels.toLocaleString()} px)
+              <code>{head}</code>
+              {` (${pixels.toLocaleString()} px)`}
             </li>
           ))}
         </ul>
@@ -1143,7 +1139,7 @@ export function VisualTab({
 
       {captureWarnings && captureWarnings.length > 0 && (
         <div className="notice notice--warn" role="note">
-          <strong>Capture is incomplete.</strong>
+          <strong>{captureWarnings.length === 1 ? 'Capture warning' : 'Capture warnings'}</strong>
           <ul>
             {captureWarnings.map((warning) => (
               <li key={warning}>{warning}</li>

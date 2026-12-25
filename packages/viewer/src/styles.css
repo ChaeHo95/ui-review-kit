@@ -161,7 +161,8 @@ button:is(:disabled, [aria-disabled='true']) {
 }
 
 /* For screen readers only. */
-.announcement {
+.announcement,
+.spoken {
   position: fixed;
   width: 1px;
   height: 1px;
@@ -181,6 +182,7 @@ h1,
 h2,
 h3,
 h4,
+h5,
 p {
   margin: 0;
 }
@@ -853,14 +855,14 @@ p {
 }
 
 .panel-section h3,
-.panel-section h4,
+.panel-section h5,
 .issue-group-header h4 {
   font-size: 13px;
   font-weight: 650;
 }
 
 .panel-section h3,
-.panel-section > h4 {
+.panel-section > h5 {
   margin-bottom: var(--s2);
 }
 

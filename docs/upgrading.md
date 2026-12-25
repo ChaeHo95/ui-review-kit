@@ -1,5 +1,15 @@
 # Choose a version
 
+## Changes after 0.12.0
+
+These changes are on the `main` branch. No npm version contains them yet. Exit codes, JSON output and report schema `0.1` stay the same.
+
+The [results page of a scenario](auth.md#compare-roles-and-interactions) names the failed checks of each role, such as `/workspace, mobile: 25,433 pixels differ (8.35%), 1 layout issue`. Version 0.12.0 only says that the role failed.
+
+A screen reader now gets words where the report shows a symbol. It says "added" and "removed" for the keys of a JSON response and "Check 1 of 4" for the position. Each copy button in a list names what it copies, and a sentence with numbers in it is read as one piece. Before, the scope of a report was split into ten.
+
+The box with the capture warnings is titled "Capture warnings". The old title, "Capture is incomplete", was wrong for most of them, for example for an expired cookie or an unexpected HTTP status.
+
 ## Upgrade to 0.12.0
 
 Run `pnpm add -D ui-review-kit@0.12.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same.

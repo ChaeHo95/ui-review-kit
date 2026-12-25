@@ -375,6 +375,9 @@ async function checkAnnouncements(page) {
   const position = page.locator('.check-position');
   const total = Number((await position.textContent()).split('/')[1]);
   assert.ok(total > 1);
+  // The page draws "1 / 60". A screen reader gets words instead.
+  const title = await page.locator('.detail-title-row').ariaSnapshot();
+  assert.ok(title.includes(`Check 1 of ${total}`) && !title.includes(`1 / ${total}`), title);
   assert.equal(await spoken.textContent(), '');
   await next.focus();
   for (let check = 2; check <= total; check += 1) {
@@ -417,6 +420,8 @@ async function checkTextSpacing(page) {
             /hidden|clip/.test(getComputedStyle(element).overflowX) &&
             element.clientWidth > 0 &&
             element.scrollWidth > element.clientWidth + 1 &&
+            // Text for screen readers takes one pixel at any spacing.
+            !element.matches('.spoken') &&
             element.innerText?.trim(),
         )
         .map((element) => element.innerText),

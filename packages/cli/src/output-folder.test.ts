@@ -6,6 +6,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -29,6 +31,7 @@ beforeEach(() => {
   writeFileSync(path.join(cwd, 'taken'), 'x');
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(cwd, { recursive: true, force: true });
 });
 
@@ -167,32 +170,34 @@ describe('folder lock', () => {
   it('waits until the other run has replaced its files', async () => {
     const first = lockFolder(cwd);
     const [lock] = readdirSync(cwd).filter((name) => name !== 'taken');
-    const script = 'setTimeout(() => require("fs").rmdirSync(process.argv[1]), 200)';
-    const other = spawn(process.execPath, ['-e', script, at(lock ?? '')]);
-    const started = performance.now();
-    const release = lockFolder(cwd);
-    expect(performance.now() - started).toBeGreaterThan(150);
+    const script = `const fs = require('fs'); console.log('ready');
+      setTimeout(() => {
+        fs.writeFileSync(process.argv[1], 'later'); fs.rmdirSync(process.argv[2]);
+      }, 200);`;
+    const other = spawn(process.execPath, ['-e', script, at('taken'), at(lock ?? '')]);
+    await once(other.stdout, 'data');
+    const release = lockFolder(cwd, 50_000);
+    expect(readFileSync(at('taken'), 'utf8')).toBe('later');
     release();
     first();
     expect(readdirSync(cwd)).toEqual(['taken']);
     if (other.exitCode === null) await once(other, 'exit');
   });
 
-  it('keeps waiting while other runs hold the lock one after the other', async () => {
+  it('keeps waiting while other runs hold the lock one after the other', () => {
     lockFolder(cwd);
-    // A new time stands for the lock of the next run.
-    const script = `const fs = require('fs'); let runs = 0; console.log('ready');
-      const next = setInterval(() => {
-        if (++runs < 9) return fs.utimesSync(process.argv[1], new Date(), new Date());
-        clearInterval(next); fs.rmdirSync(process.argv[1]);
-      }, 100);`;
-    const others = spawn(process.execPath, ['-e', script, at('.review-lock')]);
-    await once(others.stdout, 'data');
-    const started = performance.now();
+    const started = Date.now();
+    let waits = 0;
+    vi.spyOn(Atomics, 'wait').mockImplementation(() => {
+      waits += 1;
+      // Each wait stands for 20 ms. A new time stands for the lock of the next run.
+      const time = new Date(started + waits * 1000);
+      if (waits === 45) rmdirSync(at('.review-lock'));
+      else if (waits % 5 === 0) utimesSync(at('.review-lock'), time, time);
+      return 'timed-out';
+    });
     lockFolder(cwd, 500)();
-    expect(performance.now() - started).toBeGreaterThan(700);
-    if (others.exitCode === null) await once(others, 'exit');
-    expect(others.exitCode).toBe(0);
+    expect(waits).toBe(45);
   });
 
   it('takes over from a run that was stopped', () => {
@@ -205,9 +210,9 @@ describe('folder lock', () => {
     lockFolder(cwd);
     const before = new Date(Date.now() - 6000);
     utimesSync(at('.review-lock'), before, before);
-    const started = performance.now();
+    const wait = vi.spyOn(Atomics, 'wait');
     lockFolder(cwd)();
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(wait).not.toHaveBeenCalled();
     expect(readdirSync(cwd)).toEqual(['taken']);
   });
 

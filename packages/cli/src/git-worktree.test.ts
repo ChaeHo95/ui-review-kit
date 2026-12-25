@@ -560,15 +560,18 @@ it('rejects a port conflict after the first readiness probe while the other serv
   writeFileSync(
     script,
     [
-      "import {readFileSync} from 'node:fs';",
+      "import {existsSync,readFileSync,writeFileSync} from 'node:fs';",
       "import {createServer} from 'node:http';",
       "const head=readFileSync('index.html','utf8').includes('Head Working Tree');",
       'const port=Number(process.env.PORT);',
+      "const ended=process.argv[1]+'.ended';",
       'const start=()=>createServer((req,res)=>{',
       "res.end('ready');",
       "if(head)setTimeout(()=>createServer().listen(port,'127.0.0.1'),40);",
       "}).listen(port,'127.0.0.1');",
-      'if(head)start();else setTimeout(start,1200);',
+      // Base starts a second after head has ended, however long both programs need to load.
+      'const wait=()=>existsSync(ended)?setTimeout(start,1000):setTimeout(wait,20);',
+      "if(head){process.on('exit',()=>writeFileSync(ended,''));start();}else wait();",
     ].join('\n'),
   );
   const listeners = () => [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];

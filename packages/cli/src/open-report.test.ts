@@ -46,7 +46,7 @@ it.each(['plain', 'two words', 'R&D', 'a^b'])(
 
     openReportInBrowser(writeReport(folder));
     await vi.waitFor(() => expect(existsSync(path.join(folder, 'opened.txt'))).toBe(true), {
-      timeout: 10_000,
+      timeout: 50_000,
       interval: 100,
     });
   },

@@ -125,8 +125,9 @@ describe('a file that another program has open on Windows', () => {
 
   it.runIf(process.platform === 'win32')('is moved and deleted with a real lock', async () => {
     // Other programs may read the file, but nobody can move or delete it until it is closed.
+    // `Start-Sleep` loads a module first, and the file then stays open for a second or more.
     const hold = async (file: string) => {
-      const script = `$f=[IO.File]::Open('${file}','Open','Read','Read'); 'open'; Start-Sleep -Milliseconds 400; $f.Close()`;
+      const script = `$f=[IO.File]::Open('${file}','Open','Read','Read'); [Console]::Out.WriteLine('open'); [Threading.Thread]::Sleep(400); $f.Close()`;
       const program = spawn('powershell', ['-NoProfile', '-Command', script]);
       await new Promise((resolve) => program.stdout.once('data', resolve));
     };

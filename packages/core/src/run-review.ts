@@ -131,8 +131,8 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         collectPageSnapshot(browser, url, task.viewport, timeoutMs, {
           ...collectOptions,
           ...(collectOptions.steps ? { side, route: task.route } : {}),
-          ...(rounds ? { rounds } : {}),
-        }).finally(rounds?.leave);
+          ...(rounds ? { rounds: rounds[side] } : {}),
+        }).finally(rounds?.[side].leave);
       const base = collectSide('base', task.routeBaseUrl);
       if (oneSideAtATime) await base;
       const head = collectSide('head', task.routeHeadUrl);

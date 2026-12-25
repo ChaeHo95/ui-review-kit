@@ -741,11 +741,14 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       return pixelAt(snapshot.screenshot, 10, 10).rgb;
     };
     assert.deepEqual(await colorOf(3, {}), [255, 255, 255]);
-    const rounds = captureRounds(2);
-    assert.deepEqual(await Promise.all([2, 3].map((count) => colorOf(count, { rounds }))), [
-      [0, 51, 102],
-      [0, 51, 102],
-    ]);
+    const { base, head } = captureRounds(2);
+    assert.deepEqual(
+      await Promise.all([colorOf(2, { rounds: base }), colorOf(3, { rounds: head })]),
+      [
+        [0, 51, 102],
+        [0, 51, 102],
+      ],
+    );
   });
 
   part('a page that never rests', async (browser) => {
@@ -805,6 +808,39 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
       const image = Buffer.from(check.screenshots.headDataUrl.split(',')[1], 'base64');
       assert.deepEqual(pixelAt(image, 10, 100).rgb, [255, 204, 0]);
     });
+
+  // The two builds are the same again. One capture of base takes longer, as on a busy computer, and
+  // its page changes in the meantime. Both sides must show the page before or after that change.
+  part('a capture that the computer holds up', async (browser) => {
+    const cases = [
+      { capture: 1, ms: 2700, late: '' },
+      { capture: 2, ms: 2700, late: 'base' },
+      { capture: 2, ms: 2700, late: 'head' },
+      { capture: 2, ms: 5000, late: '' },
+    ];
+    const compare = async ({ capture, ms, late }) => {
+      const slow = beforeCaptures(browser, async (_page, count) => {
+        if (count === capture) await new Promise((resolve) => setTimeout(resolve, ms));
+      });
+      const rounds = captureRounds(2);
+      const collect = (side, sideBrowser, url) =>
+        collectPageSnapshot(sideBrowser, `${url}/late?${late}`, viewport, 15000, {
+          rounds: rounds[side],
+        });
+      const [base, head] = await Promise.all([
+        collect('base', slow, origin),
+        collect('head', browser, headOrigin),
+      ]);
+      const counts = ({ consoleIssues, networkRequests }) => [
+        consoleIssues.length,
+        networkRequests.length,
+      ];
+      const found = JSON.stringify({ capture, ms, late, base: counts(base), head: counts(head) });
+      assert.equal(compareScreenshots(base.screenshot, head.screenshot).diffPixels, 0, found);
+      assert.deepEqual(counts(base), counts(head), found);
+    };
+    await Promise.all(cases.map(compare));
+  });
 
   part('credentials in a target URL', async (browser) => {
     // Credentials in a target URL sign the browser in and stay out of every result and error.

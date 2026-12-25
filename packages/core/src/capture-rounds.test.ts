@@ -3,31 +3,64 @@ import { CAPTURE_GAP_MS, captureRounds } from './capture-rounds.js';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** `loadsAt` is the time of the first capture and `movesUntil` the round of the last movement. */
-type Side = { loadsAt?: number; movesUntil?: number; lastRound?: number; failsAt?: number };
+type Side = {
+  /** The time at which the page is there. */
+  loadsAt?: number;
+  /** The time from then on at which the page changes. */
+  changesAt?: number[];
+  /** Captures that take longer than the others, by their number. */
+  stalls?: Record<number, number>;
+  /** The page looks different in every capture. */
+  neverRests?: boolean;
+  /** The number of a capture that fails, and of one that ends this side with an error. */
+  failsAt?: number;
+  throwsAt?: number;
+};
 
-async function run(...sides: Side[]) {
-  const rounds = captureRounds(sides.length);
-  const captures = sides.map(async ({ loadsAt = 0, movesUntil = 0, lastRound = 9, failsAt }) => {
-    await wait(loadsAt);
-    const times: number[] = [];
+/** Each capture shows the page at its end, like one that had to wait for the computer. */
+async function run(...sides: [Side] | [Side, Side]) {
+  const { base, head } = captureRounds(sides.length);
+  const rounds = sides.length === 1 ? [base] : [base, head];
+  const captures = sides.map(async (side, index) => {
+    const own = rounds[index];
+    if (!own) throw new Error('This side is missing.');
+    await wait(side.loadsAt ?? 0);
+    const loadedAt = Date.now();
+    const taken: { start: number; look: number }[] = [];
+    const lookAt = (time: number) =>
+      side.neverRests ? time : (side.changesAt ?? []).filter((change) => change <= time).length;
     try {
-      for (let round = 0; ; round += 1) {
-        if (round === failsAt) throw new Error('This side failed.');
-        times.push(Date.now());
-        const result = { moved: round <= movesUntil, last: round === lastRound };
-        if (!(await rounds.next(round, result))) break;
+      for (let number = 0; ; number += 1) {
+        if (number === side.throwsAt) throw new Error('This side failed.');
+        const start = Date.now() - loadedAt;
+        await wait(10 + (side.stalls?.[number] ?? 0));
+        const end = Date.now() - loadedAt;
+        const look = lookAt(end);
+        const moved = look !== taken.at(-1)?.look;
+        taken.push({ start, look });
+        if (!(await own.next({ start, end, moved, failed: number === side.failsAt }))) break;
       }
     } catch {
       // The other side must not wait for this one.
     } finally {
-      rounds.leave();
+      own.leave();
     }
-    return times;
+    return taken;
   });
   await vi.runAllTimersAsync();
-  return { chosen: rounds.chosen(), times: await Promise.all(captures) };
+  const taken = await Promise.all(captures);
+  const chosen = rounds.map((side) => side.chosen());
+  const compared = taken.map((side, index) => side[chosen[index] ?? -1]);
+  return {
+    chosen,
+    looks: compared.map((capture) => capture?.look),
+    apart: Math.abs((compared[0]?.start ?? 0) - (compared.at(-1)?.start ?? 0)),
+    starts: taken.map((side) => side.map(({ start }) => start)),
+  };
 }
+
+/** It comes to rest after the first change and has another one later. */
+const page = { changesAt: [100, 3500] };
 
 describe('captureRounds', () => {
   beforeEach(() => {
@@ -37,43 +70,64 @@ describe('captureRounds', () => {
     vi.useRealTimers();
   });
 
-  it('takes the first round in which every side is at rest', async () => {
-    expect((await run({})).chosen).toBe(1);
-    expect((await run({ movesUntil: 3 })).chosen).toBe(4);
-    expect((await run({}, {})).chosen).toBe(1);
-    expect((await run({ movesUntil: 2 }, {})).chosen).toBe(3);
-    expect((await run({}, { movesUntil: 2, loadsAt: 5000 })).chosen).toBe(3);
+  it('takes the first captures in which every side is at rest', async () => {
+    expect((await run({})).chosen).toEqual([1]);
+    expect((await run({ changesAt: [100, 300, 600] })).chosen).toEqual([4]);
+    expect((await run({}, {})).chosen).toEqual([1, 1]);
+    expect((await run({ changesAt: [100, 400] }, {})).chosen).toEqual([3, 3]);
+    expect((await run({}, { changesAt: [100, 400], loadsAt: 5000 })).chosen).toEqual([3, 3]);
   });
 
-  it('takes the first round that is the last one of a side when a page never rests', async () => {
-    expect((await run({ movesUntil: 99 })).chosen).toBe(9);
-    expect((await run({ movesUntil: 99 }, { movesUntil: 99, lastRound: 4 })).chosen).toBe(4);
-    expect((await run({ lastRound: 2 }, { movesUntil: 99, loadsAt: 5000 })).chosen).toBe(2);
+  it('takes the last captures when a page never rests', async () => {
+    const alone = await run({ neverRests: true });
+    expect(alone.chosen).toEqual([12]);
+    expect((await run({ neverRests: true }, { neverRests: true })).chosen).toEqual([12, 12]);
+    expect((await run({ neverRests: true }, { loadsAt: 5000 })).chosen).toEqual([12, 12]);
+    expect((await run({}, { neverRests: true, loadsAt: 5000 })).chosen).toEqual([12, 12]);
+  });
+
+  it('ends with a capture that failed', async () => {
+    expect((await run({ neverRests: true, failsAt: 4 })).chosen).toEqual([4]);
+    const both = await run({ neverRests: true }, { neverRests: true, failsAt: 4 });
+    expect(both.chosen).toEqual([4, 4]);
   });
 
   it('captures sides that are close to each other at the same moment', async () => {
-    const { chosen, times } = await run({}, { loadsAt: 200, movesUntil: 1 });
-    expect(chosen).toBe(2);
-    expect(times).toEqual([
-      [0, 200 + CAPTURE_GAP_MS, 200 + 2 * CAPTURE_GAP_MS],
-      [200, 200 + CAPTURE_GAP_MS, 200 + 2 * CAPTURE_GAP_MS],
-    ]);
+    const { chosen, starts } = await run({}, { loadsAt: 200, changesAt: [100] });
+    expect(chosen).toEqual([2, 2]);
+    const [early = [], late = []] = starts;
+    expect(early.slice(1)).toEqual(late.slice(1).map((start) => start + 200));
+    expect((late[2] ?? 0) - (late[1] ?? 0)).toBe(CAPTURE_GAP_MS + 10);
   });
 
   it('shows both sides at the same time after they loaded when one of them is late', async () => {
-    const { chosen, times } = await run({ movesUntil: 1 }, { loadsAt: 3000, movesUntil: 1 });
-    expect(chosen).toBe(2);
-    expect(times.map((side) => (side[2] ?? 0) - (side[0] ?? 0))).toEqual([
-      2 * CAPTURE_GAP_MS,
-      2 * CAPTURE_GAP_MS,
-    ]);
+    const late = { ...page, loadsAt: 4000 };
+    for (const { chosen, looks, apart } of [await run(page, late), await run(late, page)]) {
+      expect(chosen).toEqual([2, 2]);
+      expect(looks).toEqual([1, 1]);
+      expect(apart).toBe(0);
+    }
   });
 
+  // A capture that waits for the computer misses the time in between.
+  for (const stalled of [0, 1, 2])
+    for (const loadsAt of [-4000, 0, 4000])
+      for (const ms of [1200, 2700, 5000])
+        it(`compares the same state when capture ${stalled} takes ${ms} ms and the other side loads ${loadsAt} ms later`, async () => {
+          const { looks, apart } = await run(
+            { ...page, stalls: { [stalled]: ms }, loadsAt: Math.max(0, -loadsAt) },
+            { ...page, loadsAt: Math.max(0, loadsAt) },
+          );
+          expect(looks[0]).toBe(looks[1]);
+          // A page that waits for the other one is captured once per second after the limit.
+          expect(apart).toBeLessThanOrEqual(ms > 3000 ? 1010 : CAPTURE_GAP_MS + 10);
+        });
+
   it('does not hold a side when the other one has failed', async () => {
-    for (const failsAt of [0, 1]) {
-      const { chosen, times } = await run({ loadsAt: 1000, failsAt }, { movesUntil: 99 });
-      expect(chosen).toBeUndefined();
-      expect(times[1]?.length).toBeLessThan(9);
+    for (const throwsAt of [0, 1]) {
+      const { chosen, starts } = await run({ loadsAt: 1000, throwsAt }, { neverRests: true });
+      expect(chosen).toEqual([undefined, undefined]);
+      expect(starts[1]?.length).toBeLessThan(9);
     }
   });
 });

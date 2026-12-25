@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Locator, type Page, type Response } from 'playwright';
-import { CAPTURE_GAP_MS, captureRounds, type CaptureRounds } from './capture-rounds.js';
+import { CAPTURE_GAP_MS, captureRounds, type SideCaptures } from './capture-rounds.js';
 import { classifyConsoleSource, type ConsoleMessage } from './diff.js';
 import { answerWithin, closeContext, endWithin } from './time-limit.js';
 import { describeCaptureDrift } from './visual-diff.js';
@@ -23,8 +23,6 @@ const MASK_COLOR = '#808080';
 const IMAGE_SETTLE_TIMEOUT_MS = 3000;
 const SCROLL_MAX_STEPS = 60;
 const SCROLL_PAUSE_MS = 100;
-/** A page that has not come to rest by then keeps its last capture. */
-const REPEAT_LIMIT_MS = 3000;
 const REPEAT_SETTLE_TIMEOUT_MS = 1000;
 
 /**
@@ -75,7 +73,7 @@ export type CollectPageOptions = {
   storageState?: string;
   headers?: Record<string, string>;
   /** Shared by the two sides of a check. Without it, the page decides alone when it is at rest. */
-  rounds?: CaptureRounds;
+  rounds?: SideCaptures;
 };
 
 export type CollectedPageData = {
@@ -635,6 +633,12 @@ async function measurePage(page: Page, masks: Mask[]): Promise<PageState> {
   return { layoutIssues, warnings, maskRects };
 }
 
+/** Runs in the page. The result is a time like that of `Date.now()`, or NaN without an entry. */
+function readDocumentTime(): number {
+  const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  return performance.timeOrigin + (entry?.domContentLoadedEventEnd ?? NaN);
+}
+
 export async function collectPageSnapshot(
   browser: Browser,
   rawTargetUrl: string,
@@ -727,6 +731,7 @@ export async function collectPageSnapshot(
       openedPages,
     });
 
+    const openedAt = Date.now();
     try {
       await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
@@ -855,7 +860,13 @@ export async function collectPageSnapshot(
       const styled = page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS }).catch(() => undefined);
       await respond(styled);
       const state = await respond(measurePage(page, masks));
-      return { state, screenshot: await capture() };
+      // Both sides of a check count their time from the moment at which the document was ready. The
+      // browser knows it. An event would arrive here late whenever this process is busy.
+      const readyAt = await respond(page.evaluate(readDocumentTime).catch(() => 0));
+      const loadedAt = Math.min(Math.max(readyAt || 0, openedAt), Date.now());
+      const start = Date.now() - loadedAt;
+      const screenshot = await capture();
+      return { state, screenshot, loadedAt, start, end: Date.now() - loadedAt };
     };
 
     /** The document that the latest state was read from. */
@@ -872,21 +883,24 @@ export async function collectPageSnapshot(
 
     // A page that still moves is captured again until two captures in a row match. A number that
     // counts up, or content behind a placeholder, is then compared in its final state.
-    const startedAt = Date.now();
-    const rounds = options.rounds ?? captureRounds(1);
-    let latest: typeof first & ReturnType<typeof observe> & { failed?: boolean } = {
-      ...first,
-      ...observe(),
-    };
+    const { loadedAt } = first;
+    const rounds = options.rounds ?? captureRounds(1).base;
+    let latest: Pick<typeof first, 'state' | 'screenshot'> &
+      ReturnType<typeof observe> & { failed?: boolean } = { ...first, ...observe() };
     const captures = [latest];
-    let goesOn = await rounds.next(0, { moved: true, last: false });
-    for (let round = 1; goesOn; round += 1) {
-      const takenAt = Date.now();
+    let goesOn = await rounds.next({ start: first.start, end: first.end, moved: true });
+    while (goesOn) {
+      const start = Date.now() - loadedAt;
+      const before = observe();
       const again = await capture().catch(() => undefined);
-      const observed = observe();
+      const end = Date.now() - loadedAt;
+      const after = observe();
       // Equal captures are equal files. Reading the pixels of a tall page would take longer than
       // the pause between two captures.
       const moved = !again?.equals(latest.screenshot) || documents !== readDocument;
+      // A page at rest looked like this when the capture began. A slow capture can end much later,
+      // and the messages from that time belong to a later one.
+      const observed = moved ? after : before;
       let { state, screenshot } = latest;
       if (again && moved) {
         // The new content gets the same treatment as the page that loaded first.
@@ -899,9 +913,7 @@ export async function collectPageSnapshot(
       }
       latest = { state, screenshot, ...observed, ...(again ? {} : { failed: true }) };
       captures.push(latest);
-      // The time of the capture itself does not count, so a slow machine sees the same states.
-      const last = !again || takenAt - startedAt >= REPEAT_LIMIT_MS;
-      goesOn = await rounds.next(round, { moved, last });
+      goesOn = await rounds.next({ start, end, moved, failed: !again });
     }
     const chosen = rounds.chosen() ?? captures.length - 1;
     const compared = captures[chosen] ?? latest;

@@ -411,10 +411,15 @@ describe('git worktree local auto-compare runner', () => {
     const before = listeners();
     await expect(
       withGitWorktreeServers(
-        { cwd, baseRef: 'HEAD', baseSetupCmd: 'exit 7', serveCmd: 'exit 1' },
+        {
+          cwd,
+          baseRef: 'HEAD',
+          baseSetupCmd: `"${process.execPath}" -e "console.error('no lockfile');process.exit(7)"`,
+          serveCmd: 'exit 1',
+        },
         async () => {},
       ),
-    ).rejects.toThrow('Base setup command failed with exit code 7');
+    ).rejects.toThrow(/Base setup command failed with exit code 7\. Output:\s+no lockfile/);
     expect(countWorktrees(cwd)).toBe(1);
     expect(listeners()).toEqual(before);
   });
@@ -438,6 +443,17 @@ describe('git worktree local auto-compare runner', () => {
     );
 
     expect(countWorktrees(repoDir)).toBe(1);
+  });
+
+  it('rejects a base ref that Git would read as an option', async () => {
+    const cwd = createTempGitRepo();
+    const serve = vi.fn(async () => {});
+    for (const baseRef of ['--orphan', '-f', ' -b main', ' '])
+      await expect(
+        withGitWorktreeServers({ cwd, baseRef, serveCmd: 'exit 1' }, serve),
+      ).rejects.toThrow('Invalid git ref');
+    expect(serve).not.toHaveBeenCalled();
+    expect(countWorktrees(cwd)).toBe(1);
   });
 
   it('says when Git is missing or the server command is wrong', async () => {

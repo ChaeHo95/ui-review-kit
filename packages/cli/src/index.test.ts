@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { InspectReport, ReviewReport, ReviewSummary } from '@ui-review-kit/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG_FILENAME } from './config.js';
-import { CLI_VERSION, determineExitCode, formatVersion, runCli } from './index.js';
+import { determineExitCode } from './exit-code.js';
+import { CLI_VERSION, formatVersion, runCli } from './index.js';
 import type { AgentInspectJsonSummary, AgentJsonError, AgentJsonSummary } from './json-output.js';
 import { buildCheckImageSlug } from './write-images.js';
 

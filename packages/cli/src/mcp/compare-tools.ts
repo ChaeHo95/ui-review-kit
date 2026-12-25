@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { DEFAULT_CONCURRENCY, DEFAULT_TIMEOUT_MS, validateTargetUrl } from '@ui-review-kit/core';
 import { CliUsageError } from '../cli-args/types.js';
 import type { FailOnMode } from '../config.js';
+import { determineExitCode } from '../exit-code.js';
 import {
   addCaptureWarnings,
   DEFAULT_READY_PATH,
@@ -27,20 +28,6 @@ import {
 import { compareOutputSchema } from './output-schemas.js';
 import { toMcpJsonResult } from './result.js';
 import { compareGitRefInputSchema, compareUrlsInputSchema } from './schemas.js';
-
-function determineReviewExitCode(
-  status: 'pass' | 'warn' | 'fail',
-  visualChanges: number,
-  failOn: FailOnMode,
-): 0 | 1 {
-  if (failOn === 'none') {
-    return 0;
-  }
-  if (failOn === 'visual') {
-    return status === 'fail' || visualChanges > 0 ? 1 : 0;
-  }
-  return status === 'fail' ? 1 : 0;
-}
 
 export function registerCompareUrls(server: McpServer, context: McpToolContext): void {
   const { cwd, deps, executeReview, reserveOutput } = context;
@@ -103,11 +90,7 @@ export function registerCompareUrls(server: McpServer, context: McpToolContext):
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
 
-        const exitCode = determineReviewExitCode(
-          report.summary.status,
-          report.summary.visualChanges,
-          failOn,
-        );
+        const exitCode = determineExitCode(report.summary, failOn);
         const summaryPayload = buildAgentJsonSummary(
           report,
           reportJsonPath,
@@ -213,11 +196,7 @@ export function registerCompareGitRef(server: McpServer, context: McpToolContext
         const reportJsonPath = path.join(outDir, 'report.json');
         const reportHtmlPath = path.join(outDir, 'report.html');
 
-        const exitCode = determineReviewExitCode(
-          report.summary.status,
-          report.summary.visualChanges,
-          failOn,
-        );
+        const exitCode = determineExitCode(report.summary, failOn);
         const summaryPayload = buildAgentJsonSummary(
           report,
           reportJsonPath,

@@ -295,7 +295,7 @@ The default limits counted 8 of 13 small edits to one test page. A page backgrou
 - Content that never comes to rest, such as an animated image or a canvas, can differ in every run. Cover it with `--mask`.
 - JSON responses are compared by their top-level keys. Changes in nested fields are not reported.
 - A saved storage state has cookies and `localStorage`, but no `sessionStorage`. Use a header for an app that keeps its token there.
-- The tests of this repository run in full on Ubuntu and only in part on Windows. A comparison of a Next.js project with a branch needs `--base-setup-cmd` there.
+- On Windows, a comparison of a Next.js project with a branch needs `--base-setup-cmd`.
 
 ## Guides
 

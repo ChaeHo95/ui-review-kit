@@ -52,7 +52,8 @@ export async function checkReportHttp(cli, report) {
     try {
       await client.close();
       const [code] = await closed;
-      assert.equal(code, 0);
+      // Windows has no signals. It ends the process at once, so there is no exit code.
+      assert.equal(code, process.platform === 'win32' ? null : 0);
     } finally {
       clearTimeout(timer);
     }

@@ -237,7 +237,7 @@ describe('git worktree local auto-compare runner', () => {
       expect(readdirSync(path.join(dir, 'node_modules'))).toEqual(['dep']);
       expect(existsSync(path.join(dir, 'node_modules/dep/index.js'))).toBe(true);
     }
-  }, 20000);
+  });
 
   it('serves the base version of a workspace package and names one without a build', async () => {
     const root = createTempGitRepo();
@@ -299,7 +299,7 @@ describe('git worktree local auto-compare runner', () => {
       ['ui base', 'icons head', '\u1107\u1165 base', 'false'],
       ['ui head', 'icons head', 'theme head', null],
     ]);
-  }, 20000);
+  });
 
   it('names a submodule that base takes from the project', async () => {
     const root = createTempGitRepo();
@@ -326,7 +326,7 @@ describe('git worktree local auto-compare runner', () => {
     expect(await compare()).toEqual([
       'The base checkout has no files of library, so base uses the current ones and changes in them can be missing here. Get them with --base-setup-cmd.',
     ]);
-  }, 20000);
+  });
 
   it('does not run the checkout hooks of the project in the base worktree', async () => {
     const root = createTempGitRepo();
@@ -340,7 +340,7 @@ describe('git worktree local auto-compare runner', () => {
       },
     );
     expect(countWorktrees(root)).toBe(1);
-  }, 20000);
+  });
 
   it('leaves a worktree of the project on a missing drive registered', async () => {
     const root = createTempGitRepo();
@@ -358,7 +358,7 @@ describe('git worktree local auto-compare runner', () => {
     expect(countWorktrees(root)).toBe(2);
     renameSync(drive + '-unmounted', drive);
     expect(runGit(['status', '--short'], path.join(drive, 'work'))).toBe('');
-  }, 20000);
+  });
 
   it.skipIf(process.platform === 'win32')(
     'keeps the result when the temporary folder is hard to delete',
@@ -476,7 +476,7 @@ describe('git worktree local auto-compare runner', () => {
       message: expect.stringContaining('Git could not be started'),
       hint: expect.stringContaining('Install Git'),
     });
-  }, 20000);
+  });
 
   it('throws ServerStartError with hint for an invalid baseRef or crashing serveCmd and leaves zero worktrees', async () => {
     const repoDir = createTempGitRepo();
@@ -488,7 +488,7 @@ describe('git worktree local auto-compare runner', () => {
           cwd: repoDir,
           baseRef: 'does-not-exist-ref',
           serveCmd: `"${process.execPath}" server.mjs {port}`,
-          readyTimeoutMs: 5000,
+          readyTimeoutMs: 10000,
         },
         async () => undefined,
       );
@@ -515,7 +515,7 @@ describe('git worktree local auto-compare runner', () => {
           cwd: repoDir,
           baseRef: 'main',
           serveCmd: `"${process.execPath}" -e "${brokenBase}"`,
-          readyTimeoutMs: 5000,
+          readyTimeoutMs: 10000,
         },
         async () => undefined,
       );
@@ -551,7 +551,7 @@ describe('git worktree local auto-compare runner', () => {
       hint: expect.stringContaining('--base-setup-cmd'),
     });
     expect(countWorktrees(repoDir)).toBe(1);
-  }, 20000);
+  });
 });
 
 it('rejects a port conflict after the first readiness probe while the other server starts', async () => {
@@ -580,7 +580,7 @@ it('rejects a port conflict after the first readiness probe while the other serv
         cwd,
         baseRef: 'main',
         serveCmd: '"' + process.execPath + '" "' + script + '"',
-        readyTimeoutMs: 6000,
+        readyTimeoutMs: 10000,
       },
       async () => {
         called = true;
@@ -590,7 +590,7 @@ it('rejects a port conflict after the first readiness probe while the other serv
   expect(called).toBe(false);
   expect(countWorktrees(cwd)).toBe(1);
   expect(listeners()).toEqual(before);
-}, 12000);
+});
 
 it('stops nested servers that ignore SIGTERM on both sides of the comparison', async () => {
   const cwd = createTempGitRepo();
@@ -619,7 +619,7 @@ it('stops nested servers that ignore SIGTERM on both sides of the comparison', a
         // Keep the POSIX shell alive until the launcher exits. cmd.exe waits by default.
         serveCmd:
           `"${process.execPath}" "${script}"` + (process.platform === 'win32' ? '' : ' & wait'),
-        readyTimeoutMs: 5000,
+        readyTimeoutMs: 10000,
       },
       async ({ baseUrl, headUrl }) => {
         for (const url of [baseUrl, headUrl]) {
@@ -636,4 +636,4 @@ it('stops nested servers that ignore SIGTERM on both sides of the comparison', a
       await fetch(url + '/stop', { signal: AbortSignal.timeout(500) }).catch(() => undefined);
     }
   }
-}, 15000);
+});

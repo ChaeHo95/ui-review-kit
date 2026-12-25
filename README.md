@@ -18,7 +18,7 @@ This report compares two builds of the demo app in this repository. Pink marks t
 You need Node.js 20 or later. Install the tool and its browser in your project:
 
 ```bash
-pnpm add -D ui-review-kit@0.12.2
+pnpm add -D ui-review-kit@0.12.3
 pnpm dlx playwright@1.66.1 install chromium
 ```
 
@@ -93,7 +93,7 @@ The [CI guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/ci.md) h
 `urk mcp` is a local MCP server with seven tools. This command registers it in Claude Code. For Codex, replace `claude` with `codex`.
 
 ```bash
-claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.2 mcp
+claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.3 mcp
 ```
 
 Then ask for the review in your own words:

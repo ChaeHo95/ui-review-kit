@@ -9,7 +9,7 @@ This page takes you from the installation to a comparison of your changes with `
 Run these commands in your project.
 
 ```bash
-pnpm add -D ui-review-kit@0.12.2
+pnpm add -D ui-review-kit@0.12.3
 pnpm dlx playwright@1.66.1 install chromium
 pnpm exec urk doctor
 ```
@@ -32,11 +32,11 @@ The guides use pnpm. With npm, replace the start of each command:
 
 | pnpm                                          | npm                                      |
 | --------------------------------------------- | ---------------------------------------- |
-| `pnpm add -D ui-review-kit@0.12.2`            | `npm install -D ui-review-kit@0.12.2`    |
+| `pnpm add -D ui-review-kit@0.12.3`            | `npm install -D ui-review-kit@0.12.3`    |
 | `pnpm dlx playwright@1.66.1 install chromium` | `npx playwright@1.66.1 install chromium` |
 | `pnpm exec urk`                               | `npx urk`                                |
 
-To try the tool before you add it to a project, replace `pnpm exec urk` with `pnpm dlx ui-review-kit@0.12.2`.
+To try the tool before you add it to a project, replace `pnpm exec urk` with `pnpm dlx ui-review-kit@0.12.3`.
 
 ## Check one page
 

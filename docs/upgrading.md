@@ -2,9 +2,11 @@
 
 # Upgrade notes
 
-## Changes after 0.12.2
+## Upgrade to 0.12.3
 
-These changes are on the `main` branch. No npm version contains them yet.
+Run `pnpm add -D ui-review-kit@0.12.3` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
+
+A workflow that pins the action to `v0.12` gets this version without a change. If it pins `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move, and read [the runs that can end with another result](#results-that-can-differ) first.
 
 On Windows, a run now waits up to two seconds for a file that another program has open. A virus scanner can open each new file for a moment, and Windows lets nobody move or delete the file until then. Up to 0.12.2, the run ended with exit code 2 at once. An audit also left the folder `.audit-in-progress` behind, and every later audit in the same directory stopped until you deleted it.
 
@@ -20,11 +22,9 @@ The guides are now split by topic, and [their list](README.md) shows the order. 
 
 A security problem can now be [reported in private](https://github.com/chaeho95/ui-review-kit/security/policy).
 
-## Upgrade to 0.12.2
+## Changes in 0.12.2
 
-Run `pnpm add -D ui-review-kit@0.12.2` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
-
-A workflow that pins the action to `v0.12` gets this version without a change. If it pins `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move, and read [the runs that can end with another result](#results-that-can-differ) first.
+This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
 
 An audit that can neither save its results nor put the earlier ones back now keeps the earlier files and names their folder. This can happen on Windows while another program holds a file open. Up to 0.12.1, the audit deleted them. A comparison kept them before, and the names in that folder now contain the name of each file.
 

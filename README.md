@@ -222,7 +222,7 @@ Ask for the review in your own words, for example with this prompt.
 
 > Compare my working tree with main on /pricing at mobile size. Show me each changed area and the cause of every new issue. Fix the overflow and run the same check again.
 
-`compare_git_ref` runs the shell commands that you pass, and `run_scenario` clicks and types in your app. Both declare `destructiveHint: true`, so a client that follows the hint asks you first. In [a test](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#approval-prompts), Codex and Claude Code asked before both. With approvals turned off in its settings, Codex ran them without asking. An agent without MCP can use the CLI with `--json`. `pnpm exec urk init --skill` installs the guide that tells it which field to read first. The page on [agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) has the setup for desktop clients.
+`compare_git_ref` runs the shell commands that you pass, and `run_scenario` clicks and types in your app. Both declare `destructiveHint: true`, so a client that follows the hint asks you first. In [a test](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md#approval-prompts), Codex, Claude Code and Antigravity CLI asked before both. With approvals turned off in its settings, Codex ran them without asking. An agent without MCP can use the CLI with `--json`. `pnpm exec urk init --skill` installs the guide that tells it which field to read first. The page on [agents and MCP](https://github.com/chaeho95/ui-review-kit/blob/main/docs/agents.md) has the setup for desktop clients.
 
 ## Review accessibility and design
 

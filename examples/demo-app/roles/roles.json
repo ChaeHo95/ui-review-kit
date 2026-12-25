@@ -1,0 +1,42 @@
+{
+  "base": "http://127.0.0.1:4173",
+  "head": "http://127.0.0.1:4174",
+  "route": "/workspace",
+  "viewport": "mobile",
+  "roles": [
+    {
+      "name": "guest",
+      "steps": [
+        {
+          "action": "visible",
+          "selector": "#sign-in"
+        }
+      ]
+    },
+    {
+      "name": "viewer",
+      "storageState": "viewer.json",
+      "expectedStatus": 403,
+      "steps": [
+        {
+          "action": "visible",
+          "selector": "#access-notice"
+        }
+      ]
+    },
+    {
+      "name": "admin",
+      "storageState": "admin.json",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#open-settings"
+        },
+        {
+          "action": "visible",
+          "selector": "#admin-settings[open]"
+        }
+      ]
+    }
+  ]
+}

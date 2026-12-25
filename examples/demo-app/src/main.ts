@@ -183,9 +183,56 @@ async function renderPricing(root: HTMLElement): Promise<void> {
   }
 }
 
+/** One address with three screens. Both builds look the same, except for the settings dialog. */
+function renderWorkspace(root: HTMLElement): void {
+  // A real app must take the role from a session that the server checks.
+  const role = /(?:^|; )role=(\w+)/.exec(document.cookie)?.[1] ?? 'guest';
+  const screens: Record<string, string> = {
+    guest: `
+      <h1>Sign in</h1>
+      <form id="sign-in" class="workspace-card">
+        <label>Email <input type="email" autocomplete="email" /></label>
+        <button class="workspace-button" type="submit">Continue</button>
+      </form>
+    `,
+    viewer: `
+      <h1>Workspace</h1>
+      <p id="access-notice" class="workspace-card">Ask an administrator for access.</p>
+    `,
+    admin: `
+      <h1>Workspace</h1>
+      <div class="workspace-card">
+        <p>3 projects</p>
+        <button id="open-settings" class="workspace-button" type="button">Settings</button>
+      </div>
+      <dialog
+        id="admin-settings"
+        class="settings-dialog ${variant === 'head' ? 'settings-dialog--head' : ''}"
+        aria-labelledby="settings-title"
+      >
+        <h2 id="settings-title">Settings</h2>
+        <p>Members get an email when a check fails.</p>
+        <button class="workspace-button" type="button">Save</button>
+      </dialog>
+    `,
+  };
+
+  root.innerHTML = `
+    <div class="page-shell">
+      <header class="site-header"><a class="brand" href="/">Acme Cloud</a></header>
+      <main class="workspace-main">${screens[role] ?? screens.guest}</main>
+    </div>
+  `;
+  document.getElementById('open-settings')?.addEventListener('click', () => {
+    document.querySelector<HTMLDialogElement>('#admin-settings')?.showModal();
+  });
+}
+
 if (app) {
   if (pathname === '/pricing') {
     void renderPricing(app);
+  } else if (pathname === '/workspace') {
+    renderWorkspace(app);
   } else {
     renderHome(app);
   }

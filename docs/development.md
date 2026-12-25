@@ -29,17 +29,31 @@ Run this command in a third terminal. The demo intentionally fails the compariso
 node packages/cli/dist/index.js --base http://127.0.0.1:4173 --head http://127.0.0.1:4174 --routes /,/pricing --no-open
 ```
 
-## Build the live demo report
+## Build the live demo pages
 
-The [live demo](https://chaeho95.github.io/ui-review-kit/) is the offline report from the comparison above, published as one HTML file. Build the same page after `pnpm run build`.
+GitHub Pages shows what three commands find in the demo app. Build the same pages after `pnpm run build`.
 
 ```bash
 pnpm run build:demo-report
 ```
 
-The script starts both demo variants, compares `/` and `/pricing` on desktop and mobile, and writes `.demo-pages/index.html`. It prints the file size in bytes. It stops when the page lacks one of the demo findings or contains a path from the build machine. Pass `--out` after the script path to write to another directory. Git ignores `.demo-pages/`.
+| Page                                                               | Command                                              | File in `.demo-pages/`                          |
+| ------------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
+| [Comparison](https://chaeho95.github.io/ui-review-kit/)            | The comparison above, on `/` and `/pricing`          | `index.html`                                    |
+| [Page review](https://chaeho95.github.io/ui-review-kit/audit/)     | `audit` on `/pricing` of the head build              | `audit/index.html`                              |
+| [Results by role](https://chaeho95.github.io/ui-review-kit/roles/) | `scenario` with `examples/demo-app/roles/roles.json` | `roles/index.html` and one report for each role |
 
-The Pages workflow publishes the page from `main` when the viewer, the core package, the CLI, the demo app, the script or the workflow changes. It also runs on manual start. It does not run for pull requests or releases: the merge that sets a release version already publishes that commit.
+The script starts both demo variants and prints the size of each file in bytes. It stops when a page lacks one of the demo findings or contains a path from the build machine. Pass `--out` after the script path to write to another directory. Git ignores `.demo-pages/`.
+
+To run the roles alone, start the two servers from the previous section and pass the plan to the CLI. Expect exit code 1.
+
+```bash
+node packages/cli/dist/index.js scenario examples/demo-app/roles/roles.json --out .ui-review-kit/roles
+```
+
+The page `/workspace` of the demo app reads the role from a plain cookie, so the two state files next to the plan hold no secret. A real app must take the role from a session that the server checks.
+
+The Pages workflow publishes the pages from `main` when the viewer, the core package, the CLI, the demo app, the script or the workflow changes. It also runs on manual start. It does not run for pull requests or releases: the merge that sets a release version already publishes that commit.
 
 ## Keep the supported Node.js versions
 

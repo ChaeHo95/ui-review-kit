@@ -234,7 +234,7 @@ pnpm exec urk audit http://127.0.0.1:3000/pricing
 
 ![The page review of the demo pricing page shows the screenshot next to one color contrast violation on the orange badge.](docs/assets/audit-report.png)
 
-On the demo pricing page it finds white text on an orange badge with too little contrast and names the element, `.eyebrow-badge`. `audit.html` ends with a checklist for the parts that no rule can judge, such as the keyboard focus and the output of a screen reader. Add `--fail-on accessibility` to exit with 1 on a violation. The [page review guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) covers sign-in, the dark theme and the design observations.
+On the demo pricing page it finds white text on an orange badge with too little contrast and names the element, `.eyebrow-badge`. You can [open this review](https://chaeho95.github.io/ui-review-kit/audit/) in your browser. `audit.html` ends with a checklist for the parts that no rule can judge, such as the keyboard focus and the output of a screen reader. Add `--fail-on accessibility` to exit with 1 on a violation. The [page review guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/audit.md) covers sign-in, the dark theme and the design observations.
 
 ## Compare screens by role
 
@@ -270,7 +270,11 @@ A guest, a viewer and an administrator can see three different screens at one ad
 pnpm exec urk scenario roles.json --out .ui-review-kit/roles
 ```
 
-A role signs in with a saved Playwright [storage state](https://playwright.dev/docs/auth) or with a header from an environment variable. `expectedStatus` fails the viewer above as soon as the page stops answering with 403. Each role that finishes has its own report, and `index.html` in the output folder links them. A visual change always fails a scenario. The [sign-in guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md) lists the steps `click`, `hover`, `fill`, `press`, `visible` and `hidden` with examples.
+A role signs in with a saved Playwright [storage state](https://playwright.dev/docs/auth) or with a header from an environment variable. Each role that finishes has its own report, and `index.html` in the output folder links them. A visual change always fails a scenario.
+
+The demo app has such a page, and the [results of this plan](https://chaeho95.github.io/ui-review-kit/roles/) are online. The guest passes. The viewer fails although both screens look the same, because the new version answers with 200 where `expectedStatus` asks for 403. The admin fails because the settings dialog became wider than the phone.
+
+The [sign-in guide](https://github.com/chaeho95/ui-review-kit/blob/main/docs/auth.md) lists the steps `click`, `hover`, `fill`, `press`, `visible` and `hidden` with examples.
 
 ## Private data
 

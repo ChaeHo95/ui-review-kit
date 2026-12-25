@@ -389,6 +389,62 @@ body {
   height: 48px;
 }
 
+.workspace-main {
+  margin-top: 24px;
+}
+
+.workspace-main h1,
+.settings-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.5rem;
+}
+
+.workspace-card {
+  margin: 0;
+  padding: 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.workspace-card p,
+.settings-dialog p {
+  margin: 0 0 12px;
+}
+
+.workspace-card input {
+  display: block;
+  width: 100%;
+  margin: 4px 0 14px;
+  padding: 10px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.workspace-button {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+}
+
+.settings-dialog {
+  width: 300px;
+  padding: 20px;
+  border: 0;
+  border-radius: 12px;
+}
+
+/* The regression of the head build: the dialog no longer fits on a phone. */
+.settings-dialog--head {
+  width: 440px;
+  max-width: none;
+}
+
 @media (max-width: 760px) {
   .page-shell {
     padding: 14px 12px 28px;

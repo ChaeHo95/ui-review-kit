@@ -100,9 +100,9 @@ An agent with an MCP connection can call [`run_scenario`](agents.md#connect-an-m
 
 The command prints JSON and saves each completed comparison under its role name. Open `.ui-review-kit/roles/member/report.html` to inspect the member result. The page at `indexHtmlPath`, `index.html` in the output directory, lists the result, the warning count and the status mismatches of every role and links each report. It works offline. Share the whole directory, because the links are relative. If the directory already has an `index.html` from another tool, the command keeps that file and returns `indexWarning`. Check each role's `exitCode` before you use its report. A run error (2) takes precedence over a visual or regression failure (1). All roles must pass for exit code 0. Add `--color-scheme dark` after the output directory to compare every role on the dark theme. The command reads `colorScheme` from the default project config and ignores every other key.
 
-![The scenario results page lists a guest that passed, a viewer that failed because the head build answered with HTTP 200 where 403 was expected, and an admin whose second step timed out.](assets/scenario-index.png)
+![The scenario results page lists a guest that passed, a viewer that failed because the head build answered with HTTP 200 where 403 was expected, and an admin that failed.](assets/scenario-index.png)
 
-This page belongs to a sample app with three roles. The guest passed. The viewer saw the access notice on both builds, but head sent it with HTTP 200 where the plan expects 403. The settings dialog of the admin never opened on head, so that role has no report.
+These are the [results of the demo app](https://chaeho95.github.io/ui-review-kit/roles/), where each link opens the report of a role. The guest passed. The viewer saw the same access notice on both builds, but head sent it with HTTP 200 where the plan expects 403. The settings dialog of the admin is wider than the phone on head. The [plan and its two state files](https://github.com/chaeho95/ui-review-kit/tree/main/examples/demo-app/roles) are in the repository. A role that could not finish its steps appears as "Not verified" with the step that stopped, and it has no report to open.
 
 ## Expect a refusal
 

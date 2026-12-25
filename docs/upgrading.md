@@ -14,6 +14,8 @@ A comparison now matches the captures of base and head by the time since each pa
 
 The guides are now split by topic, and [their list](README.md) shows the order. The README is a summary. Links from earlier versions lead to the new pages.
 
+A security problem can now be [reported in private](https://github.com/chaeho95/ui-review-kit/security/policy).
+
 ## Upgrade to 0.12.2
 
 Run `pnpm add -D ui-review-kit@0.12.2` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.

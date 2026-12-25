@@ -15,10 +15,9 @@ import {
   runInspect,
   runReview,
   type InspectReport,
-  type InspectSummary,
   type ReviewReport,
-  type ReviewSummary,
 } from '@ui-review-kit/core';
+import { determineExitCode, determineInspectExitCode } from './exit-code.js';
 import { addCaptureWarnings, withGitWorktreeServers } from './git-worktree.js';
 import { buildAgentJsonSummary, buildInspectJsonSummary, formatJsonError } from './json-output.js';
 import { startMcpStdioServer } from './mcp-server.js';
@@ -28,7 +27,6 @@ import {
   CliUsageError,
   parseCliArgs,
   type FailOnMode,
-  type InspectFailOnMode,
   type ParseArgsEnv,
   type ParsedGitRefArgs,
   type ParsedRunArgs,
@@ -111,26 +109,6 @@ export function formatHelp(): string {
     '  Automatically loads ./ui-review-kit.config.json when present unless --no-config is set.',
     '  Precedence: CLI flags > config file > built-in defaults.',
   ].join('\n');
-}
-
-export function determineExitCode(summary: ReviewSummary, failOn: FailOnMode): 0 | 1 {
-  if (failOn === 'none') {
-    return 0;
-  }
-  if (failOn === 'visual') {
-    return summary.status === 'fail' || summary.visualChanges > 0 ? 1 : 0;
-  }
-  return summary.status === 'fail' ? 1 : 0;
-}
-
-export function determineInspectExitCode(
-  summary: InspectSummary,
-  failOn: InspectFailOnMode,
-): 0 | 1 {
-  if (failOn === 'none') {
-    return 0;
-  }
-  return summary.status === 'fail' ? 1 : 0;
 }
 
 // A screenshot that misses part of the page must not look like a clean result.

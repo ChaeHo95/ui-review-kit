@@ -3,11 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { PNG } from 'pngjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { reportServer } from './report-http.js';
+import { reportServer, serveReport } from './report-http.js';
 
 it('serves one immutable comparison to an authenticated MCP client', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'urk-http-'));
@@ -68,6 +68,9 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
     const endpoint = new URL('http://127.0.0.1:' + addr.port + '/mcp');
     const headers = { authorization: 'Bearer ' + token };
     expect((await fetch(endpoint, { method: 'POST' })).status).toBe(401);
+    const guess = { authorization: 'Bearer ' + randomBytes(32).toString('hex') };
+    expect((await fetch(endpoint, { method: 'POST', headers: guess })).status).toBe(401);
+    expect((await fetch(new URL('/report.json', endpoint), { headers })).status).toBe(404);
     expect(
       (await fetch(endpoint, { headers: { ...headers, origin: 'https://example.org' } })).status,
     ).toBe(403);
@@ -106,6 +109,49 @@ it('serves one immutable comparison to an authenticated MCP client', async () =>
     await client.close();
     server.close();
     server.closeAllConnections();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+it('ends with exit code 2 without a token, a report or a port to serve', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'urk-http-'));
+  const report = {
+    schemaVersion: '0.1',
+    createdAt: new Date().toISOString(),
+    summary: {
+      status: 'pass',
+      totalChecks: 0,
+      visualChanges: 0,
+      newConsoleErrors: 0,
+      newLayoutIssues: 0,
+      networkRegressions: 0,
+    },
+    viewports: [],
+    results: [],
+  };
+  const file = path.join(dir, 'report.json');
+  writeFileSync(file, JSON.stringify(report));
+  const stderr = vi.fn();
+  const serve = (token: string, ...args: string[]) => {
+    vi.stubEnv('UI_REVIEW_KIT_MCP_TOKEN', token);
+    return serveReport(['mcp-http', ...args], { stdout: vi.fn(), stderr, env: { cwd: dir } }, '1');
+  };
+  const token = randomBytes(32).toString('hex');
+  try {
+    // The report itself can be served, so each call fails for the reason it names.
+    expect(() => reportServer(file, token, '1')).not.toThrow();
+    expect(await serve('', 'report.json', '--port', '43110')).toBe(2);
+    expect(await serve('private-fixture', 'report.json', '--port', '43110')).toBe(2);
+    expect(await serve(token, 'missing.json', '--port', '43110')).toBe(2);
+    expect(await serve(token, 'report.json', '--port', '0')).toBe(2);
+    expect(await serve(token, 'report.json')).toBe(2);
+    expect(stderr).toHaveBeenCalledTimes(5);
+    for (const [message] of stderr.mock.calls) {
+      expect(message).toMatch(/^Cannot serve report\. .*UI_REVIEW_KIT_MCP_TOKEN/);
+      expect(message).not.toContain('private-fixture');
+    }
+  } finally {
+    vi.unstubAllEnvs();
     rmSync(dir, { force: true, recursive: true });
   }
 });

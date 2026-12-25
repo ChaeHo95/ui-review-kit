@@ -1215,6 +1215,51 @@ it('stops every tool before it opens a page when a result cannot get its place',
   }
 });
 
+it('applies failOn to the exit code of both comparison tools', async () => {
+  const dir = createTempDir();
+  const { summary } = makeReviewReport();
+  const cases = [
+    ['none', { ...summary, status: 'fail' }, 0],
+    ['visual', { ...summary, status: 'warn', visualChanges: 1 }, 1],
+    ['visual', { ...summary, status: 'pass', visualChanges: 0 }, 0],
+    ['regressions', { ...summary, status: 'warn', visualChanges: 1 }, 0],
+    ['regressions', { ...summary, status: 'fail' }, 1],
+  ] as const;
+  const review = vi.fn<typeof runReview>();
+  const { client, close } = await connectTestMcp({
+    cwd: dir,
+    templatePath: writeViewerTemplate(dir),
+    runReviewFn: review,
+    withGitWorktreeServersFn: async (_options, callback) =>
+      callback({
+        baseUrl: 'http://127.0.0.1:1',
+        headUrl: 'http://127.0.0.1:2',
+        baseRef: 'HEAD',
+        baseCommit: '0'.repeat(40),
+        worktreeDir: dir,
+      }),
+  });
+  try {
+    for (const [name, args] of [
+      ['compare_urls', { baseUrl: 'http://localhost:1', headUrl: 'http://localhost:2' }],
+      ['compare_git_ref', { baseRef: 'HEAD', serveCmd: 'npm start' }],
+    ] as const)
+      for (const [failOn, result, exitCode] of cases) {
+        review.mockResolvedValueOnce(makeReviewReport({ summary: result }));
+        const response = await client.callTool({
+          name,
+          arguments: { ...args, failOn, out: 'out' },
+        });
+        expect(response.structuredContent, `${name} ${failOn}`).toMatchObject({
+          ok: exitCode === 0,
+          exitCode,
+        });
+      }
+  } finally {
+    await close();
+  }
+});
+
 it('keeps the recovery hint for a damaged storage state file in every tool', () => {
   for (const tool of ['inspect_url', 'compare_urls', 'compare_git_ref'] as const) {
     const result = toMcpErrorResult(new StorageStateError('/tmp/state.json', 'is empty'), tool);

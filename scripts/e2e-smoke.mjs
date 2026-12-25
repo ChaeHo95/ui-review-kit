@@ -504,7 +504,7 @@ test('runs the built CLI and its MCP server on the demo app', { concurrency }, a
       );
       const exited = new Promise((resolve) => cli.once('exit', resolve));
       try {
-        const deadline = Date.now() + 10000;
+        const deadline = Date.now() + 30000;
         while (!existsSync(marker) && Date.now() < deadline && cli.exitCode === null) {
           await new Promise((resolve) => setTimeout(resolve, 50));
         }

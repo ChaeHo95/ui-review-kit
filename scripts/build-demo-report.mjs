@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -78,12 +86,9 @@ export function readEmbeddedReport(html) {
   return JSON.parse(html.slice(start + REPORT_MARKER.length, end));
 }
 
-export function checkDemoPage(html, privatePaths) {
+function checkPublicPage(html, privatePaths) {
   assert.match(html, /^<!doctype html>/i, 'The page must start with an HTML doctype.');
-  assert.ok(html.includes('<div id="root"></div>'), 'The page must contain the viewer mount.');
   assert.match(html.trimEnd(), /<\/html>$/i, 'The page must end with a closing html tag.');
-
-  const report = readEmbeddedReport(html);
   // Screenshot data is Base64 and can spell any short string by chance, so leave it out.
   const text = html
     .replaceAll(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, '')
@@ -91,7 +96,49 @@ export function checkDemoPage(html, privatePaths) {
   for (const fragment of ['/Users/', '/home/', 'C:\\Users\\', ...privatePaths]) {
     assert.ok(!text.includes(fragment), `The page exposes a local path fragment: ${fragment}`);
   }
+}
 
+/** The page review of the demo: one contrast violation and no request for another file. */
+export function checkAuditPage(html, privatePaths) {
+  checkPublicPage(html, privatePaths);
+  assert.ok(html.includes('color-contrast'), 'Expected a color contrast violation.');
+  assert.ok(html.includes('.eyebrow-badge'), 'Expected the selector of the orange badge.');
+  assert.doesNotMatch(
+    html,
+    /<script[^>]*\ssrc=|<link\s|<img[^>]*\ssrc="(?!data:)/i,
+    'The page must not load another file.',
+  );
+}
+
+/** The role results of the demo: a pass, an unexpected HTTP status and a dialog that is too wide. */
+export function checkScenarioPages(result, pages, privatePaths) {
+  for (const html of Object.values(pages)) checkPublicPage(html, privatePaths);
+  const role = (name) => result.results.find((item) => item.role === name);
+  assert.equal(role('guest')?.exitCode, 0, 'Expected the guest to pass.');
+  assert.ok(
+    role('viewer')?.exitCode === 1 &&
+      role('viewer').statusMismatches?.some(
+        ({ side, expected, actual }) => side === 'head' && expected === 403 && actual === 200,
+      ),
+    'Expected HTTP 200 instead of 403 for the viewer in the head build.',
+  );
+  assert.ok(
+    role('admin')?.exitCode === 1 &&
+      role('admin').review.checks.some((check) => check.layout.horizontalOverflow),
+    'Expected a dialog that is too wide for the admin in the head build.',
+  );
+  for (const { role: name } of result.results) {
+    const file = `${name}/report.html`;
+    assert.ok(pages['index.html'].includes(`href="./${file}"`), `Expected a link to ${file}.`);
+    assert.ok(pages[file], `Expected the page ${file}.`);
+  }
+}
+
+export function checkDemoPage(html, privatePaths) {
+  checkPublicPage(html, privatePaths);
+  assert.ok(html.includes('<div id="root"></div>'), 'The page must contain the viewer mount.');
+
+  const report = readEmbeddedReport(html);
   const results = report.results;
   assert.equal(report.summary.status, 'fail');
   assert.equal(results.length, 4);
@@ -122,6 +169,23 @@ export function checkDemoPage(html, privatePaths) {
   return report;
 }
 
+/** Runs the built CLI. The demo carries intended regressions, so each run names its exit code. */
+function runCli(args, cwd, expectedCode) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cliBinPath, ...args], { cwd });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.once('error', reject);
+    child.once('close', (code) => {
+      if (code === expectedCode) resolve(stdout);
+      else
+        reject(new Error(`Expected exit code ${expectedCode}, got ${code}.\n${stdout}\n${stderr}`));
+    });
+  });
+}
+
 async function main() {
   const outDir = parseOutDir(process.argv.slice(2));
   assert.ok(existsSync(cliBinPath), `Built CLI not found at ${cliBinPath}. Run "pnpm run build".`);
@@ -140,36 +204,50 @@ async function main() {
       waitForServer(`${headUrl}/`, servers[1].getLogs),
     ]);
 
-    const run = spawnSync(
-      process.execPath,
-      [
-        cliBinPath,
-        '--base',
-        baseUrl,
-        '--head',
-        headUrl,
-        '--routes',
-        '/,/pricing',
-        '--out',
-        tempDir,
-        '--no-open',
-      ],
-      { cwd: tempDir, encoding: 'utf8' },
+    // The plan names the ports of the documentation. Write a copy with the ports of this run.
+    const rolesDir = path.join(tempDir, 'plan');
+    cpSync(path.join(demoAppDir, 'roles'), rolesDir, { recursive: true });
+    const planPath = path.join(rolesDir, 'roles.json');
+    const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+    writeFileSync(planPath, JSON.stringify({ ...plan, base: baseUrl, head: headUrl }));
+
+    const compare = ['--base', baseUrl, '--head', headUrl, '--routes', '/,/pricing', '--no-open'];
+    const [, , scenarioOutput] = await Promise.all([
+      runCli([...compare, '--out', 'review'], tempDir, 1),
+      runCli(['audit', `${headUrl}/pricing`, '--out', 'audit'], tempDir, 0),
+      runCli(['scenario', planPath, '--out', 'roles'], tempDir, 1),
+    ]);
+
+    const read = (file) => readFileSync(path.join(tempDir, file), 'utf8');
+    const privatePaths = [repoRoot, homedir(), tempDir];
+    const report = read('review/report.html');
+    checkDemoPage(report, privatePaths);
+    const audit = read('audit/audit.html');
+    checkAuditPage(audit, privatePaths);
+    const scenario = JSON.parse(scenarioOutput);
+    const rolePages = Object.fromEntries(
+      ['index.html', ...scenario.results.map(({ role }) => `${role}/report.html`)].map((file) => [
+        file,
+        read(`roles/${file}`),
+      ]),
     );
-    // The head variant carries intended regressions, so the comparison must fail its policy.
-    assert.equal(run.status, 1, `Expected exit code 1.\n${run.stdout}\n${run.stderr}`);
+    checkScenarioPages(scenario, rolePages, privatePaths);
 
-    const html = readFileSync(path.join(tempDir, 'report.html'), 'utf8');
-    checkDemoPage(html, [repoRoot, homedir(), tempDir]);
-
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(path.join(outDir, 'index.html'), html);
+    const pages = {
+      'index.html': report,
+      'audit/index.html': audit,
+      ...Object.fromEntries(
+        Object.entries(rolePages).map(([file, html]) => [`roles/${file}`, html]),
+      ),
+    };
+    for (const [file, html] of Object.entries(pages)) {
+      const target = path.join(outDir, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, html);
+      const bytes = Buffer.byteLength(html);
+      console.log(`Wrote ${target} (${bytes} bytes, ${(bytes / 1024).toFixed(1)} KiB)`);
+    }
     writeFileSync(path.join(outDir, '.nojekyll'), '');
-
-    const bytes = Buffer.byteLength(html);
-    console.log(
-      `Wrote ${path.join(outDir, 'index.html')} (${bytes} bytes, ${(bytes / 1024).toFixed(1)} KiB)`,
-    );
   } finally {
     await Promise.all(servers.map(stop));
     rmSync(tempDir, { recursive: true, force: true });

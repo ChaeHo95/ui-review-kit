@@ -1,4 +1,4 @@
-import { expiredCookieWarning, readStorageState } from './storage-state.js';
+import { expiredCookieWarning, otherAddressWarning, readStorageState } from './storage-state.js';
 import { captureRounds } from './capture-rounds.js';
 import {
   DEFAULT_COLOR_SCHEME,
@@ -151,6 +151,13 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewReport
         headSnapshot.captureWarnings.push(
           'Crawl could not collect links on this route. Check the page and list child routes explicitly.',
         );
+      for (const [snapshot, url] of [
+        [baseSnapshot, task.routeBaseUrl],
+        [headSnapshot, task.routeHeadUrl],
+      ] as const) {
+        const otherAddress = otherAddressWarning(savedState, url);
+        if (otherAddress) snapshot.captureWarnings.unshift(otherAddress);
+      }
       const captureWarnings = mergeCaptureWarnings(
         baseSnapshot.captureWarnings,
         headSnapshot.captureWarnings,

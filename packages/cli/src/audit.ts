@@ -10,6 +10,7 @@ import {
   inspectDesign,
   waitForAuditPage,
   expiredCookieWarning,
+  otherAddressWarning,
   launchReviewBrowser,
   readStorageState,
   StorageStateError,
@@ -168,10 +169,11 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
   }
   // A damaged sign-in state must stop the audit before a browser starts.
   progress.step = 'state';
-  const expired = expiredCookieWarning(
-    storageState === undefined ? undefined : readStorageState(storageState),
-    [target.href],
-  );
+  const savedState = storageState === undefined ? undefined : readStorageState(storageState);
+  const stateWarnings = [
+    expiredCookieWarning(savedState, [target.href]),
+    otherAddressWarning(savedState, target.href),
+  ];
   progress.step = 'output';
   assertOutputs(out, ['audit.json', 'audit.html']);
   mkdirSync(out, { recursive: true });
@@ -193,8 +195,8 @@ export async function performAudit(options: AuditOptions, progress: AuditProgres
       stage,
       failOnAccessibility,
       progress,
+      stateWarnings,
       colorScheme,
-      expired,
       headers,
     );
     progress.step = 'output';
@@ -214,8 +216,8 @@ async function collectAudit(
   stage: string,
   failOnAccessibility: boolean,
   progress: AuditProgress,
+  stateWarnings: (string | undefined)[],
   colorScheme?: 'light' | 'dark',
-  expired?: string,
   headers?: Record<string, string>,
 ) {
   progress.step = 'browser';
@@ -257,7 +259,11 @@ async function collectAudit(
         const result = await endWithin(new AxeBuilder({ page }).analyze(), AXE_LIMIT_MS);
         progress.step = 'destination';
         verifyDestination(page.url(), target);
-        const warning = [expired, loadingWarning, hashRouteWarning(target, new URL(page.url()))]
+        const warning = [
+          ...stateWarnings,
+          loadingWarning,
+          hashRouteWarning(target, new URL(page.url())),
+        ]
           .filter(Boolean)
           .join(' ');
         checks.push({

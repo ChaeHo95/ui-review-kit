@@ -23,9 +23,18 @@ pnpm exec urk inspect http://127.0.0.1:3000/workspace \
   --storage-state .auth/member.json --out .ui-review-kit/member
 ```
 
-A comparison uses one state for both versions. Cookies belong to a host and apply to all of its ports. `localStorage` belongs to one address with its port, so a token that is stored there works only on the port where you saved it. That excludes `--base-ref`, which starts both servers on free ports. Use a header for such an app, or let the test environment keep the token in a cookie. If the two versions need different states, inspect them separately.
+A comparison uses one state for both versions. If they need different states, inspect them separately. Where the state works depends on the place in which the app keeps the session:
 
-A state file does not contain `sessionStorage`, so an app that keeps its token there starts signed out. A header helps there too.
+| The app keeps the session in | The state works                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| a cookie                     | on every port of the host where you signed in. `localhost` and `127.0.0.1` are two hosts.                   |
+| `localStorage`               | only at the address where you signed in, with its port.                                                     |
+| IndexedDB, as Firebase does  | only at that address, and only if a script saved it with `context.storageState({ path, indexedDB: true })`. |
+| `sessionStorage`             | nowhere, because a state file does not contain it.                                                          |
+
+`--base-ref` opens both versions at `127.0.0.1` on free ports. A cookie works there if you signed in at `127.0.0.1`. A token in `localStorage` does not. For such an app, start both versions yourself, sign in at both addresses in the same browser window, and compare them with `--base` and `--head`. A header can replace the sign-in if the server reads it.
+
+If the state holds nothing for the address of a page, or a token in `localStorage` for another port of the same host, the check lists a warning. Without a valid sign-in, both versions show the same sign-in screen and the comparison passes.
 
 A file that is empty, cut off or not a saved browser state stops the run with `INVALID_ARGS` before the browser starts. An MCP tool returns the same code with a hint to save the state again. The `audit` and `scenario` commands report the same reason in their `error` text without the file path.
 

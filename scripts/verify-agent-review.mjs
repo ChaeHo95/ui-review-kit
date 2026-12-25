@@ -47,7 +47,7 @@ export function checkHelperTokens(helper, parent) {
 }
 
 // Resolve the dependencies that shipped with the CLI, even with pnpm's isolated layout.
-export async function checkAgentReview(cwd, { tokens = false } = {}) {
+export async function checkAgentReview(cwd, { tokens = false, savedState = false } = {}) {
   const load = createRequire(
     realpathSync(path.join(cwd, 'node_modules/ui-review-kit/package.json')),
   );
@@ -110,7 +110,7 @@ export async function checkAgentReview(cwd, { tokens = false } = {}) {
     const dist = realpathSync(path.join(cwd, 'node_modules/ui-review-kit/dist'));
     await checkAgentRecheck(client, cwd);
     await checkRoleViews(client, path.join(dist, 'index.js'), cwd);
-    const checkout = await checkGitReview(client, cwd);
+    const checkout = await checkGitReview(client, cwd, { savedState });
     const helper = path.join(dist, 'skills/ui-review-kit/scripts/design-evidence.mjs');
     const evidence = JSON.parse(
       execFileSync(process.execPath, [helper, 'HEAD'], { cwd: checkout, encoding: 'utf8' }),

@@ -12,6 +12,10 @@ A temporary folder that cannot be deleted no longer turns a saved result into an
 
 A comparison now matches the captures of base and head by the time since each page loaded. Up to 0.12.2, it matched them by their number. When a busy computer held up one capture for two seconds or more, head could show a later state than base, and an unchanged page failed with a visual change or a console error that both builds have.
 
+A check that uses a saved sign-in state now lists a [warning](checks.md#warnings-about-a-capture) if the state holds nothing for the address of the page, or a token in `localStorage` for another port of the same host. Both versions show the same sign-in screen then, and up to 0.12.2 such a comparison passed without a hint. This happens with `--base-ref`, which opens `127.0.0.1` on free ports. The warning does not change the exit code. [Use the state](auth.md#use-the-state) says where a sign-in works.
+
+The warning about expired cookies now also counts cookies that are marked as secure on `localhost`, because the browser sends them there over plain HTTP.
+
 The guides are now split by topic, and [their list](README.md) shows the order. The README is a summary. Links from earlier versions lead to the new pages.
 
 A security problem can now be [reported in private](https://github.com/chaeho95/ui-review-kit/security/policy).

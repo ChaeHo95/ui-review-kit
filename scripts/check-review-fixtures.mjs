@@ -144,7 +144,7 @@ export async function checkRoleViews(client, cli, tempDir) {
   }
 }
 
-export async function checkGitReview(mcpClient, tempDir) {
+export async function checkGitReview(mcpClient, tempDir, { savedState = true } = {}) {
   const gitRepoDir = path.join(tempDir, 'mcp-git-repo');
   const gitEnv = {
     ...process.env,
@@ -207,12 +207,18 @@ export async function checkGitReview(mcpClient, tempDir) {
   assert.match(failure.hint, /readyTimeout|--ready-timeout/);
   assert.equal(gitExec(['worktree', 'list', '--porcelain']).match(/^worktree /gm)?.length, 1);
 
+  // The comparison starts both builds on free ports, where a token of the usual port is missing.
+  const localStorage = [{ name: 'access_token', value: 'private-fixture' }];
+  const origins = [{ origin: 'http://localhost:3000', localStorage }];
+  writeFileSync(path.join(tempDir, 'token.json'), JSON.stringify({ cookies: [], origins }));
+
   const mcpGitRefRes = await mcpClient.callTool({
     name: 'compare_git_ref',
     arguments: {
       baseRef: 'main',
       serveCmd: `"${process.execPath}" server.mjs {port}`,
       viewports: ['desktop'],
+      storageState: path.join(tempDir, 'token.json'),
       out: mcpGitRefOut,
       cwd: gitRepoDir,
     },
@@ -226,6 +232,12 @@ export async function checkGitReview(mcpClient, tempDir) {
   assert.equal(mcpGitRefJson.exitCode, mcpGitRefJson.ok ? 0 : 1);
   assert.equal(mcpGitRefJson.baseRef, 'main');
   assert.ok(mcpGitRefJson.summary.visualChanges > 0);
+  assert.ok(!mcpGitRefRaw.includes('private-fixture'));
+  if (savedState)
+    assert.match(
+      mcpGitRefJson.checks[0].captureWarnings[0],
+      /token in localStorage for another port/,
+    );
   assert.ok(existsSync(mcpGitRefJson.reportHtmlPath));
   assert.ok(existsSync(mcpGitRefJson.reportJsonPath));
 

@@ -1157,6 +1157,49 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
     }
   });
 
+  part('a sign-in saved for another address', async () => {
+    // Both sides show the same signed-out screen then, and only a warning can tell.
+    const stateDir = mkdtempSync(path.join(tmpdir(), 'urk-address-'));
+    try {
+      const storageState = path.join(stateDir, 'state.json');
+      const cookie = { name: 'sid', value: 'private-fixture', path: '/', expires: -1 };
+      const signedInAt = (...addresses) =>
+        addresses.map((address) => ({
+          origin: address,
+          localStorage: [{ name: 'access_token', value: 'private-fixture' }],
+        }));
+      const shared = { routes: ['/text'], viewports: [viewport], storageState };
+      const warningsOf = async (state) => {
+        writeFileSync(storageState, JSON.stringify({ cookies: [], origins: [], ...state }));
+        const review = await runReview({ baseUrl: origin, headUrl: headOrigin, ...shared });
+        const inspect = await runInspect({ url: headOrigin, ...shared });
+        assert.doesNotMatch(JSON.stringify([review, inspect]), /private-fixture|access_token/);
+        return [review, inspect].map(({ results }) => results[0].captureWarnings);
+      };
+      const [both, single] = await warningsOf({ origins: signedInAt('http://localhost:3000') });
+      assert.equal(both.length, 1);
+      assert.match(both[0], /^Storage state has a sign-in token in localStorage for another port /);
+      assert.deepEqual(single, both);
+      assert.deepEqual(await warningsOf({ origins: signedInAt(origin) }), [
+        [`Head only: ${both[0]}`],
+        both,
+      ]);
+      const [host, hostSingle] = await warningsOf({
+        cookies: [{ ...cookie, domain: 'localhost' }],
+      });
+      assert.equal(host.length, 1);
+      assert.match(host[0], /^Storage state has no cookie or localStorage for this address/);
+      assert.deepEqual(hostSingle, host);
+      for (const works of [
+        { origins: signedInAt(origin, headOrigin) },
+        { cookies: [{ ...cookie, domain: '127.0.0.1' }] },
+      ])
+        assert.deepEqual(await warningsOf(works), [undefined, undefined]);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
   part('scroll containers and a fixed header', async (browser) => {
     // Hidden and off-screen scroll containers do not hide captured content.
     const drawer = await collectPageSnapshot(browser, `${origin}/drawer`, viewport, 15000);

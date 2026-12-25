@@ -17,7 +17,7 @@ export { resolveVisualDiffImagePath } from './mcp/image-path.js';
 
 export function createMcpServer(deps: McpServerDeps = {}): McpServer {
   const cwd = deps.cwd ?? process.cwd();
-  const version = deps.version ?? '0.12.1';
+  const version = deps.version ?? '0.12.2';
   const executeInspect = deps.runInspectFn ?? runInspect;
   const executeReview = deps.runReviewFn ?? runReview;
   const executeWorktreeServers = deps.withGitWorktreeServersFn ?? withGitWorktreeServers;

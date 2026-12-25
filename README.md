@@ -43,14 +43,14 @@ A comparison counts only what is new. An error that the old version logs as well
 You need Node.js 20 or later. Run these commands in your project.
 
 ```bash
-pnpm add -D ui-review-kit@0.12.1
+pnpm add -D ui-review-kit@0.12.2
 pnpm dlx playwright@1.66.1 install chromium
 pnpm exec urk doctor
 ```
 
 `urk` is the short name of the `ui-review-kit` command. Each release needs the Chromium build of its own Playwright version. If that build is missing, the CLI prints the command that installs it. `urk doctor` checks Node.js and the config file, starts Chromium once and looks for the guide that AI agents read. A new project does not have this guide yet, so `doctor` ends with a warning and exit code 1. You can ignore that if you use no agent.
 
-With npm, use `npm install -D`, `npx playwright@1.66.1 install chromium` and `npx urk`. To try the tool before you add it, replace `pnpm exec urk` with `pnpm dlx ui-review-kit@0.12.1` in any example below.
+With npm, use `npm install -D`, `npx playwright@1.66.1 install chromium` and `npx urk`. To try the tool before you add it, replace `pnpm exec urk` with `pnpm dlx ui-review-kit@0.12.2` in any example below.
 
 `pnpm exec urk init` is optional. It writes a [config file](#save-your-settings), copies the guide for agents into the project and prints an entry for an MCP client. Files that you already have stay as they are.
 
@@ -208,13 +208,13 @@ The action installs Chromium, uploads the report as an artifact, adds a summary 
   "mcpServers": {
     "ui-review-kit": {
       "command": "pnpm",
-      "args": ["dlx", "ui-review-kit@0.12.1", "mcp"]
+      "args": ["dlx", "ui-review-kit@0.12.2", "mcp"]
     }
   }
 }
 ```
 
-In Claude Code, run `claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.1 mcp`. In Codex, replace `claude` with `codex`.
+In Claude Code, run `claude mcp add ui-review-kit -- pnpm dlx ui-review-kit@0.12.2 mcp`. In Codex, replace `claude` with `codex`.
 
 The server has seven tools. `inspect_url`, `compare_urls`, `compare_git_ref`, `audit_url`, `run_scenario` and `compare_history` do the same as the commands above. `get_visual_diff` returns one screenshot, or a crop of one changed area, so that the agent can look at it.
 

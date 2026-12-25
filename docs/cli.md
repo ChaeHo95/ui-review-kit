@@ -28,7 +28,7 @@ A project without a config file passes, because the file is optional. If your ag
 Run this command in a Vite project whose `dev` script accepts `--host` and `--port`. Git must be able to resolve `main` locally.
 
 ```bash
-pnpm dlx ui-review-kit@0.12.1 \
+pnpm dlx ui-review-kit@0.12.2 \
   --base-ref main \
   --serve-cmd "pnpm dev --host 127.0.0.1 --port {port} --strictPort" \
   --routes /pricing --no-open --json
@@ -51,7 +51,7 @@ Without `--routes`, a command checks the page that the URL names. `inspect http:
 With `--routes`, the path of the URL comes before each route. This command compares `/pr-1/pricing` with `/pr-2/pricing` on one host:
 
 ```bash
-pnpm dlx ui-review-kit@0.12.1 \
+pnpm dlx ui-review-kit@0.12.2 \
   --base https://preview.example.com/pr-1/ \
   --head https://preview.example.com/pr-2/ \
   --routes /,/pricing --no-open
@@ -63,7 +63,7 @@ A route that already starts with the path is opened as it is. If your routes sta
 
 ## Configure repeat runs
 
-Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.12.1` to use it, or add `--routes /pricing --no-crawl` to check one route.
+Save this example as `ui-review-kit.config.json` in your working directory. Run `pnpm dlx ui-review-kit@0.12.2` to use it, or add `--routes /pricing --no-crawl` to check one route.
 
 ```json
 {

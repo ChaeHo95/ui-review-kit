@@ -1,5 +1,13 @@
 # Choose a version
 
+## Changes after 0.12.2
+
+These changes are on the `main` branch. No npm version contains them yet.
+
+On Windows, a run now waits up to two seconds for a file that another program has open. A virus scanner can open each new file for a moment, and Windows lets nobody move or delete the file until then. Up to 0.12.2, the run ended with exit code 2 at once. An audit also left the folder `.audit-in-progress` behind, and every later audit in the same directory stopped until you deleted it.
+
+A temporary folder that cannot be deleted no longer turns a saved result into an error.
+
 ## Upgrade to 0.12.2
 
 Run `pnpm add -D ui-review-kit@0.12.2` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.

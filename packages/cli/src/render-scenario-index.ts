@@ -1,6 +1,7 @@
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isCountedConsoleError, type ConsoleIssue } from '@ui-review-kit/core';
+import { discard, retryBusy } from './busy-files.js';
 import { escapeHtml } from './escape-html.js';
 import type { AgentCheckEvidence } from './json-output.js';
 import { counted } from './render-audit.js';
@@ -111,10 +112,10 @@ export function writeScenarioIndex(
           'The output directory has another index.html, so no summary page was written. Use a separate output directory.',
       };
     writeFileSync(temp, renderScenarioIndex(results));
-    renameSync(temp, file);
+    retryBusy(() => renameSync(temp, file));
     return { indexHtmlPath: file };
   } catch {
-    rmSync(temp, { force: true });
+    discard(temp);
     return {
       indexWarning: 'The summary page could not be written. The role reports are not affected.',
     };

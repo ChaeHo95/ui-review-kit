@@ -1,15 +1,8 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { SKILL_DIR, SKILL_FILES, packagedSkillDir } from './agent-files.js';
+import { discard, retryBusy } from './busy-files.js';
 import { DEFAULT_CONFIG_FILENAME } from './config.js';
 import type { CliIo } from './index.js';
 
@@ -50,9 +43,9 @@ function install(cwd: string, file: string, content: Buffer, force: boolean): Fi
   const temp = `${target}.${process.pid}.tmp`;
   try {
     writeFileSync(temp, content, { flag: 'wx' });
-    renameSync(temp, target);
+    retryBusy(() => renameSync(temp, target));
   } finally {
-    rmSync(temp, { force: true });
+    discard(temp);
   }
   return { path: file, action: info ? 'updated' : 'created' };
 }

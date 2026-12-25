@@ -88,7 +88,7 @@ Use `Layout` or `Console` to separate new issues from ones the base page already
 
 When the screenshots of a comparison add up to more than about 400 MB, `report.html` and `report.json` link to the files in `images/` and do not embed them. The terminal and `nextSteps` say so. Share the whole output directory in that case.
 
-A run replaces the results of the last run in the same directory, and only after it has captured every page. If you press Ctrl+C before that, the earlier results stay. If you press it while the files are written, the run finishes them first and then ends with exit code 130. If the new files cannot be saved, the earlier ones go back. When another program blocks that as well, the error names the folder that holds them.
+A run replaces the results of the last run in the same directory, and only after it has captured every page. If you press Ctrl+C before that, the earlier results stay. If you press it while the files are written, the run finishes them first and then ends with exit code 130. On Windows, the run waits up to two seconds for a file that another program has open, such as a virus scanner. If the new files cannot be saved, the earlier ones go back. When another program blocks that as well, the error names the folder that holds them.
 
 A script or an AI agent can read the `--json` object without opening any image. `nextSteps` says what to do first, and each check explains itself in `visual.summary`:
 

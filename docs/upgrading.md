@@ -1,16 +1,18 @@
 # Choose a version
 
-## Changes after 0.12.1
+## Upgrade to 0.12.2
+
+Run `pnpm add -D ui-review-kit@0.12.2` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the fields of the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
+
+A workflow that pins the action to `v0.12` gets this version without a change. If it pins `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move, and read [the runs that can end with another result](#results-that-can-differ) first.
 
 An audit that can neither save its results nor put the earlier ones back now keeps the earlier files and names their folder. This can happen on Windows while another program holds a file open. Up to 0.12.1, the audit deleted them. A comparison kept them before, and the names in that folder now contain the name of each file.
 
 If the results of a role in a scenario cannot be saved, its `error` now says why. It named the state file, the page and the steps before.
 
-## Upgrade to 0.12.1
+## Changes in 0.12.1
 
-Run `pnpm add -D ui-review-kit@0.12.1` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
-
-A workflow that pins the action to `v0.12` gets this version without a change. If it pins `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move, and read [the runs that can end with another result](#results-that-can-differ) first.
+This patch keeps the exit codes, the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
 
 The [results page of a scenario](auth.md#compare-roles-and-interactions) names the failed checks of each role, such as `/workspace, mobile: 25,433 pixels differ (8.35%), 1 layout issue`. Version 0.12.0 only says that the role failed.
 

@@ -4,6 +4,8 @@
 
 An audit that can neither save its results nor put the earlier ones back now keeps the earlier files and names their folder. This can happen on Windows while another program holds a file open. Up to 0.12.1, the audit deleted them. A comparison kept them before, and the names in that folder now contain the name of each file.
 
+If the results of a role in a scenario cannot be saved, its `error` now says why. It named the state file, the page and the steps before.
+
 ## Upgrade to 0.12.1
 
 Run `pnpm add -D ui-review-kit@0.12.1` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.

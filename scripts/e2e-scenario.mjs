@@ -101,7 +101,7 @@ test(name, { concurrency }, async (t) => {
         })),
       }),
     );
-    const run = async (roles, code, route = '/', flags = []) => {
+    const run = async (roles, code, route = '/', flags = [], env = {}) => {
       writeFileSync(
         path.join(cwd, 'plan.json'),
         JSON.stringify({
@@ -114,7 +114,7 @@ test(name, { concurrency }, async (t) => {
       const r = await promisify(execFile)(
         process.execPath,
         [cli, 'scenario', 'plan.json', '--out', 'runs', ...flags],
-        { cwd, timeout: 55000 },
+        { cwd, timeout: 55000, env: { ...process.env, ...env } },
       ).catch((e) => e);
       assert.equal(r.code ?? 0, code, r.stderr);
       assert.doesNotMatch(r.stdout + r.stderr, /private-fixture|base64/);
@@ -333,6 +333,14 @@ test(name, { concurrency }, async (t) => {
     assert.match(cut.error, /not valid JSON/);
     assert.doesNotMatch(cut.error, /private-fixture|cut\.json/);
     assert.match((await raw('absent.json')).error, /does not exist/);
+  });
+  part('failed-save', async ({ run }) => {
+    // The page was compared, so the state file and the steps are not the problem.
+    const { results } = await run([guest], 2, '/', [], {
+      NODE_OPTIONS: '--import=' + new URL('stop-moves.mjs', import.meta.url),
+      STOP_MOVES: 'new-1$',
+    });
+    assert.match(results[0].error, /^EPERM: operation not permitted, rename/);
   });
   part('header-env', async ({ cwd, run }) => {
     process.env.E2E_MEMBER_TOKEN = 'Bearer private-fixture-header';

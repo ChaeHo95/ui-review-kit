@@ -172,7 +172,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
                 ? ['expired-cookie']
                 : []),
               ...(fixture === 'e2e-audit.mjs' && (major > 0 || minor >= 11) ? ['header'] : []),
-              ...(fixture === 'e2e-audit.mjs' &&
+              ...((fixture === 'e2e-audit.mjs' || fixture === 'e2e-scenario.mjs') &&
               (major > 0 || minor > 12 || (minor === 12 && patch >= 2))
                 ? ['failed-save']
                 : []),

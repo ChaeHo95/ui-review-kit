@@ -185,23 +185,10 @@ test(name, { concurrency }, async (t) => {
     assert.match(help.stdout, /--fail-on none\|accessibility/);
   });
   part('failed-save', async ({ cwd, invoke }) => {
-    // The preload stops some moves, as a program does on Windows while it holds a file open.
-    const stopMoves = (pattern) => {
-      const file = path.join(cwd, 'stop-moves.mjs');
-      writeFileSync(
-        file,
-        `import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-const move = fs.renameSync;
-fs.renameSync = (from, to) => {
-  if (${pattern}.test(from)) throw new Error('EPERM: private-fixture');
-  move(from, to);
-};
-syncBuiltinESMExports();
-`,
-      );
-      return { NODE_OPTIONS: '--import=' + pathToFileURL(file) };
-    };
+    const stopMoves = (pattern) => ({
+      NODE_OPTIONS: '--import=' + new URL('stop-moves.mjs', import.meta.url),
+      STOP_MOVES: pattern,
+    });
     const review = path.join(cwd, 'review');
     const contents = (folder, names) =>
       names.sort().map((name) => readFileSync(path.join(folder, name), 'base64'));
@@ -209,12 +196,12 @@ syncBuiltinESMExports();
     const run = (env) => invoke('/bad', ['--viewports', 'desktop'], 2, env);
     await invoke('/', ['--viewports', 'desktop'], 0);
     const earlier = contents(review, saved);
-    const failed = await run(stopMoves(/in-progress.audit\.json$/));
+    const failed = await run(stopMoves('in-progress.audit\\.json$'));
     assert.match(failed.error, /write access to the output directory/);
     assert.deepEqual(contents(review, saved), earlier);
     assert.deepEqual(readdirSync(review).sort(), ['audit.html', 'audit.json', 'images']);
     // If the earlier files cannot go back either, their only copy has to stay.
-    const stuck = await run(stopMoves(/in-progress.(audit\.json|old-.+)$/));
+    const stuck = await run(stopMoves('in-progress.(audit\\.json|old-.+)$'));
     const work = path.join(review, '.audit-in-progress');
     assert.ok(stuck.error.includes(work), stuck.error);
     const kept = readdirSync(work).filter((name) => name.startsWith('old-'));

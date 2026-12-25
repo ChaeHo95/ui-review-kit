@@ -1,33 +1,14 @@
-# Compare two builds
+[ui-review-kit](../README.md) / [Guides](README.md) / Check and compare
 
-Start the reference build on port 4173 and the changed build on port 4174. The CLI calls them `base` and `head`.
+# Read a report
 
-```bash
-pnpm dlx ui-review-kit@0.12.2 \
-  --base http://127.0.0.1:4173 \
-  --head http://127.0.0.1:4174 \
-  --routes /,/pricing \
-  --markdown-out .ui-review-kit/summary.md \
-  --no-open
-```
+A comparison writes `report.html` to its output folder, which is `.ui-review-kit` unless you set `--out`. The screenshots are inside the file, so you can open it without a network connection or attach it to a pull request.
 
-The examples below come from the demo app in this repository, where the changed build restyles the home page and breaks the pricing page. The command prints one line of counts per check and one sentence that says what differs:
+The pictures on this page come from the demo app in this repository, where the changed build restyles the home page and breaks the pricing page. You can [open the same report](https://chaeho95.github.io/ui-review-kit/) in your browser.
 
-```text
-ui-review-kit summary: FAIL
-Policy: regressions | Exit code: 1
-Checks: 4 | Visual changes: 4 | Console errors: 6 | Layout issues: 3 | Network regressions: 2
+## See what changed
 
-Route checks:
-  / [desktop] diff=45.72% layout=0 console=0 netReg=0
-    1 region changed: 592,479 px at x=204, y=20, 1032x645. Main color change: #ffffff to #0f172a (138,751 px). 592,479 pixels differ (45.72%).
-  /pricing [mobile] diff=79.57% layout=2 console=3 netReg=1
-    2 regions changed. Largest: 201,969 px at x=0, y=244, 375x568. Head is 89px shorter and 157px wider than base. Main color change: #ffffff to #f1f5f9 (128,352 px). 381,395 pixels differ (79.57%).
-```
-
-## Read the report
-
-Open `.ui-review-kit/report.html`. The top row counts checks, failures and each kind of issue. The list on the left has one entry per route and viewport, and the panel on the right shows the selected check.
+The top row counts checks, failures and each kind of issue. The list on the left has one entry per route and viewport, and the panel on the right shows the selected check.
 
 ![The Visual tab tints the changed parts of the demo home page pink on a gray head screenshot and boxes each changed region.](assets/report-visual-overlay.png)
 
@@ -43,6 +24,8 @@ When the two screenshots differ in size, the report marks the area that only one
 
 ![The Visual tab shows the mobile pricing page with a red viewport line and an amber area where the head screenshot is wider than the base screenshot.](assets/report-size-change.png)
 
+### Compare the screenshots in another way
+
 | Mode           | Use it to                                                       |
 | -------------- | --------------------------------------------------------------- |
 | `Overlay`      | Find what changed. Switch the background between head and base. |
@@ -52,6 +35,8 @@ When the two screenshots differ in size, the report marks the area that only one
 | `Onion`        | Fade the head screenshot over the base screenshot.              |
 
 `Fit` shows the full width and `1:1` shows real pixels. A zoom step keeps the same part of the page in the middle of the stage. In the modes that show the screenshots themselves, a hatch pattern fills the area a smaller screenshot does not cover.
+
+### Use the keyboard
 
 | Key              | Action                                    |
 | ---------------- | ----------------------------------------- |
@@ -75,6 +60,8 @@ Select `Failed`, then open `Issues`. In the demo, the mobile pricing page extend
 ![The Issues tab lists the wide banner, broken image, console messages and API status change for the mobile pricing page.](assets/report-regressions.png)
 
 Use `Layout` or `Console` to separate new issues from ones the base page already had. The `Network` tab also shows endpoint and response key changes. When a tab has focus, use the left and right arrow keys to switch tabs. Home and End select the first and last tabs.
+
+If you do not know why a run failed or why a change is missing, see [Troubleshooting](troubleshooting.md).
 
 ## Choose an output
 
@@ -108,6 +95,8 @@ The example shows three of the fields. The object also has the summary counts, t
 
 Inspect writes screenshots and an image index. Use `--out` to keep separate runs in different directories. The last run replaces the files of an earlier one. A new run removes the PNGs that its previous run wrote for checks that no longer exist. It leaves every other file in `images/` alone. Review page content and console messages before you share a report.
 
+[Private data](privacy.md) lists what a report contains and what stays out of it.
+
 ## Compare report history
 
 Keep comparison reports in separate output directories. Pass two or more full `report.json` files in the order you want to compare.
@@ -118,6 +107,6 @@ pnpm exec urk history monday/report.json tuesday/report.json today/report.json
 
 Read `history` in argument order. The first entry has a null `delta`. Each later entry compares with the previous one. A match requires the same route, viewport name, width, and height. Check `added` and `removed` first. A new screen size changes coverage. Only matched checks count toward `newVisualChanges` and `clearedVisualChanges`.
 
-The other deltas subtract previous totals from current totals across all checks. Keep the base build, roles, masks, color scheme and thresholds the same, because each of them changes the counts. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input. An agent with an MCP connection can call [`compare_history`](agents.md#connect-an-mcp-client) with the same files.
+The other deltas subtract previous totals from current totals across all checks. Keep the base build, roles, masks, color scheme and thresholds the same, because each of them changes the counts. The command reads each file locally and prints JSON counts without screenshots or URLs. Exit code 0 means the comparison completed, even if a report contains failures. Exit code 2 indicates invalid input. An agent with an MCP connection can call [`compare_history`](mcp.md#choose-a-tool) with the same files.
 
-[Back to the guides](../README.md#guides)
+[Previous: Compare two versions](compare.md) | [All guides](README.md) | [Next: Review accessibility and design](audit.md)

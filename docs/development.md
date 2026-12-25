@@ -1,4 +1,10 @@
-# Run the repository demo
+[ui-review-kit](../README.md) / [Guides](README.md) / Project
+
+# Development
+
+This page explains how to build the repository, run its demo and tests, and send a change.
+
+## Run the repository demo
 
 Use Node.js 22 and pnpm 12.11.2 to build the repository. Start in a directory where you keep your projects.
 
@@ -79,7 +85,7 @@ A quiet network can precede the final render. Follow [Playwright's guidance on r
 
 ## Source evidence helper scope and boundaries
 
-The scope of `scripts/design-evidence.mjs` is frozen. Fix defects inside the [supported scope](agents.md#source-evidence-helper-scope-and-boundaries), and keep the parser list and the syntax it reads as they are. The helper reads CSS custom properties in `.css`, `.scss` and `.less` files, static JSX through TypeScript 5, 6 or 7, relative named re-exports and an `export *` statement with one providing module.
+The scope of `scripts/design-evidence.mjs` is frozen. Fix defects inside the [supported scope](design-evidence.md#source-evidence-helper-scope-and-boundaries), and keep the parser list and the syntax it reads as they are. The helper reads CSS custom properties in `.css`, `.scss` and `.less` files, static JSX through TypeScript 5, 6 or 7, relative named re-exports and an `export *` statement with one providing module.
 
 Decline requests for `tsconfig` path aliases, bundler plugins, `export * as` namespaces, Sass or Less evaluation, CSS-in-JS, Vue or Svelte parsing, and specificity or shorthand modeling. Those cases belong to the browser capture, where the CLI and MCP tools record what the page renders. Add a new runtime check in `packages/core` when a review needs more evidence.
 
@@ -114,6 +120,22 @@ Each JSON line describes one case in a fresh process. The script checks changed 
 
 The two largest cases use 1440 x 10000 images and 500 masks. The first compares identical files. The second changes 40 rows and expects 51,200 changed pixels outside the masks. Allow at least 2 GiB of free memory. The peak resident memory figure includes fixture setup and the Node.js runtime. It excludes browser capture. Compare several runs before you draw conclusions about memory use.
 
+## Change a guide
+
+The list in `docs/README.md` sets the order of the pages. When you add a guide, add it to that list and to the table in `README.md`, and give it the links at its start and end. Keep details out of `README.md`, because npm shows it as the first page. This test names the page and the link that are wrong:
+
+```bash
+node --test scripts/docs.test.mjs
+```
+
+A section that moves to another page leaves a link on the old page, since the README and the agent guide of a published version still point there.
+
+## Verify a published version
+
+The Verify published CLI workflow waits up to 15 minutes for the exact version and its tarball on npm. It checks every 30 seconds and retries temporary network failures. It runs installation and browser checks once after both resources are available.
+
+If publication succeeds but verification fails, check the failed step. Rerun only Verify published CLI with the same version after the registry catches up. Investigate installation or browser errors before you retry. Keep the existing tag and published version.
+
 ## Contribute
 
 Start with the [development guidelines](https://github.com/chaeho95/ui-review-kit/blob/main/AGENTS.md). Fork the repository, create a branch for one change and add a regression test for a bug fix. Use the [pull request template](https://github.com/chaeho95/ui-review-kit/blob/main/.github/pull_request_template.md) to explain what changed, how you tested it and which cases remain unverified.
@@ -132,10 +154,4 @@ pnpm --filter ui-review-kit pack --dry-run
 
 To [report a bug](https://github.com/chaeho95/ui-review-kit/issues/new), include the CLI version, operating system, Node.js version, a minimal reproduction and the expected and actual results. Replace private URLs and account data with test values. Keep authentication files, headers and private screenshots out of public issues. Review reports before you attach them.
 
-[Back to the guides](../README.md#guides)
-
-## Verify a published version
-
-The Verify published CLI workflow waits up to 15 minutes for the exact version and its tarball on npm. It checks every 30 seconds and retries temporary network failures. It runs installation and browser checks once after both resources are available.
-
-If publication succeeds but verification fails, check the failed step. Rerun only Verify published CLI with the same version after the registry catches up. Investigate installation or browser errors before you retry. Keep the existing tag and published version.
+[Previous: Upgrade notes](upgrading.md) | [All guides](README.md)

@@ -1,3 +1,5 @@
+[ui-review-kit](../README.md) / [Guides](README.md) / Automate
+
 # GitHub Actions and CI
 
 ## Compare a pull request with its base branch
@@ -41,7 +43,7 @@ jobs:
           config: ui-review-kit.config.json
 ```
 
-`fetch-depth: 0` downloads the whole history, because the comparison checks out the commit of `origin/main` next to the pull request. `pnpm/action-setup` reads the pnpm version from the `packageManager` field of `package.json`. `baseSetupCmd` installs the packages of the base commit, so a pull request that updates a dependency is compared with the old version. You can leave it out if the packages rarely change. The [Git comparison](cli.md#compare-your-working-tree-with-git) then uses the packages of the pull request on both sides.
+`fetch-depth: 0` downloads the whole history, because the comparison checks out the commit of `origin/main` next to the pull request. `pnpm/action-setup` reads the pnpm version from the `packageManager` field of `package.json`. `baseSetupCmd` installs the packages of the base commit, so a pull request that updates a dependency is compared with the old version. You can leave it out if the packages rarely change. The [Git comparison](compare.md#compare-your-working-tree-with-git) then uses the packages of the pull request on both sides.
 
 The action writes a job summary, uploads the report and keeps one comment on the pull request up to date. A later step can read `status`, `exit-code`, `report-html`, `report-json` and `summary-markdown` from its outputs.
 
@@ -61,9 +63,9 @@ Add this step to a job after both servers respond on the runner. Two deployed pr
 
 ## Set the inputs of the action
 
-An input that you set wins over a [config file](cli.md#configure-repeat-runs). Without `fail-on`, the `failOn` of that file applies, or `regressions` if there is none. The action installs the Chromium build that its CLI version needs, even if your project uses another version of Playwright. If the CLI cannot be installed or started, `status` is `error` and `exit-code` is `2`.
+An input that you set wins over a [config file](configuration.md). Without `fail-on`, the `failOn` of that file applies, or `regressions` if there is none. The action installs the Chromium build that its CLI version needs, even if your project uses another version of Playwright. If the CLI cannot be installed or started, `status` is `error` and `exit-code` is `2`.
 
-From the `v0.9` action, set `color-scheme: dark` to capture the dark theme of pages that follow `prefers-color-scheme`. Leave the input empty for the light default. Any other value stops the run with exit code 2.
+Set `color-scheme: dark` to capture the dark theme of pages that follow `prefers-color-scheme`. Leave the input empty for the light default. Any other value stops the run with exit code 2.
 
 The artifact has the reports, the Markdown summary and the PNG files. Set `upload-artifact: 'false'` to skip the upload and `comment: 'false'` to leave the comment out. The comment needs the permission `pull-requests: write`. A pull request from a fork may have a read-only token. The action then prints a warning and keeps the exit code of the CLI.
 
@@ -81,6 +83,6 @@ The default policy, `--fail-on regressions`, fails on new layout issues, counted
 
 The report badge describes the checks. The Failed filter follows the policy for that run. For example, a visual change alone produces WARN. With `--fail-on visual`, that check appears under Failed and the CLI exits 1. The Issues tab counts all listed changes, even warnings that pass the policy.
 
-Give each viewport size a unique name. If two sizes share a name, the first size wins and the CLI writes a warning to stderr.
+The other options of a comparison, such as the [screen sizes and the theme](compare.md#choose-the-screen-sizes-and-the-theme), work the same way through the config file.
 
-[Back to the guides](../README.md#guides)
+[Previous: Compare screens by role](scenarios.md) | [All guides](README.md) | [Next: Review with an AI agent](agents.md)

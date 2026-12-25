@@ -1,8 +1,10 @@
 # Choose a version
 
-## Changes after 0.12.0
+## Upgrade to 0.12.1
 
-These changes are on the `main` branch. No npm version contains them yet. Exit codes, JSON output and report schema `0.1` stay the same.
+Run `pnpm add -D ui-review-kit@0.12.1` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). This patch keeps the exit codes, the JSON output, report schema `0.1` and the names of all options, MCP tools and action inputs of 0.12.0.
+
+A workflow that pins the action to `v0.12` gets this version without a change. If it pins `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move, and read [the runs that can end with another result](#results-that-can-differ) first.
 
 The [results page of a scenario](auth.md#compare-roles-and-interactions) names the failed checks of each role, such as `/workspace, mobile: 25,433 pixels differ (8.35%), 1 layout issue`. Version 0.12.0 only says that the role failed.
 
@@ -10,11 +12,9 @@ A screen reader now gets words where the report shows a symbol. It says "added" 
 
 The box with the capture warnings is titled "Capture warnings". The old title, "Capture is incomplete", was wrong for most of them, for example for an expired cookie or an unexpected HTTP status.
 
-## Upgrade to 0.12.0
+## Changes in 0.12.0
 
-Run `pnpm add -D ui-review-kit@0.12.0` in the project and restart your MCP client. Review any local edits in the agent guide, then run `pnpm exec urk init --skill --force` to [refresh it](agents.md#install-the-agent-guide). The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same.
-
-If your workflow pins the action to `v0.11`, it stays on the 0.11 line. Change the pin to `chaeho95/ui-review-kit@v0.12` to move.
+The meaning of the exit codes, report schema `0.1` and the names of all options, MCP tools and action inputs stay the same as in 0.11.0.
 
 The first part below lists the runs that can end with another result than in 0.11.0.
 

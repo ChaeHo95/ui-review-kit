@@ -113,6 +113,8 @@ const PAGES = {
     '<script>addEventListener("load",()=>{setTimeout(()=>{widget.style.background="#fc0"},750);setTimeout(()=>{note.remove();console.error("Chat could not connect");fetch("/late-data")},3500)})</script></body>',
   '/late-data': '{}',
   '/plain': '<body style="margin:0;background:#fff"></body>',
+  '/turns-blue':
+    '<body style="margin:0;background:#fff"><script>addEventListener("load",()=>setTimeout(()=>{document.body.style.background="rgb(0, 51, 102)"},1500))</script></body>',
   // Use 256 distinct frames so two captures cannot land on the same alternating color.
   '/canvas':
     '<body style="margin:0"><canvas id="c" width="200" height="200" style="margin:100px"></canvas>' +
@@ -728,22 +730,32 @@ test('captures pages in a stable and complete state', { concurrency }, async (t)
     assert.deepEqual(pixelAt(settledShot, 700, 250).rgb, [0, 51, 102]);
     assert.deepEqual(pixelAt(settledShot, 100, 4100).rgb, [255, 0, 0]);
 
-    // Base changes before its second capture and head before its third one. Alone, head would stop
-    // before its change. Together both sides go on until both are at rest.
-    const colorOf = async (changesBefore, options) => {
-      const changing = beforeCaptures(browser, async (page, count) => {
-        if (count === changesBefore)
-          await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
-      });
-      const url = `${origin}/plain`;
-      const snapshot = await collectPageSnapshot(changing, url, viewport, 15000, options);
+    const colorOf = async (route, act, options) => {
+      const acting = beforeCaptures(browser, act);
+      const url = `${origin}${route}`;
+      const snapshot = await collectPageSnapshot(acting, url, viewport, 15000, options);
       assert.deepEqual(snapshot.captureWarnings, []);
       return pixelAt(snapshot.screenshot, 10, 10).rgb;
     };
-    assert.deepEqual(await colorOf(3, {}), [255, 255, 255]);
+    // Alone, a page stops at the first capture that equals the one before and misses a later change.
+    const turnBlue = async (page, count) => {
+      if (count === 3) await page.evaluate("document.body.style.background = 'rgb(0, 51, 102)'");
+    };
+    assert.deepEqual(await colorOf('/plain', turnBlue, {}), [255, 255, 255]);
+    // Both sides turn blue 1.5 seconds after they loaded, and the second capture of base lasts
+    // until then. Head has two equal captures before that and goes on until it is blue as well. The
+    // change has to follow the clock of the page. On a busy computer one side can load later, and
+    // captures of the same number then show different times.
+    const waitForBlue = async (page, count) => {
+      if (count === 2)
+        await page.waitForFunction("document.body.style.background === 'rgb(0, 51, 102)'");
+    };
     const { base, head } = captureRounds(2);
     assert.deepEqual(
-      await Promise.all([colorOf(2, { rounds: base }), colorOf(3, { rounds: head })]),
+      await Promise.all([
+        colorOf('/turns-blue', waitForBlue, { rounds: base }),
+        colorOf('/turns-blue', () => undefined, { rounds: head }),
+      ]),
       [
         [0, 51, 102],
         [0, 51, 102],
